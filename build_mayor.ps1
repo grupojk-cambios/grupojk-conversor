@@ -594,6 +594,13 @@ if (esDestino && PISTA.pais && !PISTA.bancoEC && textoCrudo){
     const forma = /^(rst|est|r s t)$/.test(l2) ? 'RST' : /^(x |por )?(cuenta|transferencia|deposito)$/.test(l2) ? 'CUENTA' : '';
     if (forma){ fila.datos.cabecera = minus(ls[0]).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); fila.datos.forma_pago = forma; }
   }
+  // En BINANCE y ZELLE el equipo pasa el 2do mensaje "150 / NOMBRE / 145.5" (cobrado / cliente / a entregar): de ahi aprende el
+  // bot si ese cliente pide siempre Binance o Zelle (cuando manda solo un correo y el monto, sin decir cual, 28/11).
+  const caja = PISTA.pais === 'USDT' ? 'BINANCE' : PISTA.pais === 'Zelle' ? 'ZELLE' : '';
+  if (caja && ls.length === 3 && /^\$?\s*\d[\d.,]*\s*\$?$/.test(ls[0]) && /^\$?\s*\d[\d.,]*\s*\$?$/.test(ls[2]) && !/\d/.test(ls[1]) && ls[1].split(/\s+/).length <= 5){
+    fila.datos.cabecera = minus(ls[1]).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    fila.datos.caja = caja;
+  }
 }
 // Una edicion manda sobre el tipo: el mensaje no trae texto, asi que arriba habria quedado en "otro".
 if (editado){ fila.tipo = 'edicion'; fila.datos.editado_id = editado; }
@@ -864,13 +871,17 @@ function pedidoJuntado(){
   }
   if (!par) return null;
   const conCuenta = par.cuentas.find(x => x.p.k === 'cuenta');
-  const base = conCuenta ? conCuenta.p.reg : { tipo: 'beneficiario', pais: null, banco: null, datos: {} };
+  // (sin cuenta = un correo suelto + el monto: se marca el correo para que se decida si es Zelle o Binance, 28/11)
+  const base = conCuenta ? conCuenta.p.reg : { tipo: 'beneficiario', pais: null, banco: null, datos: { correos: par.cuentas.some(x => x.p.k === 'correo') ? ['(correo)'] : [] } };
   const pz = par.monto.p.pz || {};
   const pais = base.pais || pz.pais || null;
   const destino = (base.datos && base.datos.destino_sugerido) || (!base.pais ? pz.destino_sugerido : null) || null;
   const piezas = par.cuentas.concat([par.monto]).sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
+  // Si la CUENTA llego primero, ya salio sola en avisos como "sin monto": esta vista previa la completa (28/11).
+  const primera = piezas[0];
   return {
     n: piezas.length,
+    completaDe: (primera && !primera.actual && primera.p.k === 'cuenta') ? new Date(primera.ts - 5 * 3600000).toISOString().slice(11, 16) : '',
     texto: piezas.map(x => String(x.r.texto || '').trim()).filter(Boolean).join('\n'),
     pedido: { tipo: 'beneficiario', pais, banco: base.banco || null, monto_usd: pz.monto_usd, monto_local: pz.monto_local, moneda: pz.moneda || base.moneda || null,
               datos: Object.assign({}, base.datos || {}, { destino_sugerido: destino, candidatos: pais ? [] : ((base.datos && base.datos.candidatos) || []), juntado: true }) }
@@ -958,24 +969,40 @@ function formaPorTasa(ped, texto, caja){
   if (formas.length > 1) return { forma: '', usada: mostrar, igual: true };              // en ese pais la RST y la de cuenta son iguales
   return { forma: '', usada: mostrar, noCuadra: true, rst: ver(tasas.RST), cuenta: ver(tasas.CUENTA) };
 }
-function formaDeHabito(){
+// Lo que el equipo paso en los grupos de paises para ESTE cliente (filas de "Formas de Pago Vistas" cuya cabecera es su nombre).
+function cabecerasDelCliente(){
   let filas = [];
   try { filas = $('Formas de Pago Vistas').all().map(i => i.json).filter(r => r && r.id); } catch(e){ filas = []; }
   const tok = s => quitar(s).split(/[^a-z0-9]+/).filter(w => w.length >= 2);
   const mios = tok(nombre.replace(/pedidos?|\bjk\b|kelvin/gi, ' '));
-  if (!mios.length) return null;
-  const veces = { RST: 0, CUENTA: 0 };
+  if (!mios.length) return [];
+  const out = [];
   for (const r of filas){
     let d = r.datos;
     if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
-    if (!d || !d.cabecera || !veces.hasOwnProperty(d.forma_pago)) continue;
+    if (!d || !d.cabecera) continue;
     const cab = tok(d.cabecera);
-    if (cab.length && cab.every(w => mios.some(m => m.startsWith(w)))) veces[d.forma_pago]++;
+    if (cab.length && cab.every(w => mios.some(m => m.startsWith(w)))) out.push(d);
   }
-  const n = veces.RST + veces.CUENTA;
+  return out;
+}
+// Lo que se repite mas (y si es claro: 70% o mas) entre los valores de un campo de esas cabeceras.
+function loDeSiempre(campo, opciones){
+  const veces = {}; for (const o of opciones) veces[o] = 0;
+  for (const d of cabecerasDelCliente()) if (veces.hasOwnProperty(d[campo])) veces[d[campo]]++;
+  const n = opciones.reduce((a, o) => a + veces[o], 0);
   if (!n) return null;
-  const forma = veces.RST >= veces.CUENTA ? 'RST' : 'CUENTA';
-  return { forma, veces: veces[forma], de: n, clara: veces[forma] / n >= 0.7 };
+  const valor = opciones.slice().sort((a, b) => veces[b] - veces[a])[0];
+  return { valor, veces: veces[valor], de: n, clara: veces[valor] / n >= 0.7 };
+}
+function formaDeHabito(){
+  const h = loDeSiempre('forma_pago', ['RST', 'CUENTA']);
+  return h ? { forma: h.valor, veces: h.veces, de: h.de, clara: h.clara } : null;
+}
+// ¿Binance o Zelle? (un correo sirve para los dos): lo que pasa siempre el equipo en esos grupos para este cliente (28/11).
+function cajaDeHabito(){
+  const h = loDeSiempre('caja', ['BINANCE', 'ZELLE']);
+  return h ? { caja: h.valor, veces: h.veces, de: h.de, clara: h.clara } : null;
 }
 function comoPaga(ped, texto, caja){
   const notas = [];
@@ -1001,6 +1028,9 @@ function comoPaga(ped, texto, caja){
 // si alcanza, el pedido esta pagado; si no, espera su pago (sticker "esperando su pago para procesar"). Cuando llega un pago,
 // se dice que pedidos que esperaban ya pasarian. Por ahora todo eso es SOLO vista previa en avisos (los pedidos no se publican).
 const STICKER_ESPERANDO = '__STICKER_BASE__sticker-esperando-su-pago-para-procesar.webp';
+// Lo que se le diria al cliente cuando el pedido no trae el monto (Kelvin, 28/11: "que mande el monto en $") o solo trae un correo.
+const TEXTO_PEDIR_MONTO = 'Por favor, indíquenos el monto en dólares ($) de este pedido.';
+const TEXTO_ZELLE_O_BINANCE = '¿Este pedido es para Zelle o para Binance?';
 let SALDO = { corrido: 0, hoy: [], error: false };
 try {
   const s = $('Saldo del Cliente').first().json || {};
@@ -1100,7 +1130,7 @@ function pedidoEnDolares(g, ped, texto, forma, por){
       + ' → ' + precio.pct + '% (' + precio.nombreModo + ', de la hoja de tasas).');
     if (!forma && cobrado !== null){ const pc = precioMayor(g, 'CUENTA', cobrado); if (pc && pc.pct !== precio.pct) info.push('Por cuenta sería ' + pc.pct + '%: ' + fmt2(g === 'BINANCE' ? redondear(cobrado * pc.tasa) : redondear(entregar * (1 + pc.pct / 100))) + '.'); }
   } else if (cobrado === null || entregar === null) notas.push('⚠️ No pude leer el precio en la hoja de tasas: falta calcular ' + (cobrado === null ? 'lo que se cobra' : 'lo que se entrega') + '.');
-  if (cobrado === null && entregar === null) notas.push('⚠️ Sin monto: falta que diga cuánto.');
+  if (cobrado === null && entregar === null) notas.push('⚠️ Sin monto: falta que diga cuánto.\n➡️ al cliente (si en 3 min no lo manda): "' + TEXTO_PEDIR_MONTO + '"');
   const msgs = [];
   if (g === 'BINANCE'){
     const ds = destinosBinance(texto);
@@ -1357,13 +1387,31 @@ else if (grupo.tipo === 'cliente'){
   // Si este mensaje COMPLETA un pedido mandado en dos o tres mensajes (la cuenta en uno y el monto en otro, 27/11), la vista
   // previa es la del pedido entero y lleva el texto de todos los pedazos.
   const juntado = pedidoJuntado();
-  const pedidos = juntado ? [juntado.pedido] : (Array.isArray(datos.registros) ? datos.registros : []).filter(r => r.tipo === 'beneficiario');
+  let pedidos = juntado ? [juntado.pedido] : (Array.isArray(datos.registros) ? datos.registros : []).filter(r => r.tipo === 'beneficiario');
   const textoPedido = juntado ? juntado.texto : String(fila.texto || '').trim();
+  // ---------- un CORREO y el monto, sin decir si es Zelle o Binance (revision del 27/11; Kelvin: "aprenderá a reconocerlo") ----------
+  // Un correo sirve para los dos. Si el equipo le pasa SIEMPRE a este cliente por BINANCE o por ZELLE ("150 / NOMBRE / 145.5" en
+  // esos grupos), se usa ese; si no se sabe, en la vista previa se le pregunta al cliente.
+  let preguntarCaja = false, cajaPorHabito = null;
+  pedidos = pedidos.map(p => {
+    const d = p.datos || {};
+    const soloCorreo = !p.pais && (d.correos || []).length > 0 && !(d.cuentas || []).length && !d.billetera && !d.pago_movil;
+    if (!soloCorreo) return p;
+    const h = cajaDeHabito();
+    if (h && h.clara){
+      cajaPorHabito = h;
+      return Object.assign({}, p, { pais: h.caja === 'BINANCE' ? 'USDT' : 'Zelle', datos: Object.assign({}, d, { destino_sugerido: h.caja, candidatos: [] }) });
+    }
+    preguntarCaja = true;
+    return p;
+  });
   if (pedidos.length){
     const grupoDe = p => (p.datos && p.datos.destino_sugerido) || '';
     const nombres = [...new Set(pedidos.map(grupoDe).filter(Boolean))];
     const notas = [];
-    const sinPais = pedidos.filter(p => !p.pais);
+    if (cajaPorHabito) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorHabito.caja + ' porque así lo pasa siempre el equipo (' + cajaPorHabito.veces + ' de ' + cajaPorHabito.de + ').');
+    if (preguntarCaja) notas.push('⚠️ Solo trae un correo y no sé si es Zelle o Binance.\n➡️ al cliente: "' + TEXTO_ZELLE_O_BINANCE + '"');
+    const sinPais = pedidos.filter(p => !p.pais && !(preguntarCaja && (p.datos && (p.datos.correos || []).length)));
     if (sinPais.length){
       const cands = [...new Set(sinPais.flatMap(p => (p.datos && p.datos.candidatos) || []))];
       notas.push('⚠️ ' + (pedidos.length > 1 ? sinPais.length + ' de las cuentas' : 'La cuenta') + ' sin país claro' + (cands.length ? ' (podría ser ' + unir(cands) + ')' : '') + ': no sabría a qué grupo pasarla.');
@@ -1374,7 +1422,7 @@ else if (grupo.tipo === 'cliente'){
     if (noCargados.length) notas.push('⚠️ No hay grupo ' + unir(noCargados) + ' en la tabla de grupos.');
     // Venezuela: toda cuenta tiene 20 digitos (protocolo de pedidos). El Pago Movil por ahora SI se acepta (Kelvin, 27/11).
     for (const p of pedidos.filter(p => p.datos && p.datos.cuenta_ve_digitos)) notas.push('⚠️ La cuenta de Venezuela tiene ' + p.datos.cuenta_ve_digitos + ' dígitos (deben ser 20): hay que pedirle que la revise.');
-    const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes)' : '';
+    const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes' + (juntado.completaDe ? '; completa el de las ' + juntado.completaDe : '') + ')' : '';
     const caja = (pedidos.length === 1 && nombres.length === 1 && (nombres[0] === 'BINANCE' || nombres[0] === 'ZELLE')) ? nombres[0] : '';
     // RST o CUENTA: por la tasa que uso, lo que anoto Kelvin o como lo pasa siempre la operadora (ver comoPaga)
     const cp = comoPaga(pedidos[0], textoPedido, caja);
@@ -1390,7 +1438,7 @@ else if (grupo.tipo === 'cliente'){
     } else {
       // ---------- los demas paises: el NOMBRE arriba, en la 2da linea como paga (RST o CUENTA) y debajo los datos ----------
       const sinMonto = pedidos.filter(p => [p.monto_usd, p.monto_local, p.datos && p.datos.monto_sin_moneda].every(v => v === null || v === undefined));
-      if (sinMonto.length) notas.push('⚠️ ' + (pedidos.length > 1 ? sinMonto.length + ' sin monto' : 'Sin monto') + ': falta que diga cuánto.');
+      if (sinMonto.length) notas.push('⚠️ ' + (pedidos.length > 1 ? sinMonto.length + ' sin monto' : 'Sin monto') + ': falta que diga cuánto.\n➡️ al cliente (si en 3 min no lo manda): "' + TEXTO_PEDIR_MONTO + '"');
       notas.push(forma ? 'ℹ️ ' + forma + ': ' + cp.por + '.' : 'ℹ️ No sé si paga con RST o por cuenta: ' + cp.porQueNo + '.');
       const donde = nombres.length ? unir(nombres) : 'NINGÚN grupo';
       vista = '📦 PEDIDO' + (pedidos.length > 1 ? ' (' + pedidos.length + ' cuentas)' : '') + cabecera + ' → iría a ' + donde + ':\n'

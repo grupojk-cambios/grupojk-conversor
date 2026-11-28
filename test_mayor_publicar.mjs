@@ -948,19 +948,19 @@ console.log('=== 21) REVISION DEL 27/11: monto pegado al banco, Guayaquil sin ba
   chk(/Sin monto/.test(previa(p)), 'la billetera sola: sale "sin monto" (como antes)');
   p = correr(MONTO, CON({ recientes: [fila(BIN)] }));
   t = previa(p);
-  chk(/junté 2 mensajes\) → iría a BINANCE/.test(t) && t.indexOf('300' + SALTO + 'CLIENTE PRUEBA' + SALTO + '291') !== -1 && !/Sin monto/.test(t), 'billetera + monto despues: sale el pedido entero', '-> ' + JSON.stringify(t));
+  chk(/junté 2 mensajes; completa el de las \d\d:\d\d\) → iría a BINANCE/.test(t) && t.indexOf('300' + SALTO + 'CLIENTE PRUEBA' + SALTO + '291') !== -1 && !/Sin monto/.test(t), 'billetera + monto despues: sale el pedido entero (y dice que completa el de antes)', '-> ' + JSON.stringify(t));
   // tres mensajes: billetera, correo y monto
   const SOLO_BILL = BILL, CORREO = 'prueba.cliente@example.com', CINCUENTA = '50$';
   chk((entender(CORREO).datos.pieza || {}).clase === 'correo', 'un correo solo es un pedazo (correo)');
   p = correr(CINCUENTA, CON({ recientes: [fila(SOLO_BILL), fila(CORREO)] }));
   t = previa(p);
-  chk(/junté 3 mensajes\) → iría a BINANCE/.test(t) && t.indexOf('50' + SALTO + 'CLIENTE PRUEBA' + SALTO + '48.50') !== -1 && t.indexOf('— 1 —' + SALTO + BILL + SALTO) !== -1
+  chk(/junté 3 mensajes; completa el de las \d\d:\d\d\) → iría a BINANCE/.test(t) && t.indexOf('50' + SALTO + 'CLIENTE PRUEBA' + SALTO + '48.50') !== -1 && t.indexOf('— 1 —' + SALTO + BILL + SALTO) !== -1
       && /también mandó correo: no se pega/.test(t), 'billetera + correo + monto (3 mensajes): UN pedido a BINANCE (se pega solo la billetera)', '-> ' + JSON.stringify(t));
   // correo + monto: el pais lo pone el monto ("USDT")
   p = correr('USDT 120$', CON({ recientes: [fila(CORREO)] }));
   chk(/junté 2 mensajes\) → iría a BINANCE/.test(previa(p)), 'correo + "USDT 120$": a BINANCE', '-> ' + JSON.stringify(previa(p)));
   p = correr('120$', CON({ recientes: [fila(CORREO)] }));
-  chk(/sin país claro/.test(previa(p)), 'correo + "120$" (sin decir Binance ni Zelle): avisa que no sabe el país', '-> ' + JSON.stringify(previa(p)));
+  chk(/no sé si es Zelle o Binance/.test(previa(p)) && /¿Este pedido es para Zelle o para Binance\?/.test(previa(p)), 'correo + "120$" (sin decir Binance ni Zelle): pregunta si es Zelle o Binance', '-> ' + JSON.stringify(previa(p)));
   // lo que NO se junta
   const lejos = fila(MONTO); lejos.fecha_mensaje = new Date(Date.parse(lejos.fecha_mensaje) - 5 * 60000).toISOString();
   chk(/Sin monto/.test(previa(correr(BIN, CON({ recientes: [lejos] })))), 'con mas de 3 minutos entre uno y otro: no se juntan');
@@ -1257,6 +1257,56 @@ console.log('=== 24) CORTE DEL COBRADOR: "corte hasta aqui" en el grupo del banc
   chk(!correr('recibido', { extra: KELVIN, corte: CORTE_CITADO }).envios.length, 'en un grupo de CLIENTE: no es un "recibido" de caja');
   const armarE = new Function('$input', code('Armar Entrega'));
   chk(armarE({ all: () => [{ json: { entregas: [{ mensaje_id: 'E1' }] } }, { json: { entregas: [{ mensaje_id: 'E1' }] } }] }).length === 1, '"Armar Entrega": una fila por entrega, sin repetir');
+}
+
+console.log('');
+console.log('=== 25) REVISION DEL 27/11 (28/11): correo + monto -> ¿Binance o Zelle? (aprende), pedir el monto, "completa el de las..." ===');
+{
+  const PAISES = ['BINANCE', 'ZELLE', 'VENEZUELA'].map((nombre, i) => ({ grupo_jid: '1203630000000006' + String(10 + i) + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const T0 = new Date(ABIERTO).getTime();
+  const VISTA = caja => ({ id: 970 + (++n), mensaje_id: 'EQ' + n, tipo: 'otro', autor_rol: 'operadora', fecha_mensaje: new Date(T0 - 86400000).toISOString(), datos: { cabecera: 'cliente prueba', caja } });
+  const CORREO_MONTO = ['pagos.prueba@example.com', 'Ana Prueba', '200$'].join(SALTO);
+
+  // lo que aprende el lector en los grupos BINANCE / ZELLE: el 2do mensaje "150 / NOMBRE / 145.5"
+  const GB = { tipo: 'destino', nombre: 'BINANCE', grupo_jid: PAISES[0].grupo_jid, operadora_whatsapp: '593990000003' };
+  const GZ = { tipo: 'destino', nombre: 'ZELLE', grupo_jid: PAISES[1].grupo_jid, operadora_whatsapp: '593990000003' };
+  const GV = { tipo: 'destino', nombre: 'VENEZUELA', grupo_jid: PAISES[2].grupo_jid, operadora_whatsapp: '593990000003' };
+  let f = entender(['150', 'CLIENTE PRUEBA', '145.5'].join(SALTO), { numero: '593990000003' }, GB);
+  chk(f.datos.cabecera === 'cliente prueba' && f.datos.caja === 'BINANCE', 'en BINANCE "150 / NOMBRE / 145.5": se guarda que ese cliente pide Binance', '-> ' + JSON.stringify([f.datos.cabecera, f.datos.caja]));
+  f = entender(['2040', 'Cliente Prueba', '2000'].join(SALTO), { numero: '593990000003' }, GZ);
+  chk(f.datos.caja === 'ZELLE', 'en ZELLE "2040 / NOMBRE / 2000": Zelle');
+  chk(!entender(['150', 'CLIENTE PRUEBA', '145.5'].join(SALTO), { numero: '593990000003' }, GV).datos.caja, 'en otro grupo (VENEZUELA) no se toma como Binance/Zelle');
+
+  // correo + monto en un mismo mensaje
+  let t = previa(correr(CORREO_MONTO, CON({ vistas: [VISTA('BINANCE'), VISTA('BINANCE'), VISTA('BINANCE')] })));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a BINANCE, en 2 mensajes:/.test(t) && t.indexOf('— 1 —' + SALTO + 'pagos.prueba@example.com') !== -1 && /así lo pasa siempre el equipo \(3 de 3\)/.test(t),
+      'correo + monto y el cliente SIEMPRE va por Binance: va a BINANCE (y dice por que)', '-> ' + JSON.stringify(t));
+  t = previa(correr(CORREO_MONTO, CON({ vistas: [VISTA('ZELLE'), VISTA('ZELLE')] })));
+  chk(/→ iría a ZELLE, en 2 mensajes:/.test(t), '...y si siempre va por Zelle: a ZELLE', '-> ' + JSON.stringify(t.split(SALTO)[2]));
+  t = previa(correr(CORREO_MONTO, CON()));
+  chk(/Solo trae un correo y no sé si es Zelle o Binance/.test(t) && /➡️ al cliente: "¿Este pedido es para Zelle o para Binance\?"/.test(t) && !/sin país claro/.test(t), 'sin saber: le pregunta al cliente "¿Zelle o Binance?"', '-> ' + JSON.stringify(t));
+  t = previa(correr(CORREO_MONTO, CON({ vistas: [VISTA('BINANCE'), VISTA('ZELLE')] })));
+  chk(/no sé si es Zelle o Binance/.test(t), 'si a veces es Binance y a veces Zelle: pregunta');
+  t = previa(correr(['Zelle', 'pagos.prueba@example.com', 'Ana Prueba', '200$'].join(SALTO), CON({ vistas: [VISTA('BINANCE'), VISTA('BINANCE')] })));
+  chk(/→ iría a ZELLE/.test(t), 'si el cliente DICE Zelle, manda lo que dice (no lo de siempre)');
+
+  // sin monto: pedirle el monto en dolares
+  t = previa(correr(['Banco de Venezuela', '01020000000000000001', 'Maria Prueba', 'CI 10000001'].join(SALTO), CON()));
+  chk(/Sin monto: falta que diga cuánto\.\n➡️ al cliente \(si en 3 min no lo manda\): "Por favor, indíquenos el monto en dólares \(\$\) de este pedido\."/.test(t), 'sin monto: se le pediria el monto en dólares', '-> ' + JSON.stringify(t));
+  t = previa(correr(['Binance TRC20', 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE'].join(SALTO), CON()));
+  chk(/indíquenos el monto en dólares/.test(t), '...tambien en Binance/Zelle');
+
+  // el pedido que se completa con el monto dice de cual es
+  const fila = (texto, extra) => Object.assign({ id: 990 + (++n), estado: 'visto' }, entender(texto, extra));
+  const BILL = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+  const cuenta = fila(['BINANCE', BILL].join(SALTO));
+  t = previa(correr('Pedido USDT 300$', CON({ recientes: [cuenta] })));
+  chk(/\(junté 2 mensajes; completa el de las \d\d:\d\d\)/.test(t), 'la cuenta llego primero ("sin monto") y despues el monto: "(junté 2 mensajes; completa el de las HH:MM)"', '-> ' + JSON.stringify(t.split(SALTO)[2]));
+  t = previa(correr(['BINANCE', BILL].join(SALTO), CON({ recientes: [fila('Pedido USDT 300$')] })));
+  chk(/\(junté 2 mensajes\)/.test(t) && !/completa el de/.test(t), 'el monto llego primero: no hay nada que completar');
 }
 
 console.log('');

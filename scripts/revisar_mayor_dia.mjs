@@ -251,6 +251,33 @@ const juicios = evaluados.map(o => {
   return { o, ok: true, comparado: !!pub };
 });
 const fallosBot = juicios.filter(j => !j.ok);
+// ---------- RST REPETIDOS: ¿por que el cliente manda el mismo codigo otra vez? (Kelvin, 28/11) ----------
+// Un repetido = el mismo banco y los mismos codigos que otro RST completo del grupo en 30 min (no se publica dos veces). Se
+// compara con el anterior para ver que cambio (monto, telefono, cedula) y si lo mando la misma persona. Ademas, los Guayaquil con
+// el codigo 1 igual y el codigo 2 distinto en menos de 3 h (posible correccion del codigo 2: la regla de repetidos no los agarra).
+const rstsDe = x => (((x.fila.datos || {}).registros) || []).filter(r => r.tipo === 'rst');
+const clave = r => codsDe(r).slice().sort().join(',');
+const repetidosInfo = [];
+for (const o of evaluados.filter(o => /^repetido/.test(o.c))) {
+  const r = rstsDe(o.x)[0]; if (!r) continue;
+  const prev = retiros.filter(y => y !== o.x && y.grupo.grupo_jid === o.x.grupo.grupo_jid && y.ts < o.x.ts && o.x.ts - y.ts <= 30 * 60000).reverse()
+    .find(y => rstsDe(y).some(q => clave(q) === clave(r) && quitar(q.banco) === quitar(r.banco)));
+  const q = prev ? rstsDe(prev).find(q => clave(q) === clave(r)) : null;
+  const cambios = [];
+  if (q) {
+    if (Number(q.monto_usd) !== Number(r.monto_usd)) cambios.push('el monto');
+    if ((q.datos || {}).telefono !== (r.datos || {}).telefono) cambios.push('el teléfono');
+    if ((q.datos || {}).cedula !== (r.datos || {}).cedula) cambios.push('la cédula');
+  }
+  repetidosInfo.push({ grupo: o.x.grupo.nombre, banco: r.banco, monto: r.monto_usd, min: prev ? Math.round((o.x.ts - prev.ts) / 60000) : null, cambios,
+                       otraPersona: !!prev && prev.fila.autor_numero !== o.x.fila.autor_numero });
+}
+const posiblesCorrecciones = [];
+for (const x of retiros) for (const r of rstsDe(x).filter(r => quitar(r.banco) === 'guayaquil' && codsDe(r).length === 2)) {
+  const ant = retiros.filter(y => y !== x && y.grupo.grupo_jid === x.grupo.grupo_jid && y.ts < x.ts && x.ts - y.ts <= 3 * 3600000)
+    .find(y => rstsDe(y).some(q => quitar(q.banco) === 'guayaquil' && codsDe(q)[0] === codsDe(r)[0] && codsDe(q)[1] !== codsDe(r)[1]));
+  if (ant) posiblesCorrecciones.push({ grupo: x.grupo.nombre, monto: r.monto_usd, min: Math.round((x.ts - ant.ts) / 60000) });
+}
 const vigilados = marcados.filter(m => m.vigilado);
 const tardanzas = vigilados.filter(m => m.cobrado).map(m => m.minutos).filter(n => n >= 0);
 const porBanco = {};
@@ -436,6 +463,11 @@ else {
   L.push('- Detalle:');
 }
 for (const [k, n] of top(resultado, 15)) L.push('  - ' + k + ': **' + n + '** (' + pct(n, retiros.length) + ')');
+L.push('- **RST repetidos** (el mismo código otra vez en 30 min: no se publicarían dos veces): **' + repetidosInfo.length + '**');
+for (const r of repetidosInfo.slice(0, 10)) L.push('  - [' + r.grupo.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 18) + '] ' + r.banco + ' ' + (r.monto == null ? '' : r.monto + '$ ') + (r.min === null ? '' : 'a los ' + r.min + ' min')
+  + ': ' + (r.cambios.length ? 'cambió ' + r.cambios.join(' y ') + ' (¿una corrección?)' : 'igualito (lo mandó dos veces)') + (r.otraPersona ? '; lo mandó OTRA persona del grupo' : ''));
+L.push('- **Guayaquil con el código 1 igual y el 2 distinto** en menos de 3 h (¿corrigió el código 2?; la regla de repetidos no los agarra): **' + posiblesCorrecciones.length + '**');
+for (const r of posiblesCorrecciones.slice(0, 8)) L.push('  - [' + r.grupo.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 18) + '] ' + (r.monto == null ? '' : r.monto + '$ ') + 'a los ' + r.min + ' min');
 L.push('');
 L.push('## Largo de los códigos que mandaron los clientes (por banco)');
 if (!Object.keys(largos).length) L.push('- (ningún RST)');
