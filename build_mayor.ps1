@@ -442,6 +442,13 @@ function entenderBloque(bloque){
   // En Venezuela TODA cuenta tiene 20 digitos (protocolo de pedidos, 27/11). Una que empieza por 01 y tiene 16 a 24 digitos
   // pero no 20 casi seguro esta mal copiada: se marca para avisarlo en la vista previa (y cuenta como señal de Venezuela).
   const cuentaVEmala = cuentaVE ? '' : (cuentas.find(n => /^01/.test(n) && n.length >= 16 && n.length <= 24 && n.length !== 20) || '');
+  // Un renglon que es SOLO un numero ("500"), sin $ ni moneda ni "monto", junto a los datos de la cuenta: es el monto. Caso real del
+  // 28/11: "correo / billetera / (vacio) / 500" a Binance salia "sin monto". Solo si hay UNO (si hay varios no se adivina) y no es
+  // un numero largo (cuenta, cedula, telefono). En Binance, Zelle y Ecuador se toma en dolares (como el "Monto: 500").
+  if (hayIdentificador && mon.usd === null && mon.local === null && mon.sinMoneda === null){
+    const solos = b.split('\n').map(l => l.trim()).filter(l => /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$|^\d{1,6}(?:[.,]\d{1,2})?$/.test(l));
+    if (solos.length === 1) mon.sinMoneda = aNumero(solos[0]);
+  }
   if (hayIdentificador){
     const p = paisDe(b, { cuentaVE, pagoMovil, largos: cuentas, bancoEC, billetera, cuentaVEmala });
     const hayMonto = mon.usd !== null || mon.local !== null || mon.sinMoneda !== null;

@@ -1299,6 +1299,17 @@ console.log('=== 25) REVISION DEL 27/11 (28/11): correo + monto -> ¿Binance o Z
   t = previa(correr(['Binance TRC20', 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE'].join(SALTO), CON()));
   chk(/indíquenos el monto en dólares/.test(t), '...tambien en Binance/Zelle');
 
+  // un renglon que es SOLO un numero, junto a los datos de la cuenta: es el monto (caso real del 28/11: "correo / billetera / / 500")
+  const SOLO_NUM = ['pagos.prueba@example.com', 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE', '', '', '500'].join(SALTO);
+  let r0 = reg0(entender(SOLO_NUM));
+  chk(r0 && r0.tipo === 'beneficiario' && r0.pais === 'USDT' && r0.monto_usd === 500, '"correo / billetera / / 500": el 500 es el monto (en dólares, es Binance)', '-> ' + JSON.stringify(r0 && { pais: r0.pais, usd: r0.monto_usd, sm: r0.datos.monto_sin_moneda }));
+  t = previa(correr(SOLO_NUM, CON()));
+  chk(t.indexOf('500' + SALTO + 'CLIENTE PRUEBA' + SALTO + '485') !== -1 && !/Sin monto/.test(t), '...y la vista previa sale con 500 / NOMBRE / 485 (sin "sin monto")', '-> ' + JSON.stringify(t));
+  r0 = reg0(entender(['Banco de Venezuela', '01020000000000000001', 'Maria Prueba', 'CI 10000001', '1.500'].join(SALTO)));
+  chk(r0 && r0.datos.monto_sin_moneda === 1500 && r0.monto_usd === null, 'en Venezuela el número solo queda como monto sin moneda (no se asume que son dólares)', '-> ' + JSON.stringify(r0 && { usd: r0.monto_usd, sm: r0.datos.monto_sin_moneda }));
+  r0 = reg0(entender(['pagos.prueba@example.com', 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE', '500', '485'].join(SALTO)));
+  chk(r0 && r0.monto_usd === null && !r0.datos.monto_sin_moneda, 'si hay DOS números solos, no se adivina cuál es el monto');
+
   // el pedido que se completa con el monto dice de cual es
   const fila = (texto, extra) => Object.assign({ id: 990 + (++n), estado: 'visto' }, entender(texto, extra));
   const BILL = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
