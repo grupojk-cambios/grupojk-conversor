@@ -907,9 +907,9 @@ console.log('=== 21) REVISION DEL 27/11: monto pegado al banco, Guayaquil sin ba
   const anota = q => (q.envios.flatMap(e => e.redisSet || []).find(s => /^sinBanco:/.test(s.clave)) || null);
   p = real(SIN_BANCO_2COD, { sinBanco: [HACE(2)] });
   let s = anota(p);
-  chk(!!s && s.clave === 'sinBanco:' + GRUPO.grupo_jid && JSON.parse(s.valor).length === 2 && s.ttl === 7 * 24 * 3600, 'al preguntar "¿es de Guayaquil?" se anota la vez (7 días)', '-> ' + JSON.stringify(s));
+  chk(!!s && s.clave === 'sinBanco:' + GRUPO.grupo_jid && JSON.parse(s.valor).veces.length === 2 && s.ttl === 7 * 24 * 3600, 'al preguntar "¿es de Guayaquil?" se anota la vez (7 días)', '-> ' + JSON.stringify(s));
   s = anota(correr(SIN_BANCO_2COD));
-  chk(!!s && JSON.parse(s.valor).length === 1, '...tambien en ENSAYO');
+  chk(!!s && JSON.parse(s.valor).veces.length === 1, '...tambien en ENSAYO');
   chk(!!anota(real(['RST', 'monto 200$', 'codigo 5478', 'celular 0990000004'].join(SALTO))), 'un RST sin banco (pregunta general) tambien cuenta');
   chk(!anota(real(['Pichincha código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO))), 'un RST con su banco no cuenta');
   chk(!anota(real('si', { recientes: [PEND] })), 'el "sí" no cuenta otra vez');
@@ -1179,7 +1179,7 @@ console.log('=== 23) SALDO DEL CLIENTE (Parte B, 27/11): pago + pedidos / pedido
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'comprobante', monto: 300, moneda: 'USD', banco: 'no visible', referencia: 'no visible' } }), SALDO([])))));
   chk(/💵 Pago: 300\$ \(foto de pago\)/.test(t), 'foto de pago sin pedidos: igual se muestra el pago (y "no visible" no se escribe)', '-> ' + JSON.stringify(t));
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'comprobante', monto: '500.000', moneda: 'VES' } }), SALDO([])))));
-  chk(/no pude leer el monto en dólares \(leí 500.000 VES\)/.test(t), 'foto de un pago en bolivares: no se anota, avisa que la revisen', '-> ' + JSON.stringify(t));
+  chk(/💱 Pago en VES: 500\.000 VES/.test(t), 'foto de un pago en bolivares: no entra al saldo en $; se recuerda por si es un recibo a Ecuador', '-> ' + JSON.stringify(t));
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'cuenta' } }), SALDO([])))));
   chk(/parece los datos de una CUENTA/.test(t), 'foto con los datos de una cuenta: lo dice (pedido en foto)');
   chk(!correr('', CON(Object.assign(FOTO({ foto: { tipo: 'otra' } }), SALDO([])))).envios.length, 'foto de otra cosa: nada');
@@ -1510,6 +1510,38 @@ console.log('=== 31) CONFIRMAR EL PAIS SOLO CUANDO HAY DUDA (Kelvin, 28/11): un 
   const fila = (texto, extra) => Object.assign({ id: 1200 + (++n), estado: 'visto' }, entender(texto, extra));
   t = previa(correr('Pedido Colombia 100$', CON({ recientes: [fila(['Scotiabank', 'Cuenta 0000000000011', 'Ana Prueba'].join(SALTO))] })));
   chk(/→ iría a COLOMBIA/.test(t) && !/lo saqué solo por/.test(t), 'la cuenta dice "Scotiabank" y el monto "Pedido Colombia 100$": va a COLOMBIA sin preguntar', '-> ' + JSON.stringify(t));
+}
+
+console.log('');
+console.log('=== 32) RECIBO A ECUADOR (Kelvin, 28/11): abonó en pesos y se le paga en $ en Ecuador, sin %, solo el NOMBRE ===');
+{
+  const PAISES = ['ECUADOR', 'COLOMBIA'].map((nombre, i) => ({ grupo_jid: '12036300000000090' + i + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 /.test(e.texto || '')) || {}).texto || '';
+  const CTA = ['Pichincha', 'Cta ahorros 2200000001', 'Kevin Prueba', '0990000001'];
+  let x = reg0(entender(CTA.concat(['160.000 COP']).join(SALTO)));
+  chk(x && x.pais === 'Ecuador' && x.moneda === 'COP' && x.monto_local === 160000, 'cuenta de Ecuador con "160.000 COP": es Ecuador (no Colombia), en COP', '-> ' + JSON.stringify(x && { pais: x.pais, mon: x.moneda, local: x.monto_local }));
+  let t = previa(correr(CTA.concat(['160.000 COP']).join(SALTO), CON()));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/PAGO DE UN RECIBO → iría a ECUADOR \(sin %/.test(t) && t.indexOf(SALTO + 'CLIENTE PRUEBA' + SALTO + 'Pichincha') !== -1 && /Monto: 160\.000 COP \+ \d+(\.\d+)? \$/.test(t) && !/RST o CUENTA/.test(t),
+      'sale como RECIBO: solo el nombre, la cuenta y "Monto: 160.000 COP + X $"', '-> ' + JSON.stringify(t));
+  t = previa(correr(CTA.concat(['Monto 55,59', 'es de los pesos que te pasé'].join(SALTO)).join(SALTO), CON()));
+  chk(/PAGO DE UN RECIBO/.test(t) && /Monto 55,59/.test(t) && !/56[.,]59/.test(t), 'en $ pero "de los pesos que te pasé": recibo, sin sumar el %', '-> ' + JSON.stringify(t));
+  t = previa(correr(CTA.concat(['Monto 50$']).join(SALTO), CON()));
+  chk(!/RECIBO/.test(t) && /→ iría a ECUADOR, en 2 mensajes/.test(t), 'un envío normal a Ecuador sigue con su %');
+  // pista 2: la FOTO de su pago en COP se recuerda (en la llave sinBanco:<grupo>)
+  const q = correr('', CON({ extra: { imagen: true }, foto: { tipo: 'comprobante', monto: '160.000', moneda: 'COP' }, sinBanco: [] }));
+  const guardado = q.envios.flatMap(e => e.redisSet || []).find(s => /^sinBanco:/.test(s.clave));
+  chk(guardado && JSON.parse(guardado.valor).pagosOtra[0].moneda === 'COP' && JSON.parse(guardado.valor).pagosOtra[0].monto === 160000 && /💱 Pago en COP/.test(q.envios.map(e => e.texto || '').join(' ')),
+      'foto de un pago de 160.000 COP: se recuerda hoy (y lo dice)', '-> ' + JSON.stringify(guardado));
+  const HOY = { veces: [], pagosOtra: [{ ts: new Date(ABIERTO).getTime() - 3600000, monto: 160000, moneda: 'COP' }] };
+  t = previa(correr(CTA.concat(['Monto 55$']).join(SALTO), CON({ sinBanco: HOY })));
+  const conv = (t.match(/= (\d+(?:\.\d+)?) \$ a la tasa de recibo/) || [])[1];
+  chk(/PAGO DE UN RECIBO/.test(t) && conv && /Monto: 160\.000 COP \+ 55 \$/.test(t), 'pagó hoy en COP y pide $ a Ecuador: RECIBO, con "160.000 COP + 55 $"', '-> ' + JSON.stringify(t));
+  t = previa(correr(CTA.concat(['Monto ' + conv + '$']).join(SALTO), CON({ sinBanco: HOY })));
+  chk(/cuadra con su pago de hoy en COP/.test(t) && !/revísalo/.test(t), 'pista 4: el monto en $ cuadra con sus pesos de hoy -> recibo sin aviso', '-> ' + JSON.stringify(t));
+  chk(/revísalo/.test(previa(correr(CTA.concat(['Monto 55$']).join(SALTO), CON({ sinBanco: HOY })))), '...y si no cuadra, lo avisa');
+  chk(!/RECIBO/.test(previa(correr(CTA.concat(['Monto 50$']).join(SALTO), CON({ sinBanco: [1] })))), 'el formato viejo de la llave (solo la lista) sigue sirviendo');
 }
 
 console.log('');

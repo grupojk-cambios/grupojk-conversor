@@ -374,6 +374,13 @@ function paisDe(b, ctx){
       || ctx.largos.some(n => n.length === 22)) senales.push('Argentina');
   if (/\bclabe\b|\bspei\b|pesos mexicanos/.test(b) || ctx.largos.some(n => n.length === 18)) senales.push('México');
   if (ctx.bancoEC && ctx.largos.some(n => n.length >= 8 && n.length <= 12) && !senales.length) senales.push('Ecuador');
+  // Cuenta de Ecuador con el monto en OTRA moneda ("Pichincha / cta ... / 160.000 COP"): es un RECIBO (el cliente abono en pesos y
+  // se le paga en $ en Ecuador, Kelvin 28/11). La moneda no hace de pais: si lo unico que habla de otro pais es la moneda, es Ecuador.
+  const RX_SOLO_MONEDA = /\bcop\b|pesos(?: colombianos| chilenos| argentinos| mexicanos)?|\bsoles\b|\bclp\b|\bars\b|\bbrl\b|reais|\bbs\.?s?\b|bolivares/g;
+  if (!ctx.sinMoneda && ctx.bancoEC && ctx.largos.some(n => n.length >= 8 && n.length <= 12) && senales.length && !explicitos.some(x => x !== 'Ecuador')){
+    const sin = paisDe(b.replace(RX_SOLO_MONEDA, ' '), Object.assign({}, ctx, { sinMoneda: true }));
+    if (sin.pais === 'Ecuador' || (!sin.pais && !sin.candidatos.length)){ senales.length = 0; senales.push('Ecuador'); }
+  }
   if (/\bzelle\b/.test(b)) senales.push('Zelle');
   // EURO (28/11): un IBAN de España ("ES82 1583 ...", "ES 4821...") o el monto en euros ("€500", "200€")
   // (el IBAN de España tiene "ES" + 22 digitos; con menos, "es" es la palabra: "Mi cuenta BCP es 191000...")
@@ -925,12 +932,16 @@ let leidoTmp = null;
 try { const raw = $('Redis Leer Temporal').first().json.temporal; if (raw) leidoTmp = (typeof raw === 'string') ? JSON.parse(raw) : raw; } catch(e){ leidoTmp = null; }
 const solEstado = (grupo.tipo === 'cliente' && leidoTmp && leidoTmp.estado) ? leidoTmp : null;
 // "Redis Leer Sin Banco": cuando (en los ultimos 7 dias) este cliente mando un RST SIN el nombre del banco (sinBanco:<grupo>).
-let vecesSinBanco = [];
+// Desde el 28/11 la misma llave guarda tambien los PAGOS EN OTRA MONEDA del dia (foto leida con IA: 160.000 COP), para reconocer
+// el RECIBO a Ecuador: { veces: [...], pagosOtra: [{ ts, monto, moneda }] } (antes era solo la lista de veces: se acepta igual).
+let vecesSinBanco = [], pagosOtra = [];
 try {
   const raw = $('Redis Leer Sin Banco').first().json.sinBanco;
   const l = raw ? ((typeof raw === 'string') ? JSON.parse(raw) : raw) : [];
-  vecesSinBanco = (Array.isArray(l) ? l : []).map(Number).filter(t => t && Date.now() - t < 7 * 86400000);
-} catch(e){ vecesSinBanco = []; }
+  vecesSinBanco = (Array.isArray(l) ? l : (l.veces || [])).map(Number).filter(t => t && Date.now() - t < 7 * 86400000);
+  pagosOtra = (Array.isArray(l) ? [] : (l.pagosOtra || [])).filter(p => p && Date.now() - p.ts < 86400000);
+} catch(e){ vecesSinBanco = []; pagosOtra = []; }
+const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), pagosOtra: pagosOtra.slice(-10) });
 const redisSiempre = [];       // lo que se anota en Redis tambien en ENSAYO (el contador de "sin banco")
 const destinos = {};          // nombre del grupo (sin acentos) -> su id, solo los de la tabla
 try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[quitar(g.nombre)] = g.grupo_jid; } } catch(e){}
@@ -1313,6 +1324,49 @@ function esEfectivoFila(r){
   if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
   return ((d && d.registros) || []).some(x => x.tipo === 'beneficiario' && x.datos && x.datos.efectivo);
 }
+// ---------- RECIBO A ECUADOR (Kelvin, 28/11: Elizabeth abono 160.000 COP y pide que le paguen 55,59 $ en Pichincha) ----------
+// El cliente pago en OTRA moneda y se le paga en $ en Ecuador: NO se cobra %; el monto sale de la tasa de RECIBO de la hoja (como la
+// app). Se reconoce si el monto viene en otra moneda o si el cliente lo dice ("de los pesos", "mi abono", "págame"...). Se pasa al
+// grupo ECUADOR como los demas paises: solo el NOMBRE arriba y la cuenta tal cual, con "Monto: 160.000 COP + 55,59 $".
+const PAIS_DE_MONEDA = { COP: 'Colombia', VES: 'Venezuela', PEN: 'Perú', CLP: 'Chile', ARS: 'Argentina', BRL: 'Brasil', MXN: 'México' };
+function reciboEcuador(ped, texto){
+  const t = quitar(texto);
+  const mon = String(ped.moneda || '').toUpperCase();
+  const enOtra = ped.monto_local > 0 && mon && mon !== 'USD' && mon !== 'USDT';
+  const loDice = /\bde (?:los|mis) (?:pesos|soles|bolivares|bs)\b|\b(?:mi|el|del) abono\b|\babone\b|lo que te (?:pase|mande|deposite|transferi)|\bpagame\b|\bmi pago\b|cambio de (?:pesos|soles|bolivares)/.test(t);
+  let usd = ped.monto_usd > 0 ? ped.monto_usd : ((ped.datos && ped.datos.monto_sin_moneda > 0) ? Number(ped.datos.monto_sin_moneda) : null);
+  // pistas 2 y 4: HOY pago en otra moneda (foto leida con IA) y/o el monto en $ cuadra con lo que dan esos pesos en la hoja
+  const ec0 = PAISES_HOJA.find(p => /^ecuador$/i.test(p.nombre.trim()));
+  const convDe = p => { const fo = filaDeLaHoja(PAIS_DE_MONEDA[p.moneda]); if (!fo || !ec0) return null; const v = calcularConversion(fo, ec0, p.monto, PAISES_HOJA, 'mayor'); return (v > 0 && isFinite(v)) ? redondear(v) : null; };
+  const pagoHoy = pagosOtra.length ? pagosOtra[pagosOtra.length - 1] : null;
+  const cuadra = (pagoHoy && usd !== null) ? pagosOtra.find(p => { const c = convDe(p); return c !== null && Math.abs(c - usd) <= Math.max(0.5, c * 0.03); }) : null;
+  if (!enOtra && !loDice && !pagoHoy) return null;
+  const notas = [], info = [];
+  let linea = '';
+  if (!enOtra && pagoHoy){
+    const p = cuadra || pagoHoy, c = convDe(p);
+    info.push('Hoy pagó ' + p.monto.toLocaleString('es-ES') + ' ' + p.moneda + ' (foto)' + (c !== null ? ' = ' + fmt2(c) + ' $ a la tasa de recibo de la hoja' : '') + (cuadra ? ': cuadra con lo que pide.' : '.'));
+    if (usd === null && c !== null) usd = c;
+    else if (!cuadra && c !== null && usd !== null) notas.push('⚠️ Pide ' + fmt2(usd) + ' $ y su pago en ' + p.moneda + ' da ' + fmt2(c) + ' $: revísalo (¿es un recibo o un envío normal?).');
+    linea = 'Monto: ' + p.monto.toLocaleString('es-ES') + ' ' + p.moneda + ' + ' + fmt2(usd) + ' $';
+  }
+  if (enOtra){
+    const fo = filaDeLaHoja(PAIS_DE_MONEDA[mon]), ec = PAISES_HOJA.find(p => /^ecuador$/i.test(p.nombre.trim()));
+    let calc = null;
+    if (fo && ec){ const v = calcularConversion(fo, ec, ped.monto_local, PAISES_HOJA, 'mayor'); if (v > 0 && isFinite(v)) calc = redondear(v); }
+    if (calc !== null){
+      info.push(fmt2(ped.monto_local) + ' ' + mon + ' a la tasa de recibo de la hoja (' + fo.nombre.trim() + ', mayor) = ' + fmt2(calc) + ' $.');
+      if (usd !== null && Math.abs(usd - calc) > Math.max(0.5, calc * 0.01)) notas.push('⚠️ El cliente pide ' + fmt2(usd) + ' $, pero con la hoja da ' + fmt2(calc) + ' $: revísalo.');
+      if (usd === null) usd = calc;
+    } else notas.push('⚠️ No pude leer la tasa de recibo de ' + (PAIS_DE_MONEDA[mon] || mon) + ' en la hoja: falta pasarlo a dólares.');
+    linea = 'Monto: ' + ped.monto_local.toLocaleString('es-ES') + ' ' + mon + ' + ' + fmt2(usd) + ' $';
+  } else if (usd === null) notas.push('⚠️ Sin monto: falta que diga cuánto.\n➡️ al cliente (si en 3 min no lo manda): "' + TEXTO_PEDIR_MONTO + '"');
+  // la cuenta tal cual, sin el renglon del monto (va arriba ya convertido)
+  const ls = String(texto || '').trim().split('\n');
+  const esMonto = l => /\d/.test(l) && /\b(?:cop|pesos|soles|clp|ars|brl|bs|bolivares|monto)\b|\$/.test(quitar(l)) && !/\d{8,}/.test(l.replace(/[\s.,-]/g, ''));
+  const cuerpo = linea ? ls.filter(l => !esMonto(l)) : ls;
+  return { texto: cuerpo.join('\n') + (linea ? '\n' + linea : ''), notas, info, usd, por: enOtra ? 'el monto viene en ' + mon : loDice ? 'el cliente dice que es de su abono' : cuadra ? 'cuadra con su pago de hoy en ' + cuadra.moneda : 'hoy pagó en ' + pagoHoy.moneda };
+}
 function pedidoEnEfectivo(ped, texto){
   const notas = [], info = [];
   const ef = (ped.datos && ped.datos.efectivo) || {};
@@ -1536,6 +1590,12 @@ else if (grupo.tipo === 'cliente'){
     if (FOTO.tipo === 'comprobante'){
       const monto = numero(FOTO.monto), mon = String(FOTO.moneda || '').toUpperCase();
       if (monto > 0 && (!mon || mon === 'USD' || mon === 'USDT')) anotar('pago', 'cuenta', monto, 'foto de pago' + (visible(FOTO.banco) ? ': ' + FOTO.banco : '') + (visible(FOTO.referencia) ? ' ref ' + FOTO.referencia : ''));
+      else if (monto > 0 && PAIS_DE_MONEDA[mon]){
+        // pago en OTRA moneda (160.000 COP): no entra al saldo en $, pero se recuerda hoy para reconocer el RECIBO a Ecuador (28/11)
+        pagosOtra = pagosOtra.concat([{ ts: Date.now(), monto, moneda: mon }]);
+        redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+        fotoNota = '💱 Pago en ' + mon + ': ' + monto.toLocaleString('es-ES') + ' ' + mon + '. Si después pide que se le pague en Ecuador, es un RECIBO (sin %).';
+      }
       else fotoNota = '⚠️ La foto parece un pago, pero no pude leer el monto en dólares' + (visible(FOTO.monto) ? ' (leí ' + FOTO.monto + (mon ? ' ' + mon : '') + ')' : '') + ': revísala.';
     } else if (FOTO.tipo === 'cuenta') fotoNota = '📷 La foto parece los datos de una CUENTA (un pedido en foto): todavía no los leo.';
     else if (FOTO.tipo === 'cedula'){
@@ -1549,7 +1609,8 @@ else if (grupo.tipo === 'cliente'){
   // cliente contesta "sí" a "¿Su retiro es de Guayaquil?" y se publica, se le deja el recordatorio: "Por favor, siempre colócale
   // el nombre del banco."; desde la 3ra vez en 7 dias: "Es obligatorio que le coloques el nombre del banco."
   if (!confirmado && regs.some(r => r.datos && (r.datos.banco_deducido || r.datos.sin_banco))){
-    redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: JSON.stringify(vecesSinBanco.concat([Date.now()]).slice(-20)), ttl: 7 * 24 * 3600 });
+    vecesSinBanco = vecesSinBanco.concat([Date.now()]);
+    redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
   }
   if (confirmado && publicados.length && pendiente.registros.some(r => r.datos && r.datos.banco_deducido)){
     const firme = vecesSinBanco.length >= VECES_OBLIGATORIO;
@@ -1716,7 +1777,12 @@ else if (grupo.tipo === 'cliente'){
     const forma = cp.forma;
     notas.push(...cp.notas);
     let vista, pedidoCaja = null;
-    if (caja){
+    const rec = (caja === 'ECUADOR') ? reciboEcuador(pedidos[0], textoPedido) : null;
+    if (rec){
+      // ---------- RECIBO: el cliente abono en otra moneda y se le paga en $ en Ecuador: sin %, solo el NOMBRE (Kelvin, 28/11) ----------
+      vista = '📦 PAGO DE UN RECIBO' + cabecera + ' → iría a ECUADOR (sin %, ' + rec.por + '):\n' + nombre.toUpperCase() + '\n' + rec.texto
+        + (rec.info.length ? '\n\nℹ️ ' + rec.info.join(' ') : '') + (notas.concat(rec.notas).length ? '\n\n' + notas.concat(rec.notas).join('\n') : '');
+    } else if (caja){
       // ---------- BINANCE / ZELLE: en 2 mensajes, con lo cobrado y lo que se entrega calculados con la hoja de tasas ----------
       const r = pedidoEnDolares(caja, pedidos[0], textoPedido, forma, cp.por);
       pedidoCaja = r;
