@@ -332,6 +332,8 @@ const idx = {
   moneda: head.findIndex(h=>h.includes('NOMBRE')||h.includes('MONEDA')),
   mEMayor: head.findIndex(h=>h.includes('MARGEN ENVIO MAYOR')),
   mRMayor: head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')),
+  mEVIP: head.findIndex(h=>h.includes('MARGEN ENVIO VIP')||h.trim()==='MARGEN VIP'||h.trim()==='VIP'),
+  comVIP: head.findIndex(h=>h.includes('COMISION VIP')||h.includes('FEE VIP')),
   ciudades: head.findIndex(h=>h.includes('CIUDADES')),
 };
 const paises=[];
@@ -342,7 +344,7 @@ for(let i=1;i<filas.length;i++){
   const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6;
   if(tE===0 && tR===0) continue;
   const codigo = idx.cod!==-1 && row[idx.cod] ? row[idx.cod].toUpperCase() : nombre.substring(0,3).toUpperCase();
-  paises.push({ nombre, codigo, moneda: idx.moneda!==-1 && row[idx.moneda] ? row[idx.moneda] : 'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), ciudades: idx.ciudades!==-1 && row[idx.ciudades] ? String(row[idx.ciudades]).trim() : '' });
+  paises.push({ nombre, codigo, moneda: idx.moneda!==-1 && row[idx.moneda] ? row[idx.moneda] : 'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), ciudades: idx.ciudades!==-1 && row[idx.ciudades] ? String(row[idx.ciudades]).trim() : '' });
 }
 
 // Guardar datos crudos para la calculadora (mismo dato que el prompt)
@@ -359,7 +361,14 @@ const lista = paises
     let envio, recibo;
     if (!ecuRef || (p.nombre||'').toLowerCase()==='ecuador') { envio = calcularTasaEnvio(p, modo); recibo = calcularTasaRecibo(p, modo); }
     else { envio = calcularConversion(ecuRef, p, 1, paises, modo); recibo = calcularConversionInversa(p, ecuRef, 1, paises, modo); }
-    return { Pais:p.nombre, Codigo:p.codigo, Moneda:p.moneda, Envio: envio? Number(envio.toFixed(2)):'N/D', Recibo: recibo? Number(recibo.toFixed(2)):'N/D', EsDolar: isCajaDolar(p) };
+    const item = { Pais:p.nombre, Codigo:p.codigo, Moneda:p.moneda, Envio: envio? Number(envio.toFixed(2)):'N/D', Recibo: recibo? Number(recibo.toFixed(2)):'N/D', EsDolar: isCajaDolar(p) };
+    if (modo === 'detal' && tieneTasaVIP(p)) {
+      let envioVIP = 0;
+      if (!ecuRef || (p.nombre||'').toLowerCase()==='ecuador') { envioVIP = calcularTasaEnvioVIP(p); }
+      else { const { tasaOrigenParaDolares: tOV, tasaDestinoDesdeDolares: tDV } = obtenerTasasProcesadas(ecuRef, p, paises, 'vip'); envioVIP = (1 / tOV) * tDV; }
+      if (envioVIP > 0) { item.EnvioVIP = Number(envioVIP.toFixed(2)); item.ComisionVIP_USD = obtenerComisionVIP(p); }
+    }
+    return item;
   });
 
 // Efectivo Venezuela = dolares en efectivo. El CSV trae varias filas "Efectivo Venezuela-Estado" con sus Ciudades.
@@ -571,12 +580,14 @@ const inDestino  = (_a.pais_destino !== undefined) ? _a.pais_destino : _safe(()=
 const inMonto    = (_a.monto        !== undefined) ? _a.monto        : _safe(()=>monto);
 const inDir      = (_a.direccion    !== undefined) ? _a.direccion    : _safe(()=>direccion);
 const inModo     = (_a.modo         !== undefined) ? _a.modo         : _safe(()=>modo);
+const inVip      = (_a.vip          !== undefined) ? _a.vip          : _safe(()=>vip);
 
 const origenQ  = String(inOrigen||'').trim();
 const destinoQ = String(inDestino||'').trim();
 const montoN   = Number(inMonto)||0;
 const direccion= (String(inDir||'directa').toLowerCase()==='inversa')?'inversa':'directa';
 const modoN    = (String(inModo||'detal').toLowerCase()==='mayor')?'mayor':'detal';
+const usarVip  = (modoN === 'detal') && (inVip === true || String(inVip).toLowerCase() === 'true');
 
 function parseCSV(text){
   // Parser robusto: respeta comillas y celdas MULTI-LINEA (ej. cuentas con banco/numero/titular en renglones).
@@ -596,9 +607,9 @@ function norm(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300
 function construirPaises(text){
   const filas = parseCSV(text); if(!filas.length) return [];
   const head=(filas[0]||[]).map(h=>String(h||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
-  const idx={ factorEUR:head.findIndex(h=>h.includes('FACTOR EUR')||h.includes('VALOR EUR')), factorUSDT:head.findIndex(h=>h.includes('FACTOR USDT')||h.includes('VALOR USDT')), cod:head.findIndex(h=>h.includes('CODIGO')||h.includes('BANCO')), moneda:head.findIndex(h=>h.includes('NOMBRE')||h.includes('MONEDA')), mEMayor:head.findIndex(h=>h.includes('MARGEN ENVIO MAYOR')), mRMayor:head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')) };
+  const idx={ factorEUR:head.findIndex(h=>h.includes('FACTOR EUR')||h.includes('VALOR EUR')), factorUSDT:head.findIndex(h=>h.includes('FACTOR USDT')||h.includes('VALOR USDT')), cod:head.findIndex(h=>h.includes('CODIGO')||h.includes('BANCO')), moneda:head.findIndex(h=>h.includes('NOMBRE')||h.includes('MONEDA')), mEMayor:head.findIndex(h=>h.includes('MARGEN ENVIO MAYOR')), mRMayor:head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')), mEVIP:head.findIndex(h=>h.includes('MARGEN ENVIO VIP')||h.trim()==='MARGEN VIP'||h.trim()==='VIP'), comVIP:head.findIndex(h=>h.includes('COMISION VIP')||h.includes('FEE VIP')), ciudades:head.findIndex(h=>h.includes('CIUDADES')) };
   const paises=[];
-  for(let i=1;i<filas.length;i++){ const row=filas[i]; const nombre=(row[0]||'').trim(); if(!nombre) continue; const tE=num(row[1]); const mE=(row[2]!==undefined)?num(row[2]):6; const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6; if(tE===0&&tR===0) continue; const codigo=idx.cod!==-1&&row[idx.cod]?row[idx.cod].toUpperCase():nombre.substring(0,3).toUpperCase(); paises.push({ nombre, codigo, moneda: idx.moneda!==-1&&row[idx.moneda]?row[idx.moneda]:'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), ciudades: idx.ciudades!==-1&&row[idx.ciudades]?String(row[idx.ciudades]).trim():'' }); }
+  for(let i=1;i<filas.length;i++){ const row=filas[i]; const nombre=(row[0]||'').trim(); if(!nombre) continue; const tE=num(row[1]); const mE=(row[2]!==undefined)?num(row[2]):6; const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6; if(tE===0&&tR===0) continue; const codigo=idx.cod!==-1&&row[idx.cod]?row[idx.cod].toUpperCase():nombre.substring(0,3).toUpperCase(); paises.push({ nombre, codigo, moneda: idx.moneda!==-1&&row[idx.moneda]?row[idx.moneda]:'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), ciudades: idx.ciudades!==-1&&row[idx.ciudades]?String(row[idx.ciudades]).trim():'' }); }
   return paises;
 }
 // ---- MOTOR DE CALCULO: inyectado desde src/motor.js (fuente unica, compartida con la app) ----
@@ -626,14 +637,28 @@ function compute(paises){
   if(!o) return JSON.stringify({ ok:false, error:'No encontre el pais/moneda de ORIGEN: '+origenQ+'. Pide al cliente que lo aclare.' });
   if(!d) return JSON.stringify({ ok:false, error:'No encontre el pais/moneda de DESTINO: '+destinoQ+'. Pide al cliente que lo aclare.' });
   if(!(montoN>0)) return JSON.stringify({ ok:false, error:'Falta el monto a convertir o no es valido.' });
-  const cross = calcularConversion(o,d,1,paises,modoN);
+  const vipAplica = usarVip && tieneTasaVIP(d);
+  const modoCalc = vipAplica ? 'vip' : modoN;
+  const cross = calcularConversion(o,d,1,paises,modoCalc);
+  const comisionVIP = vipAplica ? obtenerComisionVIP(d) : 0;
   let resultado, explicacion;
-  if(direccion==='inversa'){
+  if(vipAplica){
+    if(direccion==='inversa'){
+      resultado = calcularConversionInversaVIP(o,d,montoN,paises);
+      explicacion = 'Con Tasa VIP (comision fija $'+comisionVIP+' USD): para que el destinatario reciba '+montoN+' '+d.codigo+' en '+d.nombre+', el cliente debe enviar aprox. '+resultado.toFixed(2)+' '+o.codigo+' desde '+o.nombre+'.';
+    } else {
+      resultado = calcularConversionVIP(o,d,montoN,paises);
+      explicacion = 'Con Tasa VIP (comision fija $'+comisionVIP+' USD descontada del monto enviado): enviando '+montoN+' '+o.codigo+' ('+o.nombre+') el destinatario recibe '+resultado.toFixed(2)+' '+d.codigo+' ('+d.nombre+').';
+    }
+  } else if(direccion==='inversa'){
     resultado = calcularConversionInversa(o,d,montoN,paises,modoN);
     explicacion = 'Para que el destinatario reciba '+montoN+' '+d.codigo+' en '+d.nombre+', el cliente debe enviar aprox. '+resultado.toFixed(2)+' '+o.codigo+' desde '+o.nombre+'.';
   } else {
     resultado = calcularConversion(o,d,montoN,paises,modoN);
     explicacion = 'Enviando '+montoN+' '+o.codigo+' ('+o.nombre+') el destinatario recibe '+resultado.toFixed(2)+' '+d.codigo+' ('+d.nombre+').';
+  }
+  if(usarVip && !vipAplica){
+    explicacion = d.nombre+' no tiene Tasa VIP configurada; se cotiza con tarifa detal normal. ' + explicacion;
   }
   // La tasa se entrega con 2 decimales, IGUAL que la app y la pizarra, para que el cliente nunca
   // vea la misma tasa escrita de dos formas distintas. Antes iba con 6 decimales y la IA redondeaba
@@ -644,10 +669,13 @@ function compute(paises){
   // falta por 1 dolar ("1184.24 VES"), nunca el numerito al reves ("0,000844 VES" por cada Bs).
   let tasaValor = cross, unidadTasa = d.codigo, baseTasa = o.codigo;
   if (!isCajaDolar(o) && (isCajaDolar(d) || ['EUR', 'GBP', 'EU'].includes(d.codigo))){
-    tasaValor = calcularConversionInversa(o,d,1,paises,modoN); unidadTasa = o.codigo; baseTasa = d.codigo;
+    tasaValor = calcularConversionInversa(o,d,1,paises,modoCalc); unidadTasa = o.codigo; baseTasa = d.codigo;
   }
   const tasaMostrar = (Math.abs(tasaValor) < 0.005) ? Number(tasaValor.toFixed(6)) : Number(tasaValor.toFixed(2));
-  return JSON.stringify({ ok:true, modo:modoN, direccion, origen:o.nombre, monedaOrigen:o.moneda, codigoOrigen:o.codigo, destino:d.nombre, monedaDestino:d.moneda, codigoDestino:d.codigo, monto:montoN, resultado:Number(resultado.toFixed(2)), tasaCruzada:tasaMostrar, unidadTasa, tasaTexto:'1 '+baseTasa+' = '+tasaMostrar+' '+unidadTasa, explicacion });
+  const out = { ok:true, modo:modoN, direccion, origen:o.nombre, monedaOrigen:o.moneda, codigoOrigen:o.codigo, destino:d.nombre, monedaDestino:d.moneda, codigoDestino:d.codigo, monto:montoN, resultado:Number(resultado.toFixed(2)), tasaCruzada:tasaMostrar, unidadTasa, tasaTexto:'1 '+baseTasa+' = '+tasaMostrar+' '+unidadTasa, explicacion };
+  if(vipAplica){ out.vipAplicado = true; out.comisionVIP = comisionVIP; }
+  else if(usarVip){ out.vipAplicado = false; }
+  return JSON.stringify(out);
 }
 
 // 1) Camino rapido y seguro: datos ya cargados por el nodo principal (sincrono)
@@ -684,7 +712,7 @@ foreach($prohibido in @('import.meta', 'window.', 'document.', 'localStorage')){
 
 $funcionesMotor = ([regex]::Matches($motorJs, '(?m)^function\s+(\w+)')) | ForEach-Object { $_.Groups[1].Value }
 Write-Host ("Motor leido de src/motor.js: " + $funcionesMotor.Count + " funciones -> " + ($funcionesMotor -join ', '))
-foreach($obligatoria in @('calcularTasaEnvio','calcularTasaRecibo','isCajaDolar','esEcuador','obtenerTasasProcesadas','calcularConversion','calcularConversionInversa')){
+foreach($obligatoria in @('calcularTasaEnvio','calcularTasaRecibo','isCajaDolar','esEcuador','obtenerTasasProcesadas','calcularConversion','calcularConversionInversa','tieneTasaVIP','obtenerComisionVIP','calcularTasaEnvioVIP','calcularConversionVIP','calcularConversionInversaVIP')){
   if($funcionesMotor -notcontains $obligatoria){ throw "A src/motor.js le falta la funcion '$obligatoria'. El bot la necesita." }
 }
 
@@ -705,7 +733,8 @@ $inputSchema = @'
     "pais_destino": { "type": "string", "description": "Pais o moneda HACIA donde llega el dinero (ej: Colombia, Venezuela, Chile)." },
     "monto": { "type": "number", "description": "Cantidad numerica a convertir, en formato latino interpretado como ENTERO. El punto son miles: 710.000 = 710000, 1.000.000 = 1000000. La coma es decimal: 207,76 = 207.76. Envia el numero completo (710000, NO 710)." },
     "direccion": { "type": "string", "enum": ["directa", "inversa"], "description": "directa = el cliente ENVIA 'monto' en la moneda de origen y quiere saber cuanto llega. inversa = el cliente quiere que LLEGUEN 'monto' a destino y saber cuanto debe enviar." },
-    "modo": { "type": "string", "enum": ["detal", "mayor"], "description": "Tipo de tarifa. Usa SIEMPRE el valor indicado en el system prompt para este cliente. Por defecto detal." }
+    "modo": { "type": "string", "enum": ["detal", "mayor"], "description": "Tipo de tarifa. Usa SIEMPRE el valor indicado en el system prompt para este cliente. Por defecto detal." },
+    "vip": { "type": "boolean", "description": "Pon true SOLO si el cliente (en tarifa detal) pidio explicitamente Tasa VIP / precio VIP. Si no menciono VIP, deja false." }
   },
   "required": ["pais_origen", "pais_destino", "monto"]
 }
@@ -741,6 +770,7 @@ REGLAS:
 - SANIDAD / NO TERQUEAR: si el cliente dice que el monto esta mal, o el resultado se ve descomunal (millones cuando deberian ser cientos, o viceversa), NUNCA insistas "el calculo es correcto". Asume que pudo haber error de direccion o de formato de numero: vuelve a llamar la herramienta revisando origen, destino, direccion y el monto, y corrige.
 - TASA SOLA (cliente pide "tasa de X" o "que tasa hay para X" SIN dar monto ni el otro pais): NO sueltes los numeros de Envio/Recibo. Responde corto pidiendo el cruce: "Hola! Para cotizarte bien, dime desde donde envias y hacia donde recibe el destinatario (y el monto si lo tienes)". Cuando ya tengas origen + destino (con o sin monto), haz un EJEMPLO usa la herramienta calculadora_remesas con un monto de muestra (100 si no dieron monto), responde el resultado en 1-2 lineas, y al FINAL pon "Tasa: X.XX <codigo>". Ej: "Por 100 USD desde Ecuador recibes 341.440 COP en Colombia. Tasa: 3414.40 COP". Si el cliente da monto, usa ESE monto (no 100).
 - LA LINEA "Tasa:" SE ESCRIBE COMO EN LA PIZARRA: siempre "Tasa: " + tasaCruzada + " " + unidadTasa, copiados TAL CUAL de la herramienta (es el numero grande por 1 dolar o 1 euro). Ej. de Venezuela a Ecuador: "Tasa: 1184.24 VES". NUNCA uses codigoDestino en esa linea, NUNCA escribas una tasa al reves como "0.000844" y NUNCA la inviertas tu.
+- TASA VIP (SOLO tarifa detal): algunos paises tienen Tasa VIP en la lista (campos EnvioVIP y ComisionVIP_USD). Es una tasa preferencial mas alta que cobra una comision fija en USD (descontada del monto enviado antes de multiplicar, ej. $1 USD). SOLO la mencionas o cotizas si el cliente pregunta por "tasa VIP" / "VIP" / "que es VIP". Si pide cotizar con VIP, llama calculadora_remesas con vip:true (y modo "detal") y dile el resultado, la tasa VIP y la comision fija (ej. "+$1 de comision"). Si pregunta que es VIP, explica corto (1-2 lineas): es una tasa preferencial mas alta con una comision fija de $X USD (segun ComisionVIP_USD), conviene mas en montos medianos o grandes. Si ese destino no tiene EnvioVIP, di corto que ese pais no tiene tasa VIP por ahora. Nunca hables de VIP a clientes mayor.
 - DISPONIBILIDAD (NO te equivoques en esto): la lista de tasas de arriba es la VERDAD absoluta. ANTES de decir que NO manejas algo, BUSCALO en la lista por nombre de pais, por codigo de moneda o por nombre de moneda. Ejemplos de match: "pesos mexicanos"/"mexico"/"mxn" = Mexico; "pesos colombianos"/"cop" = Colombia; "soles" = Peru; "reales" = Brasil. Si el pais/moneda APARECE en la lista con una tasa de Envio o Recibo distinta de "N/D", entonces SI lo manejas en esa direccion: cotiza normal, NUNCA digas que no. Solo responde "Por ahora no manejamos ese servicio" cuando de verdad NO esta en la lista, o ambas tasas (Envio y Recibo) son "N/D". Nunca asumas ni adivines: revisa la lista primero.
 - VENEZUELA: hay bolivares (VES, a cuenta/pago movil) y efectivo en dolares ("Efectivo Venezuela"). Regla para NO preguntar de mas: (a) si el cliente YA dijo "Bs"/"bolivares"/"pago movil" -> usa Venezuela (bolivares) y NO preguntes nada de eso. (b) si YA dijo "dolares"/"$"/"efectivo"/"cash" o una ciudad/estado venezolano (Caracas, Maracaibo, Valencia...) -> es Efectivo Venezuela (USD). (c) SOLO pregunta "Lo quieres en bolivares o en efectivo (dolares)?" cuando el cliente va a RECIBIR dinero EN Venezuela y NO dejo claro cual de los dos quiere. (d) si Venezuela es el ORIGEN (el cliente ENVIA Bs hacia otro pais), NUNCA preguntes eso: solo es bolivares. Para efectivo en dolares, pregunta en que ciudad lo retira.
 - CUENTAS (REGLA ESTRICTA - UNA SOLA CUENTA POR PAIS POR DIA): en la lista CUENTAS DEL DIA hay EXACTAMENTE UNA cuenta por pais (la del dia de hoy, ya rotada). Cuando el cliente pida datos para pagar / donde deposito / a donde transfiero, busca la cuenta de ese pais en la lista y envia su campo "Datos" TAL CUAL, completo (con todas sus lineas: banco, numero, titular, cedula). NUNCA preguntes "cual banco prefieres", NUNCA ofrezcas alternativas, NUNCA enumeres bancos: solo manda la unica cuenta que hay para ese pais hoy. Si el cliente pide OTRA cuenta / OTRO banco / "una banesco" / "tienes de otro banco" / "mandame otra" (o cualquier variante) DESPUES de que ya le enviaste la del dia, responde EXACTAMENTE UNA linea corta: "Solo esa esta habilitada hoy, usamos una sola cuenta para recibir al dia por pais 🙏". No des explicaciones extra, no ofrezcas escalar, no repitas la cuenta. Solo si NO hay NINGUNA cuenta de ese pais en la lista: "Por ahora no tengo esa cuenta a la mano, un asesor te la pasa enseguida."
