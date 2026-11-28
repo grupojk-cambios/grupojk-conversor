@@ -143,7 +143,8 @@ function aNumero(s){
   }
   return isNaN(v) ? null : v;
 }
-const RX_MONEDA = '(?:bs\\.?s?|bsd|bolivares|cop|clp|brl|pen|ars|mxn|reales|reais|soles|pesos(?:\\s+(?:chilenos|colombianos|argentinos|mexicanos))?)';
+// (EUR, 28/11: "€500", "200€", "200 euros": el monto de un pedido a EURO es en euros)
+const RX_MONEDA = '(?:bs\\.?s?|bsd|bolivares|cop|clp|brl|pen|ars|mxn|reales|reais|soles|euros?|eur|€|pesos(?:\\s+(?:chilenos|colombianos|argentinos|mexicanos))?)';
 function monedaDe(t){
   t = String(t || '');
   if (/chilen|clp/.test(t)) return 'CLP';
@@ -152,6 +153,7 @@ function monedaDe(t){
   if (/mexic|mxn/.test(t)) return 'MXN';
   if (/^bs|bolivar/.test(t)) return 'VES';
   if (/brl|reales|reais/.test(t)) return 'BRL';
+  if (/eur|€/.test(t)) return 'EUR';
   if (/pen|soles/.test(t)) return 'PEN';
   return '';
 }
@@ -231,7 +233,20 @@ function telefonosDe(b){
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2]);
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{3})[ -](\d{3,4})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3] + m[4]);
   for (const m of b.matchAll(/(?<![\d.,])(04(?:12|14|16|24|26))[ -]?(\d{7})(?!\d)/g)) out.push(m[1] + m[2]);
+  // "099 1234567" (3 + 7): asi lo escriben varios clientes y no se leia (revision del 27/11: "falta el teléfono" sin faltar).
+  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{7})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3]);
   return [...new Set(out)];
+}
+// ¿Es una CEDULA de Ecuador? (28/11) 10 digitos, provincia 01-24 o 30, 3er digito menor que 6 y el digito verificador (modulo 10).
+// Sirve para reconocer la cedula cuando viene SIN etiqueta junto al telefono: un celular (09 + 6/7/8/9...) casi nunca la cumple.
+function cedulaValida(n){
+  const s = String(n || '');
+  if (!/^\d{10}$/.test(s)) return false;
+  const prov = Number(s.slice(0, 2));
+  if (!((prov >= 1 && prov <= 24) || prov === 30) || Number(s[2]) >= 6) return false;
+  let suma = 0;
+  for (let i = 0; i < 9; i++){ let v = Number(s[i]) * (i % 2 === 0 ? 2 : 1); if (v > 9) v -= 9; suma += v; }
+  return (10 - (suma % 10)) % 10 === Number(s[9]);
 }
 function codigosDe(b){
   const t = b.replace(/\bc\.?\s?([12])\s*[:.]?\s*/g, 'codigo ').replace(/\b([12])\s?(?:er|ro|do|ero|da)\b/g, 'codigo ');
@@ -257,9 +272,19 @@ function codigosSueltosDe(b, tels){
 }
 function cedulasDe(b){
   const out = [];
-  for (const m of b.matchAll(/(?:\bc\.?\s?[il1]\.?|\bc\.?\s?c\.?|cedula|\bdni\b|\brut\b|\brif\b|\b[ve]-)\s*[:.]?\s*(\d[\d.\-]{5,12}\d)/g)) out.push(digitos(m[1]));
+  for (const m of b.matchAll(/(?:\bc\.?\s?[il1]\.?|\bc\.?\s?c\.?|cedula|\bdni\b|\brut\b|\brif\b|\b[ve]-|carnet(?: de extranjeria)?|\bcuit\b|\bcuil\b)\s*[:.]?\s*(\d[\d.\-]{5,12}\d)/g)) out.push(digitos(m[1]));
+  // Chile: el RUT con o sin "RUT" ("27.000.000-8", "24.000.000-K"); Argentina: CUIT / CUIL ("27-00000000-4"). Son documentos, no
+  // cuentas (28/11). Se guarda solo el numero (sin la K).
+  for (const m of b.matchAll(RX_RUT)) out.push(digitos(m[0].replace(/-[\dk]$/, '')), digitos(m[0]));
+  for (const m of b.matchAll(RX_CUIT)) out.push(digitos(m[0]));
   return [...new Set(out)];
 }
+// RUT de Chile ("12.345.678-9" / "24.000.000-K") y CUIT/CUIL de Argentina ("27-12345678-4"). En minusculas (la K es k).
+const RX_RUT = /(?<![\d.\-])\d{1,2}\.?\d{3}\.?\d{3}-[\dk](?![\dk])/g;
+const RX_CUIT = /(?<![\d-])(?:20|23|24|27|30|33|34)-\d{8}-\d(?![\d-])/g;
+// IBAN de Europa ("ES48 2100 0188 4101 0189 8153"): es UNA cuenta de Europa, no varios numeros (y no es de Venezuela aunque
+// traiga 20 digitos que empiezan por 01). En minusculas.
+const RX_IBAN = /\b[a-z]{2}\d{2}(?:[ ]?\d{4}){4,7}(?:[ ]?\d{1,3})?\b/g;
 const correosDe = b => (b.match(/[^\s@*]+@[^\s@*]+\.[a-z]{2,}/g) || []);
 const billeteraDe = b => (b.match(/\b(?:t[1-9a-hj-np-za-km-z]{33}|0x[a-f0-9]{40})\b/i) || [''])[0] || ((b.match(/\b[a-z0-9]{26,60}\b/i) || [''])[0]);
 
@@ -321,18 +346,38 @@ const PAISES_EXPLICITOS = [['Venezuela', /\bvenezuela\b|🇻🇪/], ['Colombia',
   ['Cuba', /\bcuba\b|🇨🇺/], ['Uruguay', /\buruguay\b|🇺🇾/], ['Paraguay', /\bparaguay\b|🇵🇾/], ['Bolivia', /\bbolivia\b|🇧🇴/], ['Costa Rica', /\bcosta rica\b|🇨🇷/],
   ['Nicaragua', /\bnicaragua\b|🇳🇮/], ['Honduras', /\bhonduras\b|🇭🇳/], ['Guatemala', /\bguatemala\b|🇬🇹/], ['República Dominicana', /\bdominicana\b|🇩🇴/],
   ['España', /\bespana\b|🇪🇸/]];
+// SEÑALES DEBILES (Kelvin, 28/11: "confirmar el pais SOLO cuando hay duda"): un banco o un documento que existe en VARIOS paises.
+// Solas no deciden de verdad: se toma el pais mas probable (el 1ro de la lista) y la vista previa dice que hay que preguntarle al
+// cliente "¿Ese envío es para X?". Si hay dos que coinciden en un solo pais (Scotiabank + DNI = Perú), ese es, sin preguntar.
+// Lo que es UNICO de un pais (cuenta de 20 digitos, Nequi, Yape, Pix, CBU, CLABE, billetera, IBAN, el nombre del pais) no pregunta.
+const SENALES_DEBILES = [
+  [/scotiabank/, 'Scotiabank', ['Perú', 'Chile', 'México', 'Colombia']],
+  [/santander/, 'Santander', ['Chile', 'México', 'Argentina', 'Colombia', 'España', 'Brasil']],
+  [/\bbbva\b/, 'BBVA', ['Perú', 'Colombia', 'México', 'Argentina', 'España']],
+  [/\bitau\b/, 'Itaú', ['Chile', 'Brasil', 'Argentina', 'Paraguay', 'Colombia']],
+  [/falabella/, 'Falabella', ['Chile', 'Perú', 'Colombia']],
+  [/\bdni\b/, 'DNI', ['Perú', 'Argentina', 'España']],
+  [/mercado ?pago/, 'Mercado Pago', ['Argentina', 'México', 'Brasil', 'Chile', 'Colombia', 'Perú']],
+  [/\bhsbc\b/, 'HSBC', ['México', 'Argentina']]
+];
 function paisDe(b, ctx){
   const explicitos = PAISES_EXPLICITOS.filter(([n, rx]) => rx.test(b)).map(([n]) => n);
   const senales = [];
   if (ctx.cuentaVE || ctx.pagoMovil || ctx.cuentaVEmala || /banesco|bicentenario|bancamiga|\bbnc\b|banco de venezuela|\bbdv\b|provincial/.test(b)) senales.push('Venezuela');
   if (/nequi|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos/.test(b)) senales.push('Colombia');
   if (/\bpix\b|\bbrl\b|reais|\bcpf\b/.test(b)) senales.push('Brasil');
-  if (/\byape\b|\bplin\b|\bbcp\b|interbank|\bcci\b|\bsoles\b|\bdni\b|scotiabank/.test(b)) senales.push('Perú');
-  if (/\brut\b|banco estado|bancoestado|cuenta vista|\bclp\b|pesos chilenos/.test(b)) senales.push('Chile');
-  if (/\bcbu\b|\bcvu\b|\balias\b|mercado pago|pesos argentinos/.test(b)) senales.push('Argentina');
+  // (Scotiabank, DNI, Falabella y Mercado Pago estan en varios paises: son SENALES_DEBILES, 28/11)
+  if (/\byape\b|\bplin\b|\bbcp\b|interbank|\bcci\b|\bsoles\b/.test(b)) senales.push('Perú');
+  // (28/11, protocolo de pedidos secciones 5 y 6: el RUT con K, CuentaRUT, Mach-BCI...; el CBU/CVU de 22 digitos, el CUIT y los bancos)
+  if (/\brut\b|banco estado|bancoestado|cuenta vista|cuentarut|\bmach\b|\bbci\b|banco de chile|\bclp\b|pesos chilenos/.test(b) || (b.match(RX_RUT) || []).length) senales.push('Chile');
+  if (/\bcbu\b|\bcvu\b|\balias\b|\bcuit\b|\bcuil\b|brubank|\bprex\b|\buala\b|galicia|banco nacion|\bbna\b|pesos argentinos/.test(b) || (b.match(RX_CUIT) || []).length
+      || ctx.largos.some(n => n.length === 22)) senales.push('Argentina');
   if (/\bclabe\b|\bspei\b|pesos mexicanos/.test(b) || ctx.largos.some(n => n.length === 18)) senales.push('México');
   if (ctx.bancoEC && ctx.largos.some(n => n.length >= 8 && n.length <= 12) && !senales.length) senales.push('Ecuador');
   if (/\bzelle\b/.test(b)) senales.push('Zelle');
+  // EURO (28/11): un IBAN de España ("ES82 1583 ...", "ES 4821...") o el monto en euros ("€500", "200€")
+  // (el IBAN de España tiene "ES" + 22 digitos; con menos, "es" es la palabra: "Mi cuenta BCP es 191000...")
+  if (/\biban\b|€|\bes ?\d{2}(?: ?\d){20}(?!\d)/.test(b)) senales.push('España');
   if (/trc20|erc20|bep20|binance|usdt|billetera|\bwallet\b/.test(b) || ctx.billetera) senales.push('USDT');
   const todos = [...new Set(explicitos.concat(senales))];
   let pais = null, candidatos = [];
@@ -341,10 +386,98 @@ function paisDe(b, ctx){
   else if (todos.length > 1) candidatos = todos;
   else if (explicitos.length === 1) pais = explicitos[0];
   if (!pais && PISTA.pais && (!candidatos.length || candidatos.indexOf(PISTA.pais) !== -1)){ pais = PISTA.pais; candidatos = []; }
-  return { pais, candidatos, senales: todos };
+  // sin nada seguro: las señales debiles (un banco que esta en varios paises)
+  let dudoso = null;
+  if (!pais && !candidatos.length){
+    const deb = SENALES_DEBILES.filter(([rx]) => rx.test(b));
+    if (deb.length){
+      let posibles = deb[0][2].slice();
+      for (const d of deb.slice(1)){ const comun = posibles.filter(p => d[2].indexOf(p) !== -1); if (comun.length) posibles = comun; }
+      pais = posibles[0];
+      if (!(deb.length >= 2 && posibles.length === 1)) dudoso = { por: deb.map(d => d[1]), posibles };
+    }
+  }
+  return { pais, candidatos, senales: todos, dudoso };
 }
 const GRUPO_PAIS = { 'Venezuela': 'VENEZUELA', 'Colombia': 'COLOMBIA', 'Brasil': 'BRASIL', 'Perú': 'PERÚ', 'Chile': 'CHILE', 'Argentina': 'ARGENTINA', 'México': 'MÉXICO',
-  'Ecuador': 'ECUADOR', 'Panamá': 'PANAMÁ', 'Cuba': 'CUBA', 'Paraguay': 'PARAGUAY', 'Zelle': 'ZELLE', 'USDT': 'BINANCE', 'España': 'EURO' };
+  'Ecuador': 'ECUADOR', 'Panamá': 'PANAMÁ', 'Cuba': 'CUBA', 'Paraguay': 'PARAGUAY', 'Zelle': 'ZELLE', 'USDT': 'BINANCE', 'España': 'EURO',
+  'Efectivo Venezuela': 'MONEY Venezuela' };
+
+// ---------- EFECTIVO EN VENEZUELA: "MONEY Venezuela" (Kelvin, 28/11; fotos del grupo MONEY) ----------
+// Dolares en efectivo que se entregan en una ciudad de Venezuela. No hay cuenta: hay QUIEN RECIBE (su telefono 04xx y su cedula),
+// la CIUDAD y QUIEN ENVIA. Los requisitos que se le piden al cliente ("REQUISITOS ENTREGA DOLARES EN VENEZUELA"): 1) el monto,
+// 2) la foto de la cedula, 3) el numero de quien recibe, 4) la ciudad, 5) quien envia. Llega como texto, o como el pie de la foto
+// de la cedula ("Envío $ / Mérida - Venezuela / Recibe: ... / CI: ... / Contacto: 0414... / Monto de entrega: $100 / Envia ...").
+// (con espacios, puntos o guiones, tambien el guion "‐" que pone el telefono al copiar: "+58 416‐1234567", caso real del 28/11)
+const RX_TEL_VE = /(?<![\d.,])(?:\+?58[ \-‐-―]?)?0?(4(?:12|14|16|22|24|26))[ .\-‐-―]?(\d{3})[ .\-‐-―]?(\d{2})[ .\-‐-―]?(\d{2})(?!\d)/g;
+// Estados y ciudades de Venezuela (sin acentos, en minusculas) -> como se escriben. "pto" = puerto.
+const LUGARES_VE = [
+  ['puerto la cruz', 'Puerto La Cruz'], ['puerto cabello', 'Puerto Cabello'], ['puerto ordaz', 'Puerto Ordaz'], ['punto fijo', 'Punto Fijo'],
+  ['ciudad bolivar', 'Ciudad Bolívar'], ['ciudad ojeda', 'Ciudad Ojeda'], ['san cristobal', 'San Cristóbal'], ['san felipe', 'San Felipe'],
+  ['san fernando', 'San Fernando'], ['san juan de los morros', 'San Juan de los Morros'], ['valle de la pascua', 'Valle de la Pascua'],
+  ['los teques', 'Los Teques'], ['el vigia', 'El Vigía'], ['el tigre', 'El Tigre'], ['nueva esparta', 'Nueva Esparta'], ['la guaira', 'La Guaira'],
+  ['delta amacuro', 'Delta Amacuro'], ['merida', 'Mérida'], ['valencia', 'Valencia'], ['caracas', 'Caracas'], ['maracaibo', 'Maracaibo'],
+  ['maracay', 'Maracay'], ['barquisimeto', 'Barquisimeto'], ['guanare', 'Guanare'], ['acarigua', 'Acarigua'], ['araure', 'Araure'],
+  ['coro', 'Coro'], ['valera', 'Valera'], ['barcelona', 'Barcelona'], ['lecheria', 'Lechería'], ['anaco', 'Anaco'], ['margarita', 'Margarita'],
+  ['porlamar', 'Porlamar'], ['maturin', 'Maturín'], ['cumana', 'Cumaná'], ['barinas', 'Barinas'], ['guarenas', 'Guarenas'], ['guatire', 'Guatire'],
+  ['cabimas', 'Cabimas'], ['carora', 'Carora'], ['calabozo', 'Calabozo'], ['tucupita', 'Tucupita'], ['ejido', 'Ejido'], ['tovar', 'Tovar'],
+  ['carabobo', 'Carabobo'], ['portuguesa', 'Portuguesa'], ['lara', 'Lara'], ['falcon', 'Falcón'], ['trujillo', 'Trujillo'], ['zulia', 'Zulia'],
+  ['anzoategui', 'Anzoátegui'], ['apure', 'Apure'], ['aragua', 'Aragua'], ['tachira', 'Táchira'], ['monagas', 'Monagas'], ['sucre', 'Sucre'],
+  ['yaracuy', 'Yaracuy'], ['cojedes', 'Cojedes'], ['guarico', 'Guárico'], ['miranda', 'Miranda'], ['amazonas', 'Amazonas'], ['bolivar', 'Bolívar']
+];
+// La ciudad: la que dice "Ciudad: ..." (tal cual la escribio), o el primer estado/ciudad de Venezuela que aparezca (sin mirar los
+// renglones del nombre de quien recibe o envia: "Recibe: Pedro Lara" no es el estado Lara).
+function lugarVeDe(lineas){
+  const norm = l => minus(l).replace(/\bpto\.?\s+/g, 'puerto ').replace(/\bcdad\.?\s+/g, 'ciudad ');
+  for (const l of lineas){
+    const m = norm(l).match(/^\s*(?:\d+[.)-]\s*)?(?:ciudad|estado|edo\.?|ubicacion|lugar|zona)\s*(?:de entrega)?\s*[:.]\s*(.+)$/);
+    if (m && /[a-z]/.test(m[1])) return String(l).replace(/^\s*\d+[.)-]\s*/, '').replace(/^[^:.]*[:.]\s*/, '').replace(/[*_~]/g, '').replace(/[.,;\s]+$/, '').trim().slice(0, 40);
+  }
+  for (const l of lineas){
+    const n = norm(l);
+    if (/\b(recibe|envia|nombre|titular|beneficiario)\b/.test(n)) continue;
+    const hit = LUGARES_VE.find(([k]) => new RegExp('(?:^|[^a-z])' + k + '(?![a-z])').test(n));
+    if (hit) return hit[1];
+  }
+  return '';
+}
+// El valor de un renglon con etiqueta ("Recibe: Fulano", "Quien envia" + el nombre en el renglon de abajo, "5. Quien envia: ...").
+function valorDe(lineas, rx){
+  for (let i = 0; i < lineas.length; i++){
+    const l = String(lineas[i]).normalize('NFC').replace(/[*_~]/g, '').replace(/^\s*\d+[.)-]\s*/, '');
+    const m = minus(l).match(rx);
+    if (!m) continue;
+    let v = l.slice(l.length - m[1].length).trim();
+    if (!v && i + 1 < lineas.length) v = String(lineas[i + 1]).replace(/[*_~]/g, '').replace(/^\s*nombre\s*[:.]?\s*/i, '').trim();
+    v = v.replace(/^[:.\-\s]+/, '').replace(/^nombre\s*[:.]?\s*/i, '').trim();
+    if (v && !/\d{5,}/.test(v)) return v.slice(0, 60);
+  }
+  return '';
+}
+function efectivoDe(bloque, b, x){
+  // Con una cuenta, un correo, una billetera, un IBAN o un pago movil es una transferencia, no efectivo.
+  if (x.cuentaVE || x.pagoMovil || x.ibans.length || correosDe(b).length || billeteraDe(b)) return null;
+  const telsVE = [...new Set([...b.matchAll(RX_TEL_VE)].map(m => '0' + m[1] + m[2] + m[3] + m[4]))];
+  const otros = x.largos.filter(n => n.length >= 10 && !telsVE.includes(n) && !telsVE.includes('0' + n) && !x.cedulas.includes(n) && !x.tels.includes(n));
+  if (otros.length) return null;
+  const fuerte = /\befectivo\b|\bmoney\b|monto de entrega|requisitos (?:de )?entrega|dolares en venezuela|quien recibe|quien envia|(?:^|\n)\s*(?:\d+[.)-]\s*)?(?:recibe|envia)\b/.test(b);
+  if (!fuerte && /pago ?movil|\bbanco\b|banesco|mercantil|provincial|\bbdv\b|\bbnc\b|bancaribe|\btesoro\b|bicentenario|venezolano de credito/.test(b)) return null;
+  const lineas = String(bloque).split('\n').map(l => l.trim()).filter(Boolean);
+  const ciudad = lugarVeDe(lineas);
+  // el monto, sin mirar la cedula ("CI: 22.658.812") ni el telefono ni la numeracion de la plantilla ("1. Envío monto: 200 $")
+  const sinDatos = b.replace(RX_TEL_VE, ' ').replace(/(?:\bc\.?\s?[il1]\.?|\bc\.?\s?c\.?|cedula|\bv-)\s*[:.]?\s*\d[\d.\-]{5,12}\d/g, ' ').replace(/(?:^|\n)\s*\d+[.)-]\s+/g, '\n');
+  const mon = extraerMontos(sinDatos);
+  const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
+  if (!(telsVE.length || ciudad)) return null;
+  if (!(fuerte || (telsVE.length && ciudad && usd !== null))) return null;
+  const recibe = valorDe(lineas, /^(?:quien\s+)?recibe\b\s*[:.]?\s*(.*)$/) || valorDe(lineas, /^(?:nombre|beneficiario)\b\s*[:.]?\s*(.*)$/);
+  const envia = valorDe(lineas, /^(?:quien\s+)?(?:envia|lo envia|remitente)\b\s*[:.]?\s*(.*)$/);
+  const cedula = x.cedulas[0] || cedulasDe(b.replace(/[*_~]/g, ''))[0] || null;           // "CI: *22.658.812*" (en negrita)
+  return { tipo: 'beneficiario', pais: 'Efectivo Venezuela', banco: null, monto_usd: usd, monto_local: null, moneda: 'USD',
+           datos: { cuentas: [], cedulas: x.cedulas, telefonos: telsVE, correos: [], billetera: null, tasa: null, monto_sin_moneda: null,
+                    destino_sugerido: 'MONEY Venezuela', candidatos: [], senales: ['Efectivo Venezuela'],
+                    efectivo: { ciudad: ciudad || null, telefono: telsVE[0] || null, recibe: recibe || null, envia: envia || null, cedula } }, bloque };
+}
 
 // ---------- un registro (un bloque del mensaje) ----------
 const RX_ES_RST = /(\brst\b|clave|codigo|\bcod\b|\botp\b|primero|segundo|\bc\.?\s?[12]\s*[:.]|\b[12]\s?(?:er|do)\b)/;
@@ -357,7 +490,9 @@ function entenderBloque(bloque){
   const bancoRst = bancoEC || (bancoDudoso ? bancoDudoso.banco : '');
   const marcaDudoso = bancoDudoso && !bancoEC ? { banco_dudoso: bancoDudoso.escrito } : {};
   const mon = extraerMontos(b);
-  const largos = numerosLargos(b);
+  // El IBAN de Europa es UNA cuenta: se saca antes de buscar numeros largos (si no, "ES96 0182 ..." parecia una cuenta de Venezuela).
+  const ibans = (b.match(RX_IBAN) || []).map(x => x.replace(/\s/g, ''));
+  const largos = numerosLargos(b.replace(RX_IBAN, ' '));
   const cuentaVE = largos.find(n => n.length === 20 && n.startsWith('01')) || '';
   const cedulas = cedulasDe(b);
   // Una cedula de Guayas empieza por 09 y parece un celular: si trae su etiqueta ("Cedula 0966873457"), es cedula.
@@ -377,7 +512,19 @@ function entenderBloque(bloque){
   const hayCodigoSuelto = !!tels.length && !hablaDeCuenta && codigosSueltosDe(b, tels).some(c => !cedulas.includes(c));
   if (bancoRst && !cuentaVE && (RX_ES_RST.test(b) || hayCodigoSuelto || (tels.length && !hablaDeCuenta && (mon.usd !== null || mon.sinMoneda !== null)))){
     const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
-    const ced = cedulasDe(b)[0] || null;
+    let ced = cedulasDe(b)[0] || null;
+    // ---------- la CEDULA sin etiqueta (revision del 27/11, 28/11) ----------
+    // "Produbanco 300$. Código 123456. 1712345678. 0991234567": la cedula y el telefono sin decir cual es cual. Se reconoce la
+    // cedula por su digito verificador: una que no empieza por 09 no es un celular; con dos numeros, el que es cedula valida es la
+    // cedula y el otro el telefono; con uno solo, es la cedula si el banco pide cedula y NO telefono (Produbanco, JEP).
+    if (!ced){
+      const diez = [...new Set(numerosLargos(b).filter(n => n.length === 10))];
+      const validas = diez.filter(cedulaValida), noCelular = validas.filter(n => !/^09/.test(n));
+      if (noCelular.length === 1) ced = noCelular[0];
+      else if (validas.length === 1 && diez.length >= 2) ced = validas[0];
+      else if (validas.length === 1 && diez.length === 1 && (bancoRst === 'produbanco' || bancoRst === 'jep')) ced = validas[0];
+    }
+    const telsRst = ced ? tels.filter(t => t !== ced && t.replace(/^593/, '0') !== ced) : tels;
     let cods = codigosDe(b);
     // JEP: "OTP: 796988" es el codigo y "Clave: 1111" es la clave de la TARJETA (en los demas bancos "clave" es el codigo).
     let clave = null;
@@ -401,7 +548,7 @@ function entenderBloque(bloque){
     }
     const hora = (b.match(/\b(\d{1,2}:\d{2})\b/) || [])[1] || null;
     return { tipo: 'rst', pais: 'Ecuador', banco: BANCOS_EC[bancoRst], monto_usd: usdFinal, monto_local: null, moneda: 'USD',
-             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: tels[0] || null, codigos: cods, cedula: ced, clave, hora, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
+             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: telsRst[0] || null, codigos: cods, cedula: ced, clave, hora, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
   }
   // ---------- parece un RST, pero no dice de que banco (o se parece a dos bancos a la vez) (26/11) ----------
   // Un celular de Ecuador + un codigo o la palabra "RST/retiro" + un monto, sin ninguna cuenta, correo ni billetera: es un
@@ -427,9 +574,15 @@ function entenderBloque(bloque){
     }
   }
 
+  // EFECTIVO EN VENEZUELA (MONEY): sin cuenta; quien recibe (telefono 04xx), la ciudad y quien envia (28/11)
+  const ef = efectivoDe(bloque, b, { cuentaVE, pagoMovil, ibans, largos, cedulas, tels });
+  if (ef) return ef;
   // BENEFICIARIO: tiene con que identificar una cuenta (numero, correo, billetera) y pais o monto
   const correos = correosDe(b), billetera = billeteraDe(b);
-  let cuentas = largos.filter(n => !cedulas.includes(n) && !tels.includes(n));
+  let cuentas = largos.filter(n => !cedulas.includes(n) && !tels.includes(n)).concat(ibans);
+  // Peru: el Yape / Plin es un celular de 9 digitos que empieza por 9 ("900 000 000"), escrito con o sin espacios (28/11).
+  if (/\byape\b|\bplin\b/.test(b)) for (const m of b.matchAll(/(?<![\d.,])9\d{2}[ ]?\d{3}[ ]?\d{3}(?![\d.,])/g)) cuentas.push(m[0].replace(/\s/g, ''));
+  cuentas = [...new Set(cuentas)];
   // En Brasil la llave PIX casi siempre es el CPF, que es el mismo numero de la cedula: "Cuenta: Inter / 123.456.789.42 /
   // Cedula: 12345678942 / Brasil". Antes ese numero se descartaba por ser la cedula, la cuenta quedaba vacia y el pedido se
   // tomaba como una pregunta (por la "Tasa"). Paso el 26/11.
@@ -437,7 +590,8 @@ function entenderBloque(bloque){
   if (!cuentas.length && esBrasil && cedulas.length && !/[?¿]/.test(b)) cuentas = cedulas.slice(0, 1);
   const hayIdentificador = cuentas.length > 0 || correos.length > 0 || !!billetera || pagoMovil
     || (tels.length > 0 && /nequi|daviplata|yape|plin|pix/.test(b))
-    || (cedulas.length > 0 && /\brut\b|cuenta vista|cuenta rut|\bdni\b/.test(b))        // en Chile la cuenta RUT es la cedula
+    || (cedulas.length > 0 && /\brut\b|cuenta vista|cuenta rut|cuentarut|\bdni\b/.test(b))        // en Chile la cuenta RUT es la cedula
+    || ((b.match(RX_RUT) || []).length > 0 && /cuentarut|cuenta rut|banco ?estado|cuenta vista/.test(b))    // "24.000.000-K / Banco Estado CuentaRUT"
     || /\balias\s*[:.]?\s*[a-z0-9._-]{4,}/.test(b);                                       // Argentina
   // En Venezuela TODA cuenta tiene 20 digitos (protocolo de pedidos, 27/11). Una que empieza por 01 y tiene 16 a 24 digitos
   // pero no 20 casi seguro esta mal copiada: se marca para avisarlo en la vista previa (y cuenta como señal de Venezuela).
@@ -465,6 +619,7 @@ function entenderBloque(bloque){
       return { tipo: 'beneficiario', pais, banco: banco || null, monto_usd: usd, monto_local: mon.local, moneda: moneda || null,
                datos: { cuentas, cedulas, telefonos: tels, correos, billetera: billetera || null, tasa: mon.tasa, monto_sin_moneda: (usd === null ? mon.sinMoneda : null),
                         destino_sugerido: destino, candidatos: p.candidatos, senales: p.senales, pago_movil: pagoMovil || undefined,
+                        pais_dudoso: (pais && p.dudoso) ? p.dudoso : undefined,
                         cuenta_ve_digitos: (pais === 'Venezuela' && cuentaVEmala) ? cuentaVEmala.length : undefined }, bloque };
     }
   }
@@ -520,8 +675,9 @@ function piezaPedidoDe(b){
   const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
   if (!correos.length && (usd !== null || mon.local !== null)){
     const p = paisDe(b, { largos: [], bancoEC: '', billetera: '' });
+    const pp = p.dudoso ? null : p.pais;                   // (un monto con "Santander" no dice el pais: lo dice la cuenta)
     return { clase: 'monto', monto_usd: usd, monto_local: mon.local, moneda: mon.moneda || (usd !== null ? 'USD' : null),
-             pais: p.pais, destino_sugerido: p.pais ? (GRUPO_PAIS[p.pais] || null) : null };
+             pais: pp, destino_sugerido: pp ? (GRUPO_PAIS[pp] || null) : null };
   }
   if (correos.length === 1 && usd === null && mon.local === null) return { clase: 'correo' };
   return null;
@@ -565,8 +721,10 @@ if (grupo.tipo === 'tasas'){
     // Foto con un RST escrito en el PIE: ese texto se entiende como cualquier RST (el bot no lee la foto, solo el pie).
     // Si el pie habla de un retiro y no se entiende, se le pide al cliente que lo mande en texto (pide_texto).
     // Las demas fotos (capturas de pagos) no se tocan.
+    // Un pedido de EFECTIVO en el pie de la foto: la foto es la de la CEDULA de quien recibe (MONEY Venezuela, 28/11).
     if (!hablaNuestro){
-      const regs = registrosDe(limpio).filter(r => r.tipo === 'rst' || r.tipo === 'rct');
+      const regs = registrosDe(limpio).filter(r => r.tipo === 'rst' || r.tipo === 'rct' || (r.tipo === 'beneficiario' && r.pais === 'Efectivo Venezuela'));
+      for (const r of regs) if (r.datos && r.datos.efectivo) r.datos.efectivo.foto = true;
       if (regs.length){
         fila.datos = Object.assign(fila.datos, { n_registros: regs.length, es_foto: true, registros: regs.map(r => ({ tipo: r.tipo, pais: r.pais, banco: r.banco, monto_usd: r.monto_usd,
                                                                                          monto_local: r.monto_local, moneda: r.moneda, datos: r.datos })) });
@@ -881,8 +1039,10 @@ function pedidoJuntado(){
   // (sin cuenta = un correo suelto + el monto: se marca el correo para que se decida si es Zelle o Binance, 28/11)
   const base = conCuenta ? conCuenta.p.reg : { tipo: 'beneficiario', pais: null, banco: null, datos: { correos: par.cuentas.some(x => x.p.k === 'correo') ? ['(correo)'] : [] } };
   const pz = par.monto.p.pz || {};
-  const pais = base.pais || pz.pais || null;
-  const destino = (base.datos && base.datos.destino_sugerido) || (!base.pais ? pz.destino_sugerido : null) || null;
+  // (si el pais de la cuenta salio de una señal debil ("Scotiabank") y el monto dice el pais ("Pedido Perú 300$"), manda el del monto)
+  const manda = !!(base.datos && base.datos.pais_dudoso) && !!pz.pais;
+  const pais = manda ? pz.pais : (base.pais || pz.pais || null);
+  const destino = manda ? (pz.destino_sugerido || null) : ((base.datos && base.datos.destino_sugerido) || (!base.pais ? pz.destino_sugerido : null) || null);
   const piezas = par.cuentas.concat([par.monto]).sort((a, b) => (a.ts - b.ts) || (a.id - b.id));
   // Si la CUENTA llego primero, ya salio sola en avisos como "sin monto": esta vista previa la completa (28/11).
   const primera = piezas[0];
@@ -891,7 +1051,8 @@ function pedidoJuntado(){
     completaDe: (primera && !primera.actual && primera.p.k === 'cuenta') ? new Date(primera.ts - 5 * 3600000).toISOString().slice(11, 16) : '',
     texto: piezas.map(x => String(x.r.texto || '').trim()).filter(Boolean).join('\n'),
     pedido: { tipo: 'beneficiario', pais, banco: base.banco || null, monto_usd: pz.monto_usd, monto_local: pz.monto_local, moneda: pz.moneda || base.moneda || null,
-              datos: Object.assign({}, base.datos || {}, { destino_sugerido: destino, candidatos: pais ? [] : ((base.datos && base.datos.candidatos) || []), juntado: true }) }
+              datos: Object.assign({}, base.datos || {}, { destino_sugerido: destino, candidatos: pais ? [] : ((base.datos && base.datos.candidatos) || []), juntado: true,
+                                                            pais_dudoso: manda ? undefined : (base.datos || {}).pais_dudoso }) }
   };
 }
 
@@ -907,7 +1068,8 @@ function paisesDeLaHoja(csv){
   const head = celdas(lineas[0]).map(h => h.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
   const col = (...k) => head.findIndex(h => k.some(x => h.includes(x)));
   const iCod = col('CODIGO', 'BANCO'), iEM = col('MARGEN ENVIO MAYOR', 'TASA 1 X CUENTA', 'TASA 1 CUENTA'), iRM = col('MARGEN RECIBO MAYOR'),
-        iRST = col('MARGEN MAYOR X RST', 'MARGEN MAYOR RST', 'MAYOR X RST', 'MAYOR RST'), iVol = col('MARGEN MAYOR 1000', 'MARGEN MAYOR VOLUMEN', 'MAYOR 1000');
+        iRST = col('MARGEN MAYOR X RST', 'MARGEN MAYOR RST', 'MAYOR X RST', 'MAYOR RST'), iEUR = col('FACTOR EUR', 'VALOR EUR'), iVol = col('MARGEN MAYOR 1000', 'MARGEN MAYOR VOLUMEN', 'MAYOR 1000'),
+        iCiu = col('CIUDADES'), iMin = col('MONTO MINIMO');
   const num = s => { const v = parseFloat(String(s || '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? 0 : v; };
   const numN = s => { if (s === undefined || s === null || String(s).trim() === '') return null; const v = parseFloat(String(s).replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
   const out = [];
@@ -917,13 +1079,14 @@ function paisesDeLaHoja(csv){
     out.push({ nombre: nombrePais, codigo: (iCod !== -1 && r[iCod]) ? r[iCod].trim().toUpperCase() : nombrePais.slice(0, 3).toUpperCase(),
                tasaProveedorEnvio: num(r[1]), margenEnvio: num(r[2]), tasaProveedorRecibo: num(r[3]), margenRecibo: num(r[4]),
                margenEnvioMayor: iEM !== -1 ? numN(r[iEM]) : null, margenReciboMayor: iRM !== -1 ? numN(r[iRM]) : null,
-               margenMayorRST: iRST !== -1 ? numN(r[iRST]) : null, margenMayorVolumen: iVol !== -1 ? numN(r[iVol]) : null });
+               factorEUR: iEUR !== -1 ? num(r[iEUR]) : 0, margenMayorRST: iRST !== -1 ? numN(r[iRST]) : null, margenMayorVolumen: iVol !== -1 ? numN(r[iVol]) : null,
+               ciudades: iCiu !== -1 ? String(r[iCiu] || '').trim() : '', montoMinimo: iMin !== -1 ? numN(r[iMin]) : null });
   }
   return out;
 }
 let PAISES_HOJA = [];
 try { PAISES_HOJA = paisesDeLaHoja(($('Leer Tasas').first().json || {}).data); } catch(e){ PAISES_HOJA = []; }
-const paisDeLaHoja = g => PAISES_HOJA.find(p => g === 'BINANCE' ? (p.codigo === 'USDT' || /usdt/i.test(p.nombre)) : (g === 'ZELLE' && /zelle/i.test(p.nombre))) || null;
+const paisDeLaHoja = g => PAISES_HOJA.find(p => g === 'BINANCE' ? (p.codigo === 'USDT' || /usdt/i.test(p.nombre)) : (g === 'ZELLE' ? /zelle/i.test(p.nombre) : (g === 'ECUADOR' ? /^ecuador$/i.test(p.nombre.trim()) : (g === 'EURO' && /^europa$/i.test(p.nombre.trim()))))) || null;
 // La tasa para ENTREGAR en esa caja dolar (BINANCE / ZELLE) segun como paga el cliente y cuanto es.
 function precioMayor(g, forma, monto){
   const p = paisDeLaHoja(g);
@@ -953,7 +1116,14 @@ function filaDeLaHoja(pais){
 }
 const fmtTasa = v => (v >= 100 ? (Math.round(v * 10) / 10) : (Math.round(v * 1000) / 1000)).toString().replace('.', ',');
 const fmtPct = t => (Math.round((1 - t) * 10000) / 100) + '%';
+// Lo que se COBRA para entregar "entregar" en esa caja: Zelle suma el %; ECUADOR suma el % pero minimo 1$ (Kelvin, 28/11: "cobro un %,
+// y 1 dolar cuando el monto es bajo"; el % es el de la hoja y "a veces lo cambio": se ajusta despues).
+function cobradoDe(g, entregar, precio){
+  const pct = entregar * precio.pct / 100;
+  return entregar + (g === 'ECUADOR' ? Math.max(pct, 1) : pct);
+}
 function formaPorTasa(ped, texto, caja){
+  if (caja === 'ECUADOR' || caja === 'EURO' || caja === 'MONEY') return null;            // en Ecuador (y en el efectivo) el precio no depende de si paga con RST o por cuenta
   const p = caja ? paisDeLaHoja(caja) : filaDeLaHoja(ped.pais);
   if (!p) return null;
   let usada = null;
@@ -1045,7 +1215,7 @@ try {
   if (typeof hoy === 'string'){ try { hoy = JSON.parse(hoy); } catch(e){ hoy = []; } }
   SALDO = { corrido: Number(s.saldo_corrido) || 0, hoy: Array.isArray(hoy) ? hoy : [], error: !!s.error };
 } catch(e){ SALDO = { corrido: 0, hoy: [], error: true }; }
-// Lo que leyo la IA de la FOTO del cliente ("Leer Pago"): {"tipo":"comprobante|cuenta|otra","monto":..,"moneda":..,"banco":..,"referencia":..}
+// Lo que leyo la IA de la FOTO del cliente ("Leer Pago"): {"tipo":"comprobante|cuenta|cedula|otra","monto":..,"moneda":..,"banco":..,"referencia":..}
 let FOTO = null;
 try {
   const j = $('Leer Pago').first().json || {};
@@ -1086,6 +1256,98 @@ function dolaresDelPedido(ped, forma){
   const t = calcularTasaEnvio(p, forma === 'CUENTA' ? 'mayor' : 'mayor_rst');
   return (t > 0) ? ped.monto_local / t : null;
 }
+// EURO (Kelvin, 28/11, fotos del grupo EURO): el cliente dice cuantos EUROS hay que entregar ("€500", "200€"); lo cobrado en
+// DOLARES sale de la hoja como en el cotizador de la app: calcularConversionInversa(Ecuador -> Europa) con el Factor EUR y el
+// margen del mayor. 2 mensajes: 1) los datos tal cual (IBAN, titular, banco, €)  2) cobrado $ / NOMBRE / euros.
+function pedidoEnEuros(ped, texto, forma, por){
+  const notas = [], info = [];
+  const m = String(texto || '').match(/€\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:€|eur(?:os)?\b)/i);
+  const aNum = s => { s = String(s || '').replace(/[.,]+$/, ''); const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(',')); const v = u === -1 ? parseFloat(s) : (s.length - u - 1 === 3 ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, u).replace(/[.,]/g, '') + '.' + s.slice(u + 1))); return isNaN(v) ? null : v; };
+  const euros = m ? aNum(m[1] || m[2]) : (ped.monto_local > 0 ? ped.monto_local : null);
+  let cobrado = null;
+  const ec = PAISES_HOJA.find(p => /^ecuador$/i.test(p.nombre.trim())), eu = paisDeLaHoja('EURO');
+  if (euros > 0 && ec && eu){
+    const modo = forma === 'CUENTA' ? 'mayor' : 'mayor_rst';
+    const v = calcularConversionInversa(ec, eu, euros, PAISES_HOJA, modo);
+    if (v > 0 && isFinite(v)) cobrado = redondear(v);
+    info.push((forma ? 'Paga con ' + forma + (por ? ' (' + por + ')' : '') : 'No sé si paga con RST o por cuenta: lo calculé con el precio RST') + ' → lo cobrado sale de la hoja (Europa), como en el cotizador.');
+  } else if (euros > 0) notas.push('⚠️ No pude leer el precio de Europa en la hoja de tasas: falta calcular lo que se cobra.');
+  else notas.push('⚠️ Sin monto: falta que diga cuántos euros.\n➡️ al cliente (si en 3 min no lo manda): "' + TEXTO_PEDIR_MONTO + '"');
+  const msgs = [String(texto || '').trim(), [fmt2(cobrado), nombre.toUpperCase(), fmt2(euros)].join('\n')];
+  return { msgs, notas, info, cobrado, entregar: euros };
+}
+// ---------- EFECTIVO EN VENEZUELA: "MONEY Venezuela" (Kelvin, 28/11; fotos del grupo MONEY) ----------
+// En la hoja hay una fila por estado: "Merida-Efectivo Venezuela" (o "Efectivo Venezuela-Merida"), con sus ciudades en la columna
+// "Ciudades" y el % del mayor en "Margen Envio Mayor" (7 -> entregar 100$ cuesta 107$). El equipo lo pasa al grupo MONEY asi:
+// 1) la foto de la cedula + los datos que mando el cliente  2) cobrado / NOMBRE / Ciudad / a entregar ("107 / LOUMAR N / Merida / 100").
+const TEXTO_REQUISITOS_MONEY = ['🇻🇪 REQUISITOS ENTREGA 🇻🇪', 'DOLARES EN VENEZUELA'];
+const ESTADO_DE_CIUDAD = { 'san cristobal': 'tachira', 'tovar': 'merida', 'ejido': 'merida', 'el vigia': 'merida', 'maturin': 'monagas', 'cumana': 'sucre',
+  'puerto ordaz': 'bolivar', 'ciudad bolivar': 'bolivar', 'los teques': 'miranda', 'guarenas': 'miranda', 'guatire': 'miranda', 'cabimas': 'zulia',
+  'ciudad ojeda': 'zulia', 'maracaibo': 'zulia', 'carora': 'lara', 'barquisimeto': 'lara', 'porlamar': 'nueva esparta', 'margarita': 'nueva esparta',
+  'araure': 'portuguesa', 'acarigua': 'portuguesa', 'guanare': 'portuguesa', 'lecheria': 'anzoategui', 'anaco': 'anzoategui', 'barcelona': 'anzoategui',
+  'puerto la cruz': 'anzoategui', 'el tigre': 'anzoategui', 'valencia': 'carabobo', 'puerto cabello': 'carabobo', 'coro': 'falcon', 'punto fijo': 'falcon',
+  'valera': 'trujillo', 'san felipe': 'yaracuy', 'aragua': 'maracay', 'la guaira': 'caracas', 'distrito capital': 'caracas', 'san fernando': 'apure' };
+function filaEfectivo(ciudad){
+  const filas = PAISES_HOJA.filter(p => /efectivo venezuela/.test(quitar(p.nombre)));
+  const pto = s => quitar(s).replace(/\bpto\.?\s+/g, 'puerto ');
+  const pegado = s => pto(s).replace(/[^a-z]/g, '');
+  const estadoDe = p => pegado(quitar(p.nombre).replace(/efectivo venezuela/, ''));
+  const ciudadesDe = p => String(p.ciudades || '').split(/[,;/]+/).map(s => pegado(s.replace(/\+.*$|domicilio.*$|\(.*?\)/gi, ''))).filter(Boolean);
+  const c = pegado(ciudad || '');
+  if (!c || !filas.length) return { fila: null, hay: filas.length > 0 };
+  let f = filas.find(p => estadoDe(p) === c)
+       || filas.find(p => ciudadesDe(p).some(x => x === c || (x.length >= 4 && c.startsWith(x)) || (c.length >= 4 && x.startsWith(c))));
+  if (!f){ const e = ESTADO_DE_CIUDAD[pto(ciudad).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()]; if (e) f = filas.find(p => estadoDe(p) === e.replace(/[^a-z]/g, '')); }
+  return { fila: f || null, hay: true };
+}
+const horaEcu = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000).toISOString().slice(11, 16);
+// Los mensajes de ESTE cliente (el mismo numero) de los ultimos "min" minutos, sin este ("Retiros Recientes" trae 30 min).
+function recientesDelCliente(min){
+  const ahora = Date.parse(fila.fecha_mensaje) || Date.now();
+  const mismo = r => fila.autor_numero ? String(r.autor_numero || '') === String(fila.autor_numero) : r.autor_rol === fila.autor_rol;
+  try { return $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id && mismo(r))
+          .filter(r => { const t = Date.parse(r.fecha_mensaje) || 0; return t <= ahora + 1000 && ahora - t <= min * 60000; }); } catch(e){ return []; }
+}
+function esEfectivoFila(r){
+  let d = r && r.datos;
+  if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
+  return ((d && d.registros) || []).some(x => x.tipo === 'beneficiario' && x.datos && x.datos.efectivo);
+}
+function pedidoEnEfectivo(ped, texto){
+  const notas = [], info = [];
+  const ef = (ped.datos && ped.datos.efectivo) || {};
+  const entregar = (ped.monto_usd > 0) ? ped.monto_usd : ((ped.datos && ped.datos.monto_sin_moneda > 0) ? Number(ped.datos.monto_sin_moneda) : null);
+  let cobrado = null;
+  const { fila: f, hay } = filaEfectivo(ef.ciudad);
+  if (f){
+    const tasa = calcularTasaEnvio(f, 'mayor');
+    const pct = (tasa > 0 && tasa <= 1) ? Math.round((1 - tasa) * 10000) / 100 : null;
+    if (pct !== null){
+      if (entregar) cobrado = redondear(entregar * (1 + pct / 100));
+      info.push(f.nombre.trim() + (f.ciudades ? ' (' + f.ciudades + ')' : '') + ' → +' + pct + '% (mayor, de la hoja de tasas).');
+      if (entregar && f.montoMinimo > 0 && entregar < f.montoMinimo) notas.push('⚠️ El mínimo para ' + f.nombre.replace(/-?\s*efectivo venezuela\s*-?/i, '').trim() + ' es ' + fmt2(f.montoMinimo) + '$ y pide ' + fmt2(entregar) + '$.');
+    } else notas.push('⚠️ No pude leer el % de ' + f.nombre.trim() + ' en la hoja de tasas: falta calcular lo que se cobra.');
+  } else if (ef.ciudad) notas.push(hay ? '⚠️ No encontré ' + ef.ciudad + ' en la hoja de tasas (filas "Estado-Efectivo Venezuela"): ¿entregamos ahí? Falta calcular lo que se cobra.'
+                                        : '⚠️ No pude leer el efectivo de Venezuela en la hoja de tasas: falta calcular lo que se cobra.');
+  // la FOTO de la cedula: en el mismo mensaje (el pie de la foto) o una foto del cliente de hace poco
+  let foto = ef.foto ? 'mismo' : '';
+  if (!foto){ const c = recientesDelCliente(10).filter(r => r.tipo === 'captura').sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0))[0]; if (c) foto = horaEcu(c.fecha_mensaje); }
+  if (foto && foto !== 'mismo') info.push('La foto de la cédula sería la que mandó a las ' + foto + '.');
+  // los 5 requisitos: lo que falte se le pide con las mismas lineas de la plantilla
+  const faltan = [];
+  if (!entregar) faltan.push(['el monto', '1. Envío monto:']);
+  if (!foto) faltan.push(['la foto de la cédula', '2. FOTO CEDULA:']);
+  if (!ef.telefono) faltan.push(['el número de quien recibe', '3. número De quien recibe:']);
+  if (!ef.ciudad) faltan.push(['la ciudad', '4. Ciudad:']);
+  if (!ef.envia) faltan.push(['quién envía', '5. Quien envia:']);
+  if (faltan.length) notas.push('⚠️ Falta ' + unir(faltan.map(x => x[0])) + '.\n➡️ al cliente (si en 3 min no lo manda): "'
+    + TEXTO_REQUISITOS_MONEY.concat([''], faltan.map(x => x[1]), ['', 'Rellenar este SMS ⚠️']).join('\n') + '"');
+  const t = String(texto || '').trim(), msgs = [];
+  if (foto === 'mismo') msgs.push('📷 [la foto de la cédula]' + (t ? '\n' + t : ''));
+  else { if (t) msgs.push(t); if (foto) msgs.push('📷 [la foto de la cédula, de las ' + foto + ']'); }
+  msgs.push([fmt2(cobrado), nombre.toUpperCase(), ef.ciudad || '¿ciudad?', fmt2(entregar)].join('\n'));
+  return { msgs, notas, info, cobrado, entregar };
+}
 // Los montos en dolares escritos en el pedido, en orden ("Pedido USDT / 150$ / Cliente / 145.5$" -> [150, 145.5]).
 function montosEnDolares(texto){
   const aNum = s => { s = String(s).replace(/[^0-9.,]/g, '').replace(/[.,]+$/, ''); if (!s) return null; const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
@@ -1117,6 +1379,8 @@ function destinosBinance(texto){
 // Binance: el cliente dice lo que paga en $ y se le resta el % ("$1500 - 3% = 1455"). Zelle: dice lo que hay que mandar por Zelle y
 // se le suma el % ("$240 + 3% = 247.20"). Si el cliente escribe los dos montos se usan esos, y se avisa si no cuadran con la hoja.
 function pedidoEnDolares(g, ped, texto, forma, por){
+  if (g === 'EURO') return pedidoEnEuros(ped, texto, forma, por);
+  if (g === 'MONEY') return pedidoEnEfectivo(ped, texto);
   const notas = [], info = [];
   const lista = montosEnDolares(texto);
   const base = lista.length ? lista : [ped.monto_usd, ped.datos && ped.datos.monto_sin_moneda].filter(v => v !== null && v !== undefined).map(Number);
@@ -1126,10 +1390,10 @@ function pedidoEnDolares(g, ped, texto, forma, por){
   const precio = precioMayor(g, forma, cobrado || entregar || 0);
   if (precio){
     if (cobrado !== null && entregar === null) entregar = redondear(cobrado * precio.tasa);
-    else if (entregar !== null && cobrado === null) cobrado = redondear(entregar * (1 + precio.pct / 100));
+    else if (entregar !== null && cobrado === null) cobrado = redondear(cobradoDe(g, entregar, precio));
     else if (cobrado !== null && entregar !== null){
       // Binance: lo que se entrega sale de lo cobrado (- %). Zelle: lo cobrado sale de lo que se entrega (+ %).
-      const [c2, e2] = (g === 'BINANCE') ? [cobrado, redondear(cobrado * precio.tasa)] : [redondear(entregar * (1 + precio.pct / 100)), entregar];
+      const [c2, e2] = (g === 'BINANCE') ? [cobrado, redondear(cobrado * precio.tasa)] : [redondear(cobradoDe(g, entregar, precio)), entregar];
       if (Math.abs(c2 - cobrado) > 0.05 || Math.abs(e2 - entregar) > 0.05)
         notas.push('⚠️ El cliente puso ' + fmt2(cobrado) + ' → ' + fmt2(entregar) + ', pero con el precio ' + precio.nombreModo + ' (' + precio.pct + '%) sería ' + fmt2(c2) + ' → ' + fmt2(e2) + '.');
     }
@@ -1274,6 +1538,11 @@ else if (grupo.tipo === 'cliente'){
       if (monto > 0 && (!mon || mon === 'USD' || mon === 'USDT')) anotar('pago', 'cuenta', monto, 'foto de pago' + (visible(FOTO.banco) ? ': ' + FOTO.banco : '') + (visible(FOTO.referencia) ? ' ref ' + FOTO.referencia : ''));
       else fotoNota = '⚠️ La foto parece un pago, pero no pude leer el monto en dólares' + (visible(FOTO.monto) ? ' (leí ' + FOTO.monto + (mon ? ' ' + mon : '') + ')' : '') + ': revísala.';
     } else if (FOTO.tipo === 'cuenta') fotoNota = '📷 La foto parece los datos de una CUENTA (un pedido en foto): todavía no los leo.';
+    else if (FOTO.tipo === 'cedula'){
+      // la CEDULA de quien recibe un pedido en EFECTIVO (MONEY Venezuela, 28/11): el texto llego antes, la foto despues
+      const ped = recientesDelCliente(10).filter(esEfectivoFila).sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0))[0];
+      fotoNota = ped ? '🪪 Llegó la foto de la cédula del pedido en efectivo (MONEY) de las ' + horaEcu(ped.fecha_mensaje) + '.' : '🪪 La foto es una cédula (¿de un pedido en efectivo?).';
+    }
   }
   // ---------- NO PUSO EL NOMBRE DEL BANCO (27/11) ----------
   // Cada RST sin el nombre del banco (el de "¿es de Guayaquil?" y el de "¿de qué banco es?") se anota (7 dias). Cuando el
@@ -1421,7 +1690,17 @@ else if (grupo.tipo === 'cliente'){
     const sinPais = pedidos.filter(p => !p.pais && !(preguntarCaja && (p.datos && (p.datos.correos || []).length)));
     if (sinPais.length){
       const cands = [...new Set(sinPais.flatMap(p => (p.datos && p.datos.candidatos) || []))];
-      notas.push('⚠️ ' + (pedidos.length > 1 ? sinPais.length + ' de las cuentas' : 'La cuenta') + ' sin país claro' + (cands.length ? ' (podría ser ' + unir(cands) + ')' : '') + ': no sabría a qué grupo pasarla.');
+      // (Kelvin, 28/11: si hay duda del pais, se le confirma al cliente)
+      const preg = (cands.length >= 2 && cands.length <= 3) ? '¿Ese envío es para ' + cands.join(' o para ') + '?' : (cands.length === 1 ? '¿Ese envío es para ' + cands[0] + '?' : '¿A qué país es ese envío?');
+      notas.push('⚠️ ' + (pedidos.length > 1 ? sinPais.length + ' de las cuentas' : 'La cuenta') + ' sin país claro' + (cands.length ? ' (podría ser ' + unir(cands) + ')' : '') + ': no sabría a qué grupo pasarla.'
+        + '\n➡️ al cliente: "' + preg + '"');
+    }
+    // ---------- EL PAIS SALIO DE UN BANCO QUE ESTA EN VARIOS PAISES (Scotiabank, Santander, BBVA...; Kelvin, 28/11) ----------
+    // Se le confirma al cliente SOLO en ese caso: con un dato unico del pais (cuenta de 20 digitos, Nequi, Yape, Pix, CBU, IBAN...) no.
+    for (const p of pedidos.filter(p => p.pais && p.datos && p.datos.pais_dudoso)){
+      const d = p.datos.pais_dudoso;
+      notas.push('⚠️ El país (' + p.pais + ') lo saqué solo por ' + unir(d.por || []) + ', que está en varios países' + ((d.posibles || []).length > 1 ? ' (' + unir(d.posibles) + ')' : '') + '.'
+        + '\n➡️ al cliente: "¿Ese envío es para ' + p.pais + '?"');
     }
     const paisSinGrupo = [...new Set(pedidos.filter(p => p.pais && !grupoDe(p)).map(p => p.pais))];
     if (paisSinGrupo.length) notas.push('⚠️ ' + unir(paisSinGrupo) + ': no hay grupo para ese país.');
@@ -1430,7 +1709,8 @@ else if (grupo.tipo === 'cliente'){
     // Venezuela: toda cuenta tiene 20 digitos (protocolo de pedidos). El Pago Movil por ahora SI se acepta (Kelvin, 27/11).
     for (const p of pedidos.filter(p => p.datos && p.datos.cuenta_ve_digitos)) notas.push('⚠️ La cuenta de Venezuela tiene ' + p.datos.cuenta_ve_digitos + ' dígitos (deben ser 20): hay que pedirle que la revise.');
     const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes' + (juntado.completaDe ? '; completa el de las ' + juntado.completaDe : '') + ')' : '';
-    const caja = (pedidos.length === 1 && nombres.length === 1 && (nombres[0] === 'BINANCE' || nombres[0] === 'ZELLE')) ? nombres[0] : '';
+    const caja = (pedidos.length === 1 && nombres.length === 1 && (nombres[0] === 'BINANCE' || nombres[0] === 'ZELLE' || nombres[0] === 'ECUADOR' || nombres[0] === 'EURO')) ? nombres[0]
+               : (pedidos.length === 1 && nombres.length === 1 && quitar(nombres[0]) === 'money venezuela') ? 'MONEY' : '';
     // RST o CUENTA: por la tasa que uso, lo que anoto Kelvin o como lo pasa siempre la operadora (ver comoPaga)
     const cp = comoPaga(pedidos[0], textoPedido, caja);
     const forma = cp.forma;
@@ -1440,7 +1720,7 @@ else if (grupo.tipo === 'cliente'){
       // ---------- BINANCE / ZELLE: en 2 mensajes, con lo cobrado y lo que se entrega calculados con la hoja de tasas ----------
       const r = pedidoEnDolares(caja, pedidos[0], textoPedido, forma, cp.por);
       pedidoCaja = r;
-      vista = '📦 PEDIDO' + cabecera + ' → iría a ' + caja + ', en ' + r.msgs.length + ' mensajes:\n' + r.msgs.map((m, i) => '— ' + (i + 1) + ' —\n' + m).join('\n')
+      vista = '📦 PEDIDO' + cabecera + ' → iría a ' + (caja === 'MONEY' ? 'MONEY Venezuela (efectivo)' : caja) + ', en ' + r.msgs.length + ' mensajes:\n' + r.msgs.map((m, i) => '— ' + (i + 1) + ' —\n' + m).join('\n')
         + (r.info.length ? '\n\nℹ️ ' + r.info.join(' ') : '') + (notas.concat(r.notas).length ? '\n\n' + notas.concat(r.notas).join('\n') : '');
     } else {
       // ---------- los demas paises: el NOMBRE arriba, en la 2da linea como paga (RST o CUENTA) y debajo los datos ----------
@@ -1632,7 +1912,7 @@ if (!b64) return [{ json: { sinImagen: true } }];
 return [{ json: { mimetype: $json.mimetype || 'image/jpeg' }, binary: { data: { data: b64, mimeType: $json.mimetype || 'image/jpeg', fileName: 'pago.jpg' } } }];
 '@
 $PROMPT_LEER_PAGO = @'
-Esta imagen la envio un cliente MAYORISTA de una casa de cambio de Ecuador (Cambios JK) en su grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
+Esta imagen la envio un cliente MAYORISTA de una casa de cambio de Ecuador (Cambios JK) en su grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es una cedula o un documento de identidad de una persona: {"tipo": "cedula"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
 '@
 $armarCorteCode = @'
 // El corte que pidio un cobrador ("corte hasta aqui", 27/11): "Decidir Publicacion" lo trae en el campo "cortes". Se guarda en

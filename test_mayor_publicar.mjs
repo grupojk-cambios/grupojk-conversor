@@ -51,7 +51,12 @@ const CSV_TASAS = ['Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Facto
   'Zelle,1,7,1,6,,US,USD,Dólar estadounidense,3,5,,Prueba,50,,,,',
   'USDT,1,5,1,5,,US,USDT,TetherUS,4.5,3.5,,Prueba,50,,,3,',
   'Venezuela,1067,6,1000,6,,VE,VES,Bolívar,5.5,,,Prueba,10,,,4.5,4',
-  'Colombia,3410,6,3400,6,,CO,COP,Peso colombiano,4,,,Prueba,10,,,,'].join('\n');
+  'Colombia,3410,6,3400,6,,CO,COP,Peso colombiano,4,,,Prueba,10,,,,',
+  'Europa,1,20,1,15,,EU,EUR,Euro,17,1,,Prueba,100,,,,',
+  'Merida-Efectivo Venezuela,1,10,1,6,,VE,USD,Dólar estadounidense,7,5,Merida,Prueba,50,,,,',
+  'Merida-Efectivo Venezuela,1,10,1,6,,VE,USD,Dólar estadounidense,7,5,El Vigia,Prueba,50,,,,',
+  'Efectivo Venezuela-Carabobo,1,10,1,6,,VE,USD,Dólar estadounidense,8,5,Valencia Domicilio gratis,Prueba,100,,,,',
+  'Anzoategui-Efectivo Venezuela,1,10,1,6,,VE,USD,Dólar estadounidense,7,5,"Puerto la Cruz, Barcelona, ElTigre",Prueba,200,,,,'].join('\n');
 const CAJERO = { estado: 'en_cajero', id_msg_cliente: 'MSGCLIENTE0', fila_id: 70, cliente_nombre: 'Cliente Prueba' };      // el cobrador de JEP ya avisó que está en el cajero
 let n = 0;
 function evento(texto, extra) {
@@ -1318,6 +1323,193 @@ console.log('=== 25) REVISION DEL 27/11 (28/11): correo + monto -> ¿Binance o Z
   chk(/\(junté 2 mensajes; completa el de las \d\d:\d\d\)/.test(t), 'la cuenta llego primero ("sin monto") y despues el monto: "(junté 2 mensajes; completa el de las HH:MM)"', '-> ' + JSON.stringify(t.split(SALTO)[2]));
   t = previa(correr(['BINANCE', BILL].join(SALTO), CON({ recientes: [fila('Pedido USDT 300$')] })));
   chk(/\(junté 2 mensajes\)/.test(t) && !/completa el de/.test(t), 'el monto llego primero: no hay nada que completar');
+}
+
+console.log('');
+console.log('=== 26) FALLAS DE RST de la revision del 27/11: la cedula SIN etiqueta y el telefono "099 1234567" (28/11) ===');
+{
+  // cedulas inventadas que cumplen el digito verificador (modulo 10)
+  const cedula = nueve => { let s = 0; for (let i = 0; i < 9; i++){ let v = Number(nueve[i]) * (i % 2 === 0 ? 2 : 1); if (v > 9) v -= 9; s += v; } return nueve + ((10 - (s % 10)) % 10); };
+  const CED_PICH = cedula('170000001'), CED_GUAYAS = cedula('090000002');
+  const CEL = '0991234567';
+  let r = reg0(entender(['Produbanco 300$.', 'Código 175588.', CED_PICH + '.', CEL].join(SALTO)));
+  chk(r && r.banco === 'Produbanco' && r.datos.cedula === CED_PICH && r.datos.telefono === CEL, 'Produbanco con la cédula y el teléfono SIN etiqueta: el que cumple el dígito verificador es la cédula', '-> ' + JSON.stringify(r && r.datos));
+  let p = real(['Produbanco 300$.', 'Código 175588.', CED_PICH + '.', CEL].join(SALTO));
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'PRODUBANCO', '...y se publica (antes pedía la cédula)', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  r = reg0(entender(['Produbanco', '300$', 'Codigo 175588', CED_PICH].join(SALTO)));
+  chk(r && r.datos.cedula === CED_PICH, 'Produbanco con un solo número sin etiqueta (una cédula): es la cédula');
+  r = reg0(entender(['Produbanco', '300$', 'Codigo 175588', CED_GUAYAS].join(SALTO)));
+  chk(r && r.datos.cedula === CED_GUAYAS, 'una cédula de Guayas (empieza por 09) sola en Produbanco (pide cédula, no teléfono): es la cédula');
+  r = reg0(entender(['Pacífico', 'Monto: 100$', 'Código: 474927', CED_GUAYAS, CEL].join(SALTO)));
+  chk(r && r.datos.cedula === CED_GUAYAS && r.datos.telefono === CEL, 'Pacífico con una cédula de Guayas (09...) y un celular, sin etiquetas: separa bien cada uno', '-> ' + JSON.stringify(r && [r.datos.cedula, r.datos.telefono]));
+  r = reg0(entender(['Pichincha', 'Código: 5478', CEL, 'Monto: $200'].join(SALTO)));
+  chk(r && !r.datos.cedula && r.datos.telefono === CEL, 'un celular solo NO se toma como cédula (su 3er dígito no puede ser de cédula)');
+  r = reg0(entender(['Produbanco', '300$', 'Codigo 175588', '1234567890'].join(SALTO)));
+  chk(r && !r.datos.cedula, 'un número de 10 que no cumple el dígito verificador no se toma como cédula');
+  // el telefono "099 1234567"
+  r = reg0(entender(['Pichincha', '*200$*', 'Clave: 5478', '099 1234567'].join(SALTO)));
+  chk(r && r.datos.telefono === '0991234567' && r.monto_usd === 200, '"099 1234567" (3 + 7) es el teléfono', '-> ' + JSON.stringify(r && r.datos));
+  p = real(['Pichincha', '*200$*', 'Clave: 5478', '099 1234567'].join(SALTO));
+  chk(bancos(p).length === 1, '...y el RST se publica (antes pedía el teléfono)');
+  chk(reg0(entender(['Guayaquil', '+593 99 1234567', 'C1: 2403', 'C2: 2790', 'Monto: 500'].join(SALTO))).datos.telefono === '593991234567', '"+593 99 1234567" también');
+}
+
+console.log('');
+console.log('=== 27) ECUADOR en 2 mensajes: el % de la hoja, minimo 1$ (Kelvin, 28/11) ===');
+{
+  const PAISES = ['ECUADOR'].map(nombre => ({ grupo_jid: '120363000000000701@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const EC = ['Caren Prueba', 'C.I 1700000001', 'Banco Pichincha', 'Cta Ahorro # 2200000001', 'monto: 50$', 'Ecuador'].join(SALTO);
+  let t = previa(correr(EC, CON()));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a ECUADOR, en 2 mensajes:/.test(t) && t.indexOf('— 2 —' + SALTO + '51' + SALTO + 'CLIENTE PRUEBA' + SALTO + '50') !== -1, '50$ a Ecuador: el 1% es 0,50 -> se cobra el minimo 1$: 51 / NOMBRE / 50', '-> ' + JSON.stringify(t));
+  t = previa(correr(EC.replace('monto: 50$', 'monto: 300$'), CON()));
+  chk(t.indexOf('303' + SALTO + 'CLIENTE PRUEBA' + SALTO + '300') !== -1, '300$: el 1% (3$) es mas que 1$: 303 / NOMBRE / 300', '-> ' + JSON.stringify(t.split(SALTO).slice(5, 10)));
+}
+
+console.log('');
+console.log('=== 28) EURO en 2 mensajes: lo cobrado en $ sale de la hoja (Europa), como el cotizador (Kelvin, 28/11) ===');
+{
+  const PAISES = [{ grupo_jid: '120363000000000702@g.us', nombre: 'EURO', tipo: 'destino', activo: true }];
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst' }) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const EU = ['ES48 2100 0000 0000 0000 0000', 'Leila Prueba Lopez', 'La caixa', '', '€500'].join(SALTO);
+  // lo que da la app (src/motor.js) con las mismas filas de la hoja de prueba
+  const ec = { nombre: 'Ecuador', codigo: 'USD', tasaProveedorEnvio: 1, margenEnvio: 3, tasaProveedorRecibo: 1, margenRecibo: 3, margenEnvioMayor: 1, margenReciboMayor: 1, margenMayorRST: null, margenMayorVolumen: null, factorEUR: 0 };
+  const eu = { nombre: 'Europa', codigo: 'EUR', tasaProveedorEnvio: 1, margenEnvio: 20, tasaProveedorRecibo: 1, margenRecibo: 15, margenEnvioMayor: 17, margenReciboMayor: 1, margenMayorRST: null, margenMayorVolumen: null, factorEUR: 0 };
+  const esperado = Math.round(motor.calcularConversionInversa(ec, eu, 500, [ec, eu], 'mayor_rst') * 100) / 100;
+  const t = previa(correr(EU, CON()));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a EURO, en 2 mensajes:/.test(t) && t.indexOf('— 1 —' + SALTO + EU.trim()) !== -1, 'un IBAN de España con "€500": va a EURO, en 2 mensajes (1: los datos tal cual)', '-> ' + JSON.stringify(t.split(SALTO).slice(0, 4)));
+  chk(t.indexOf('— 2 —' + SALTO + (Number.isInteger(esperado) ? String(esperado) : esperado.toFixed(2)) + SALTO + 'CLIENTE PRUEBA' + SALTO + '500') !== -1,
+      '2: lo cobrado en $ es el de la app (' + esperado + ') / NOMBRE / 500 euros', '-> ' + JSON.stringify(t));
+  chk(/→ iría a EURO/.test(previa(correr(['REVOLUT', 'Michael Prueba', 'ES82 1583 0001 1690 2805 3800', 'IBAN, elegir pago inmediato', '200€'].join(SALTO), CON()))), '"200€" con IBAN (Revolut): también EURO');
+}
+
+console.log('');
+console.log('=== 29) FORMATOS DE PAISES (protocolo de pedidos, 28/11): IBAN, Chile (RUT con K), Argentina (CBU/CVU, CUIT) y Peru (Yape) ===');
+{
+  const r = t => reg0(entender(t));
+  let x = r(['ES96 0182 0000 0000 0000 0001', 'Gordito Prueba', '', '€200'].join(SALTO));
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'España' && x.datos.destino_sugerido === 'EURO' && x.monto_local === 200 && x.moneda === 'EUR',
+      'un IBAN que trae "0182" (como una cuenta de Venezuela) + "€200": es EURO, 200 €', '-> ' + JSON.stringify(x && { pais: x.pais, local: x.monto_local, mon: x.moneda }));
+  x = r(['Maria Prueba', '01020000000000000001', 'Banco de Venezuela', '100$'].join(SALTO));
+  chk(x && x.pais === 'Venezuela', '...y una cuenta de Venezuela de verdad sigue siendo de Venezuela');
+  x = r(['NOMBRE APELLIDO', '24.000.000-K', 'Banco Estado', 'CuentaRUT', '18.240 clp'].join(SALTO));
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'Chile' && x.monto_local === 18240, 'Chile: RUT con K y CuentaRUT (el RUT es la cuenta): pedido a CHILE', '-> ' + JSON.stringify(x && { tipo: x.tipo, pais: x.pais }));
+  x = r(['NOMBRE APELLIDO', '27.000.000-8', 'Mach - BCI', 'Cuenta Corriente', '777900000000', '18.240 clp'].join(SALTO));
+  chk(x && x.pais === 'Chile' && JSON.stringify(x.datos.cuentas) === '["777900000000"]', 'Chile: el RUT va como documento y la cuenta es la cuenta', '-> ' + JSON.stringify(x && x.datos.cuentas));
+  x = r(['Titular: Nombre Apellido', 'CUIT/CUIL: 27-00000000-4', 'Alias: nombre.bru.0000', 'CBU: 1430001713000000000000', '29.200 Pesos Argentinos'].join(SALTO));
+  chk(x && x.pais === 'Argentina' && JSON.stringify(x.datos.cuentas) === '["1430001713000000000000"]' && x.datos.cedulas.indexOf('27000000004') !== -1, 'Argentina: CBU es la cuenta y el CUIT el documento', '-> ' + JSON.stringify(x && [x.datos.cuentas, x.datos.cedulas]));
+  x = r(['Nombre Apellido', '0000003100000000000001', 'PREX', '30.000 ars'].join(SALTO));
+  chk(x && x.pais === 'Argentina', 'Argentina: un CVU de 22 dígitos sin decir "CBU" (PREX)');
+  x = r(['900 000 000 Nombre Apellido', 'Carnet de extranjería: 000000000', 'Yape', 'Perú 🇵🇪', '75$', 'Tasa 3.32', '249 soles'].join(SALTO));
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'Perú' && JSON.stringify(x.datos.cuentas) === '["900000000"]' && x.monto_usd === 75 && x.monto_local === 249, 'Perú: Yape "900 000 000" con carnet de extranjería (antes salía como pregunta)', '-> ' + JSON.stringify(x && { tipo: x.tipo, cuentas: x.datos.cuentas }));
+  x = r(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO));
+  chk(x && x.tipo === 'rst', 'un RST normal no cambia');
+}
+
+console.log('');
+console.log('=== 30) EFECTIVO EN VENEZUELA ("MONEY Venezuela", 28/11): requisitos, % por estado de la hoja y la foto de la cedula ===');
+{
+  const PAISES = [{ grupo_jid: '120363000000000703@g.us', nombre: 'MONEY Venezuela', tipo: 'destino', activo: true }];
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const movs = q => q.envios.flatMap(e => e.movimientos || []);
+  const r = (t, extra) => reg0(entender(t, extra));
+  // 1) la foto de la cedula con los datos en el pie
+  const PIE = ['Envío $', 'Mérida - Venezuela', '', 'Recibe: *Ana Prueba*', 'CI: *20.000.001*', 'Contacto: *04140000001*', 'Monto de entrega: $100', 'Merida', '', 'Envia Pedro Prueba'].join(SALTO);
+  let x = r(PIE, { imagen: true });
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'Efectivo Venezuela' && x.datos.destino_sugerido === 'MONEY Venezuela' && x.monto_usd === 100,
+      'foto de la cédula con los datos en el pie: pedido en EFECTIVO a MONEY Venezuela, 100$', '-> ' + JSON.stringify(x && { pais: x.pais, usd: x.monto_usd }));
+  const ef = (x && x.datos.efectivo) || {};
+  chk(ef.ciudad === 'Mérida' && ef.telefono === '04140000001' && ef.recibe === 'Ana Prueba' && ef.envia === 'Pedro Prueba' && ef.cedula === '20000001' && ef.foto === true,
+      '...con la ciudad, el teléfono, quién recibe, quién envía, la cédula y la foto', '-> ' + JSON.stringify(ef));
+  let t = previa(correr(PIE, CON({ extra: { imagen: true } })));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a MONEY Venezuela \(efectivo\), en 2 mensajes:/.test(t) && t.indexOf('— 1 —' + SALTO + '📷 [la foto de la cédula]' + SALTO + 'Envío $') !== -1
+      && t.indexOf('— 2 —' + SALTO + '107' + SALTO + 'CLIENTE PRUEBA' + SALTO + 'Mérida' + SALTO + '100') !== -1 && !/Falta/.test(t),
+      'Mérida 7% (hoja): 1) la foto con sus datos  2) 107 / NOMBRE / Mérida / 100 (nada falta)', '-> ' + JSON.stringify(t));
+  let q = correr(PIE, CON({ extra: { imagen: true } }));
+  chk(movs(q).some(m => m.tipo === 'pedido' && m.monto_usd === 107), 'el pedido se anota en el saldo por lo cobrado (107$)', '-> ' + JSON.stringify(movs(q)));
+  // 2) en texto, sin ciudad y sin foto: se le piden las lineas que faltan de la plantilla
+  const TXT = ['Quien recibe', 'nombre ana prueba', 'cédula 20000002', 'celular 04120000002', 'Quien envía', 'Pedro Prueba', '', '$300'].join(SALTO);
+  t = previa(correr(TXT, CON()));
+  chk(/⚠️ Falta la foto de la cédula y la ciudad\./.test(t) && /➡️ al cliente \(si en 3 min no lo manda\): "🇻🇪 REQUISITOS ENTREGA 🇻🇪\nDOLARES EN VENEZUELA\n\n2\. FOTO CEDULA:\n4\. Ciudad:\n\nRellenar este SMS ⚠️"/.test(t)
+      && t.indexOf('¿?' + SALTO + 'CLIENTE PRUEBA' + SALTO + '¿ciudad?' + SALTO + '300') !== -1,
+      'sin ciudad ni foto: le pide SOLO esas 2 líneas de la plantilla (y no calcula sin la ciudad)', '-> ' + JSON.stringify(t));
+  const foto = Object.assign({ id: 1101, estado: 'visto' }, entender('', { imagen: true }));
+  t = previa(correr(TXT, CON({ recientes: [foto] })));
+  chk(!/foto de la cédula y/.test(t) && /La foto de la cédula sería la que mandó a las \d\d:\d\d/.test(t) && /📷 \[la foto de la cédula, de las \d\d:\d\d\]/.test(t),
+      'si mandó una foto hace poco, esa es la cédula (ya no la pide)', '-> ' + JSON.stringify(t));
+  // 3) la plantilla llena: "Pto La Cruz" esta en las ciudades de Anzoategui (7%)
+  const PLANTILLA = ['🇻🇪 REQUISITOS ENTREGA 🇻🇪', 'DOLARES EN VENEZUELA', '', '1. Envío monto: 200 $', '2. FOTO CEDULA:', '3. número De quien recibe:04240000003', '4. Ciudad: Pto La Cruz.', '5. Quien envia: Luis Prueba', '', 'Rellenar este SMS ⚠️'].join(SALTO);
+  t = previa(correr(PLANTILLA, CON({ recientes: [Object.assign({ id: 1102, estado: 'visto' }, entender('', { imagen: true }))] })));
+  chk(t.indexOf('214' + SALTO + 'CLIENTE PRUEBA' + SALTO + 'Pto La Cruz' + SALTO + '200') !== -1 && /Anzoategui-Efectivo Venezuela/.test(t) && !/Falta/.test(t),
+      'la plantilla llena (Pto La Cruz -> Anzoátegui 7%): 214 / NOMBRE / Pto La Cruz / 200', '-> ' + JSON.stringify(t));
+  // 4) corto: "Valencia" esta en Carabobo, que en esta hoja va al 8% y escrita al reves ("Efectivo Venezuela-Carabobo")
+  const CORTO = ['Valencia (trapichito)', 'Jorge Prueba', '04220000004', '400$', 'envía Yolman'].join(SALTO);
+  t = previa(correr(CORTO, CON()));
+  chk(t.indexOf('432' + SALTO + 'CLIENTE PRUEBA' + SALTO + 'Valencia' + SALTO + '400') !== -1, 'Valencia -> Carabobo al 8% (fila "Efectivo Venezuela-Carabobo"): 432 / NOMBRE / Valencia / 400', '-> ' + JSON.stringify(t));
+  t = previa(correr(CORTO.replace('400$', '50$'), CON()));
+  chk(/⚠️ El mínimo para Carabobo es 100\$ y pide 50\$\./.test(t), 'menos del mínimo de la hoja (Carabobo 100$): avisa', '-> ' + JSON.stringify(t));
+  t = previa(correr(['Efectivo', 'Ciudad: Maturín', 'Recibe: Ana Prueba 04140000006', '100$', 'Envia: Pedro Prueba'].join(SALTO), CON()));
+  chk(/⚠️ No encontré Maturín en la hoja de tasas/.test(t), 'una ciudad que no está en la hoja: avisa (¿entregamos ahí?)', '-> ' + JSON.stringify(t));
+  // 5) la foto de la cedula llega DESPUES del texto (la IA la lee como cedula)
+  const pedido = Object.assign({ id: 1103, estado: 'visto' }, entender(TXT));
+  q = correr('', CON({ extra: { imagen: true }, foto: { tipo: 'cedula' }, recientes: [pedido] }));
+  t = q.envios.map(e => e.texto || '').join(SALTO);
+  chk(/🪪 Llegó la foto de la cédula del pedido en efectivo \(MONEY\) de las \d\d:\d\d\./.test(t), 'la foto llega después: "Llegó la foto de la cédula del pedido en efectivo"', '-> ' + JSON.stringify(t));
+  // el telefono como lo copia el celular ("+58 416‐1234567", con el guion "‐"; caso real del 28/11) o con puntos
+  x = r(['+58 416‐0000007', 'Recibe Luis Prueba', 'Envía Juan Prueba', 'Valencia', '', '$530,00'].join(SALTO));
+  chk(x && x.datos.efectivo && x.datos.efectivo.telefono === '04160000007' && x.monto_usd === 530, '"+58 416‐0000007" (guion raro del celular): es el teléfono de quien recibe', '-> ' + JSON.stringify(x && x.datos.efectivo));
+  x = r(['0416.000.00.08', 'Recibe Luis Prueba', 'Envia Juan', 'Valencia', '$530'].join(SALTO));
+  chk(x && x.datos.efectivo && x.datos.efectivo.telefono === '04160000008', '"0416.000.00.08" con puntos también');
+  // 6) lo que NO es efectivo
+  chk(r(['Maria Prueba', '01020000000000000001', 'Banco de Venezuela', '100$'].join(SALTO)).pais === 'Venezuela', 'una cuenta de Venezuela sigue siendo VENEZUELA');
+  chk(r(['Pago movil', '0102', '04140000005', 'V-20000005', '1500 bs'].join(SALTO)).pais === 'Venezuela', 'un pago móvil (con el código del banco) sigue siendo VENEZUELA');
+  chk(r(['ES96 0182 0000 0000 0000 0001', 'Gordito Prueba', 'Valencia', '€200'].join(SALTO)).pais === 'España', 'un IBAN con "Valencia" (España) sigue siendo EURO');
+  chk(r(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO)).tipo === 'rst', 'un RST no cambia');
+}
+
+console.log('');
+console.log('=== 31) CONFIRMAR EL PAIS SOLO CUANDO HAY DUDA (Kelvin, 28/11): un banco que esta en varios paises -> "¿Ese envío es para X?" ===');
+{
+  const PAISES = ['PERÚ', 'CHILE', 'COLOMBIA', 'VENEZUELA', 'ARGENTINA', 'BRASIL'].map((nombre, i) => ({ grupo_jid: '12036300000000080' + i + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const r = t => reg0(entender(t));
+  // solo "Scotiabank": Perú es lo mas probable, pero esta en varios paises -> se pregunta
+  const SCOTIA = ['Scotiabank', 'Cuenta 0000000000001', 'Ana Prueba', '100$'].join(SALTO);
+  let x = r(SCOTIA);
+  chk(x && x.pais === 'Perú' && x.datos.pais_dudoso && x.datos.pais_dudoso.por[0] === 'Scotiabank', 'solo "Scotiabank": Perú, pero marcado como dudoso', '-> ' + JSON.stringify(x && { pais: x.pais, d: x.datos.pais_dudoso }));
+  let t = previa(correr(SCOTIA, CON()));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a PERÚ/.test(t) && /⚠️ El país \(Perú\) lo saqué solo por Scotiabank, que está en varios países/.test(t) && /➡️ al cliente: "¿Ese envío es para Perú\?"/.test(t),
+      '...la vista previa dice que hay que confirmarle: "¿Ese envío es para Perú?"', '-> ' + JSON.stringify(t));
+  x = r(['Santander', 'Cuenta 0000000000002', 'Ana Prueba', '100$'].join(SALTO));
+  chk(x && x.pais === 'Chile' && x.datos.pais_dudoso, '"Santander" solo: Chile, dudoso');
+  x = r(['BBVA', 'Cuenta 0000000000003', 'Ana Prueba', 'DNI 00000003', '100$'].join(SALTO));
+  chk(x && x.pais === 'Perú' && x.datos.pais_dudoso && x.datos.pais_dudoso.posibles.join() === 'Perú,Argentina,España', 'BBVA + DNI: coinciden en Perú, Argentina y España -> Perú, pero pregunta', '-> ' + JSON.stringify(x && { pais: x.pais, d: x.datos.pais_dudoso }));
+  x = r(['Scotiabank', 'Cuenta 0000000000004', 'Ana Prueba', 'DNI 00000004', '100$'].join(SALTO));
+  chk(x && x.pais === 'Perú' && !x.datos.pais_dudoso, 'Scotiabank + DNI: solo coinciden en Perú -> Perú sin preguntar');
+  // con un dato UNICO del pais no se pregunta
+  chk(!r(['Scotiabank', 'CCI 00000000000000000005', 'Ana Prueba', '100$', '330 soles'].join(SALTO)).datos.pais_dudoso, 'Scotiabank + CCI/soles (únicos de Perú): no pregunta');
+  chk(!r(['Santander', 'Cuenta 0000000000006', 'Ana Prueba', '100$', 'Chile 🇨🇱'].join(SALTO)).datos.pais_dudoso, 'Santander + "Chile": no pregunta');
+  chk(r(['Maria Prueba', '01020000000000000001', 'Banco de Venezuela', '100$'].join(SALTO)).datos.pais_dudoso === undefined, 'cuenta de Venezuela (20 dígitos): no pregunta');
+  chk(!r(['Nequi', '3000000007', 'Ana Prueba', '100$'].join(SALTO)).datos.pais_dudoso, 'Nequi: no pregunta');
+  chk(!r(['Yape 900 000 008', 'Ana Prueba', '100$'].join(SALTO)).datos.pais_dudoso, 'Yape: no pregunta');
+  chk(!r(['Mercado Pago', 'Alias: ana.prueba.mp', 'CVU 0000003100000000000009', '30.000 ars'].join(SALTO)).datos.pais_dudoso, 'Mercado Pago con CVU/alias (Argentina): no pregunta');
+  t = previa(correr(['Maria Prueba', '01020000000000000001', 'Banco de Venezuela', '100$'].join(SALTO), CON()));
+  chk(!/al cliente: "¿Ese envío/.test(t), '...y en la vista previa de Venezuela no sale la pregunta');
+  // sin pais (dos paises seguros a la vez): tambien se le pregunta
+  t = previa(correr(['Nequi 3000000010', 'Pix 00000000010', 'Ana Prueba', '100$'].join(SALTO), CON()));
+  chk(/sin país claro \(podría ser Colombia y Brasil\)/.test(t) && /➡️ al cliente: "¿Ese envío es para Colombia o para Brasil\?"/.test(t), 'Nequi y Pix a la vez: "¿Ese envío es para Colombia o para Brasil?"', '-> ' + JSON.stringify(t));
+  // el monto en otro mensaje dice el pais: manda sobre la señal debil
+  const fila = (texto, extra) => Object.assign({ id: 1200 + (++n), estado: 'visto' }, entender(texto, extra));
+  t = previa(correr('Pedido Colombia 100$', CON({ recientes: [fila(['Scotiabank', 'Cuenta 0000000000011', 'Ana Prueba'].join(SALTO))] })));
+  chk(/→ iría a COLOMBIA/.test(t) && !/lo saqué solo por/.test(t), 'la cuenta dice "Scotiabank" y el monto "Pedido Colombia 100$": va a COLOMBIA sin preguntar', '-> ' + JSON.stringify(t));
 }
 
 console.log('');
