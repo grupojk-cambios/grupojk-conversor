@@ -122,7 +122,7 @@ $MINUTOS_RECORDAR_FOTO = 10
 # Cuanto recuerda el bot una CUENTA que llego sin captura, o una CAPTURA que llego sin cuenta,
 # esperando lo que falta. El 20/11 una clienta mando la cuenta y 14 minutos despues las capturas:
 # el bot solo miraba los ultimos 30 segundos, le dijo "Listo, recibido!" y no paso nada al grupo.
-$MINUTOS_OPERACION_PENDIENTE = 120
+$MINUTOS_OPERACION_PENDIENTE = 480
 
 # Dos capturas con el MISMO monto en estos minutos, si a una no se le leyo la referencia, se toman
 # como el mismo deposito (ej. dos pantallas distintas del mismo Zelle).

@@ -1,4 +1,4 @@
-
+﻿
 const _strip = s => s ? String(s).replace(/^\d+[\w\.]*\s*/, '') : '';
 const _findNode = (nodes, n) => (nodes || []).find(x => x.name === n || _strip(x.name) === _strip(n));
 const _getConn = (conns, n) => {
@@ -159,9 +159,16 @@ console.log('=== 3) LO QUE NO DEBE DISPARAR NADA ===');
 {
   reloj = Date.parse('2026-11-21T16:00:00Z');   // 11:00 am en Ecuador (abierto)
   const vieja = revisar([{ id: 'CTA20', texto: CUENTA_VE }], null);
-  pasan(180);
+  pasan(540);
   const r1 = revisar([{ id: 'FOTO20', texto: captura('60.00', '555001', 'abab1212cdcd3434') }], vieja.op);
-  chk(r1.estadoOperacion === 'falta_cuenta', 'una cuenta de hace 3 horas ya no se usa', '-> ' + r1.estadoOperacion);
+  chk(r1.estadoOperacion === 'falta_cuenta', 'una cuenta de hace 9 horas (> 8h) ya no se usa', '-> ' + r1.estadoOperacion);
+
+  // Caso real Omaira (28/11): captura a las 12:10 pm y cuenta 4h 30m despues -> sigue vigente (limite 8h)
+  reloj = Date.parse('2026-11-28T17:10:00Z');
+  const capOmaira = revisar([{ id: 'F_OM', texto: captura('35.00', '888001', 'omaira1122334455') }], null);
+  pasan(270);
+  const rOmaira = revisar([{ id: 'C_OM', texto: CUENTA_VE2 }], capOmaira.op);
+  chk(rOmaira.estadoOperacion === 'completo', 'captura de hace 4.5 horas + cuenta: COMPLETO (limite 8h)', '-> ' + rOmaira.estadoOperacion);
 
   const r2 = revisar([{ id: 'M1', texto: 'Listo, ya deposite en la 2200000001' }, { id: 'FOTO21', texto: captura('60.00', '555002', '') }], null);
   chk(r2.estadoOperacion === 'falta_cuenta', 'NUESTRA cuenta no cuenta como cuenta destino', '-> ' + r2.estadoOperacion);
