@@ -553,6 +553,10 @@ function entenderBloque(bloque){
       const sueltos = [...sinTel.matchAll(/(?<![\d.,:$])(\d{2,3})(?![\d.,:])/g)].map(m => m[1]).filter(x => cods.indexOf(x) === -1);
       if (sueltos.length === 1){ usdFinal = parseFloat(sueltos[0]); montoInferido = true; }
     }
+    // En el grupo de un BANCO, un mensaje que solo dice "código" no es un RST: el "Código 🚨" del cobrador, o la alerta "⚠️ ¡Pendiente!
+    // Este código está por vencerse..." pegada en el grupo. Sin código, monto, teléfono ni cédula no se anota (28/11: se vigilaban
+    // como RST nuevos y daban alertas falsas 3 horas después).
+    if (PISTA.bancoEC && !cods.length && usdFinal === null && !telsRst.length && !ced) return null;
     const hora = (b.match(/\b(\d{1,2}:\d{2})\b/) || [])[1] || null;
     return { tipo: 'rst', pais: 'Ecuador', banco: BANCOS_EC[bancoRst], monto_usd: usdFinal, monto_local: null, moneda: 'USD',
              datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: telsRst[0] || null, codigos: cods, cedula: ced, clave, hora, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
@@ -2117,7 +2121,8 @@ const fila = $('Decidir').first().json;
 const grupo = (($('Cuando lo Llama el Bot').first().json) || {}).grupo || {};
 const guardada = $('Guardar en Supabase').first().json || {};
 if (!guardada.id || grupo.tipo !== 'destino') return [];
-const regs = ((fila.datos || {}).registros || []).filter(r => r && r.tipo === 'rst');
+// (solo un RST con su codigo o su monto: "Código 🚨" o la alerta "¡Pendiente! Este código..." pegada en el grupo no se vigilan, 28/11)
+const regs = ((fila.datos || {}).registros || []).filter(r => r && r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined)));
 if (!regs.length) return [];
 const recibido = Date.parse(fila.fecha_mensaje || '');
 if (!(recibido > 0) || Date.now() - recibido > 30 * 60000) return [];      // un mensaje viejo que se vuelve a entregar no dispara nada
