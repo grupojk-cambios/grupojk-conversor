@@ -59,6 +59,10 @@ Para los grupos de **Binance (USDT)**, **Zelle**, **Euros**, **Money Venezuela**
 ```
 La operadora responde **citando ese 2do mensaje** (donde aparece el nombre del cliente) con la foto del comprobante, y el bot reenvía el comprobante al cliente correspondiente.
 
+### 1.5. Regla de tarifas del Mayor según Google Sheets (Por Cuenta vs RST / otras tarifas)
+- **Solo tiene `Margen Envio Mayor` (sin `Margen Mayor X RST` ni otra columna extra):** aplica casi a todos los países. El bot asume directamente que el precio es **por cuenta** y **NO** necesita cuestionar ni preguntar qué modalidad de tasa desea el cliente.
+- **Tiene `Margen Mayor X RST` (u otra tarifa adicional como `Margen Mayor 1000`):** en esos países/cajas (como se hace con **USDT / Binance** o **Venezuela**), el bot **SÍ debe cuestionar y averiguar** qué modalidad/tasa aplica o desea el cliente (por cuenta, por RST o por volumen) si no quedó claro por el pago o el historial.
+
 ---
 
 ## 2. Venezuela (`VES`)
