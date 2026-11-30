@@ -1545,5 +1545,50 @@ console.log('=== 32) RECIBO A ECUADOR (Kelvin, 28/11): abonó en pesos y se le p
 }
 
 console.log('');
+console.log('=== 33) CUENTA SIN MONTO + UN PAGO DE HACE POCO (Kelvin, 30/11): el pedido es por el monto del RST o de la captura (30 min) ===');
+{
+  const PAISES = ['BINANCE', 'ZELLE', 'VENEZUELA', 'MONEY Venezuela'].map((nombre, i) => ({ grupo_jid: '1203630000000009' + String(10 + i) + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst' }) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const movs = q => q.envios.flatMap(e => e.movimientos || []);
+  // los movimientos de HOY, con la hora contada hacia atras desde el mensaje que se va a correr
+  const SALDO = lista => { const ahora = (1795000000 + n + 1) * 1000; return { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0,
+    hoy: lista.map(([tipo, monto, detalle, minAntes], i) => ({ id: 1300 + i, fecha: new Date(ahora - minAntes * 60000).toISOString(), tipo, forma: 'rst', monto_usd: monto, detalle, mensaje_id: 'P' + i })) } }; };
+  const TRC = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+  const BIN_SIN = ['Binance TRC20', TRC].join(SALTO);
+  // 1) el pago llego ANTES (10 min): el pedido es por ese monto
+  let q = correr(BIN_SIN, CON(SALDO([['pago', 500, 'RST Produbanco', 10]])));
+  let t = previa(q);
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(t.indexOf('500' + SALTO + 'CLIENTE PRUEBA' + SALTO + '485') !== -1 && /tomé los 500\$ de su RST de las \d\d:\d\d/.test(t) && /➡️ al cliente \(para confirmar\): "¿Este pedido es por los 500\$ de su RST\?"/.test(t) && !/Sin monto/.test(t),
+      'billetera sin monto + RST de 500$ de hace 10 min: 500 / NOMBRE / 485 y se le confirma "¿Este pedido es por los 500$ de su RST?"', '-> ' + JSON.stringify(t));
+  chk(movs(q).some(m => m.tipo === 'pedido' && m.monto_usd === 500), '...y el pedido se anota por 500$ (queda pagado con ese RST)');
+  // 2) el pago es de HORAS antes: se le pide el monto
+  t = previa(correr(BIN_SIN, CON(SALDO([['pago', 500, 'RST Produbanco', 120]]))));
+  chk(/Sin monto/.test(t) && !/tomé los/.test(t), 'el pago es de hace 2 horas: NO lo toma, se le pide el monto', '-> ' + JSON.stringify(t));
+  // 3) ese pago ya tiene su pedido despues: no se usa dos veces
+  t = previa(correr(BIN_SIN, CON(SALDO([['pago', 500, 'RST Produbanco', 20], ['pedido', 500, 'BINANCE 500 → 485', 15]]))));
+  chk(/Sin monto/.test(t) && !/tomé los/.test(t), 'el RST de hace 20 min ya tiene su pedido (de hace 15): no se usa otra vez', '-> ' + JSON.stringify(t));
+  // 4) Zelle: el pago es lo COBRADO (se le quita el %): 3% -> 500 / 1,03 = 485,44
+  t = previa(correr(['Zelle', 'pagos.prueba@example.com', 'Ana Prueba'].join(SALTO), CON(SALDO([['pago', 500, 'foto de pago', 5]]))));
+  chk(t.indexOf('500' + SALTO + 'CLIENTE PRUEBA' + SALTO + '485.44') !== -1 && /de su pago de las/.test(t), 'Zelle + foto de pago de 500$: 500 / NOMBRE / 485.44 (el pago es lo cobrado)', '-> ' + JSON.stringify(t));
+  // 5) al reves: la cuenta llego PRIMERO sin monto y el RST llega despues -> la completa
+  const cuenta = Object.assign({ id: 1350, estado: 'visto' }, entender(BIN_SIN));
+  q = correr(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $300'].join(SALTO), CON(Object.assign({ recientes: [cuenta] }, SALDO([]))));
+  t = previa(q);
+  chk(/📦 PEDIDO \(completa el de las \d\d:\d\d con su RST\) → iría a BINANCE/.test(t) && t.indexOf('300' + SALTO + 'CLIENTE PRUEBA' + SALTO + '291') !== -1 && /Su cuenta de las \d\d:\d\d llegó sin monto: tomé los 300\$ de su RST/.test(t),
+      'la billetera llegó sin monto y después un RST de 300$: el RST la completa (300 / NOMBRE / 291)', '-> ' + JSON.stringify(t));
+  chk(movs(q).filter(m => m.tipo === 'pedido').length === 1 && movs(q).some(m => m.tipo === 'pago' && m.monto_usd === 300), '...se anotan el pago y el pedido');
+  t = previa(correr(['Pichincha', 'Código: 5479', 'Teléfono: 0990000004', 'Monto: $300'].join(SALTO), CON(Object.assign({ recientes: [cuenta] }, SALDO([['pago', 200, 'RST Pichincha', 0.01]])))));
+  chk(!t, '...pero si ya hubo otro pago después de la cuenta (ese ya la completó): no se repite', '-> ' + JSON.stringify(t));
+  // 6) una cuenta CON monto no cambia
+  t = previa(correr(['Binance TRC20', TRC, '150$'].join(SALTO), CON(SALDO([['pago', 500, 'RST Produbanco', 10]]))));
+  chk(t.indexOf('150' + SALTO + 'CLIENTE PRUEBA' + SALTO + '145.50') !== -1 && !/tomé los/.test(t), 'una cuenta que trae su monto (150$) no se toca');
+  // 7) efectivo (MONEY): el pago es lo cobrado -> 107 / 1,07 = 100
+  t = previa(correr(['Efectivo', 'Ciudad: Mérida', 'Recibe: Ana Prueba', '04140000009', 'Envia: Pedro Prueba'].join(SALTO), CON(SALDO([['pago', 107, 'RST Pichincha', 3]]))));
+  chk(t.indexOf('107' + SALTO + 'CLIENTE PRUEBA' + SALTO + 'Mérida' + SALTO + '100') !== -1 && !/Falta el monto/.test(t), 'efectivo sin monto + RST de 107$: 107 / NOMBRE / Mérida / 100', '-> ' + JSON.stringify(t));
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

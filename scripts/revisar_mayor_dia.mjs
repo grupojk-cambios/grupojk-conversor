@@ -163,8 +163,10 @@ for (const g of grupos.values()) {
 // lo que salio en el grupo de avisos (vistas previas del ensayo)
 let avisos = [];
 try {
-  const r = await evo('/chat/findMessages', { where: { key: { remoteJid: GRUPO_AVISOS }, messageTimestamp: { gte: Math.floor(desde / 1000) } }, page: 1, offset: 100 });
-  avisos = ((r.messages && r.messages.records) || []).map(m => ({ ts: Number(m.messageTimestamp) * 1000, t: (m.message && (m.message.conversation || (m.message.extendedTextMessage || {}).text)) || '' })).filter(x => /^🧪 ENSAYO/.test(x.t)).sort((a, b) => a.ts - b.ts);
+  const r = await evo('/chat/findMessages', { where: { key: { remoteJid: GRUPO_AVISOS }, messageTimestamp: { gte: Math.floor(desde / 1000) } }, page: 1, offset: 300 });
+  avisos = ((r.messages && r.messages.records) || []).map(m => ({ ts: Number(m.messageTimestamp) * 1000, t: (m.message && (m.message.conversation || (m.message.extendedTextMessage || {}).text)) || '' })).filter(x => /^🧪 ENSAYO/.test(x.t))
+    .filter(x => x.ts >= desde)                       // Evolution no siempre respeta el filtro de fecha: solo las del periodo (Kelvin, 30/11: "de 24 hrs")
+    .sort((a, b) => a.ts - b.ts);
 } catch (e) { avisos = null; }
 
 // ---------- 2) analisis ----------

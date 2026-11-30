@@ -1323,6 +1323,41 @@ function recientesDelCliente(min){
   try { return $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id && mismo(r))
           .filter(r => { const t = Date.parse(r.fecha_mensaje) || 0; return t <= ahora + 1000 && ahora - t <= min * 60000; }); } catch(e){ return []; }
 }
+// ---------- EL MONTO DEL PEDIDO SALE DEL PAGO (Kelvin, 30/11) ----------
+// "Por lo general quieren el pedido con el monto del RST o de la captura": una cuenta SIN monto con un pago del cliente (RST o foto)
+// de hasta 30 minutos antes (o del mismo mensaje) es un pedido por ese monto, y se le confirma. Un pago de HORAS antes no ("a veces
+// pasa, pero ahi el cliente si deberia pedir monto"): se le pide el monto como siempre. Y al reves: si la cuenta llego primero sin
+// monto y el pago llega en los 30 minutos siguientes, el pago la completa.
+const VENTANA_PAGO_MIN = 30;
+const deQuePago = m => { const d = String((m && m.detalle) || ''); return /^(rst|rct)\b/i.test(d) ? d.slice(0, 3).toUpperCase() : 'pago'; };
+// el pago del cliente de los ultimos 30 min (o de este mensaje) que todavia no tiene un pedido despues
+function pagoCercano(){
+  const ahoraMs = Date.parse(fila.fecha_mensaje) || Date.now();
+  const pagos = SALDO.hoy.concat(nuevos).filter(m => m && m.tipo === 'pago' && Number(m.monto_usd) > 0)
+    .map(m => ({ m, ts: Date.parse(m.fecha) || 0 })).filter(x => x.ts <= ahoraMs + 1000 && ahoraMs - x.ts <= VENTANA_PAGO_MIN * 60000)
+    .sort((a, b) => b.ts - a.ts);
+  if (!pagos.length) return null;
+  const p = pagos[0];
+  if (SALDO.hoy.some(m => m && m.tipo === 'pedido' && (Date.parse(m.fecha) || 0) >= p.ts)) return null;     // ese pago ya tiene su pedido
+  return { monto: Number(p.m.monto_usd), de: deQuePago(p.m), hora: horaEcu(p.m.fecha), completa: '' };
+}
+// la cuenta SIN monto que el cliente mando en los ultimos 30 min y sigue esperando: es lo ultimo que mando de un pedido y despues
+// no hubo otro pago ni otro pedido (si no, ya se completo)
+function cuentaEsperandoPago(){
+  const pago = nuevos.filter(m => m.tipo === 'pago').slice(-1)[0];
+  if (!pago) return null;
+  const ult = recientesDelCliente(VENTANA_PAGO_MIN).map(r => ({ r, ts: Date.parse(r.fecha_mensaje) || 0, p: piezaDe(r) })).filter(x => x.p).sort((a, b) => b.ts - a.ts)[0];
+  if (!ult || ult.p.k !== 'cuenta') return null;
+  if (SALDO.hoy.some(m => m && ((m.tipo === 'pago' && (Date.parse(m.fecha) || 0) > ult.ts) || (m.tipo === 'pedido' && (Date.parse(m.fecha) || 0) >= ult.ts)))) return null;
+  return { monto: Number(pago.monto_usd), de: deQuePago(pago), hora: horaEcu(pago.fecha), completa: horaEcu(ult.r.fecha_mensaje), reg: ult.p.reg, texto: String(ult.r.texto || '').trim() };
+}
+const conMontoDePago = (p, monto) => Object.assign({}, p, { monto_usd: monto, moneda: 'USD', datos: Object.assign({}, p.datos || {}, { monto_de_pago: true, monto_sin_moneda: null }) });
+// lo que se ENTREGA cuando se sabe lo COBRADO (el pago): Binance resta el %; Zelle, el efectivo y Ecuador lo sumaron (Ecuador minimo 1$)
+function entregarDe(g, cobrado, precio){
+  if (g === 'BINANCE') return cobrado * precio.tasa;
+  const e = cobrado / (1 + precio.pct / 100);
+  return (g === 'ECUADOR' && e * precio.pct / 100 < 1) ? cobrado - 1 : e;
+}
 function esEfectivoFila(r){
   let d = r && r.datos;
   if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
@@ -1374,14 +1409,17 @@ function reciboEcuador(ped, texto){
 function pedidoEnEfectivo(ped, texto){
   const notas = [], info = [];
   const ef = (ped.datos && ped.datos.efectivo) || {};
-  const entregar = (ped.monto_usd > 0) ? ped.monto_usd : ((ped.datos && ped.datos.monto_sin_moneda > 0) ? Number(ped.datos.monto_sin_moneda) : null);
-  let cobrado = null;
+  // (si el monto salio del PAGO del cliente, es lo COBRADO: 30/11)
+  const dePago = !!(ped.datos && ped.datos.monto_de_pago);
+  let entregar = dePago ? null : ((ped.monto_usd > 0) ? ped.monto_usd : ((ped.datos && ped.datos.monto_sin_moneda > 0) ? Number(ped.datos.monto_sin_moneda) : null));
+  let cobrado = (dePago && ped.monto_usd > 0) ? ped.monto_usd : null;
   const { fila: f, hay } = filaEfectivo(ef.ciudad);
   if (f){
     const tasa = calcularTasaEnvio(f, 'mayor');
     const pct = (tasa > 0 && tasa <= 1) ? Math.round((1 - tasa) * 10000) / 100 : null;
     if (pct !== null){
       if (entregar) cobrado = redondear(entregar * (1 + pct / 100));
+      else if (cobrado) entregar = redondear(cobrado / (1 + pct / 100));
       info.push(f.nombre.trim() + (f.ciudades ? ' (' + f.ciudades + ')' : '') + ' → +' + pct + '% (mayor, de la hoja de tasas).');
       if (entregar && f.montoMinimo > 0 && entregar < f.montoMinimo) notas.push('⚠️ El mínimo para ' + f.nombre.replace(/-?\s*efectivo venezuela\s*-?/i, '').trim() + ' es ' + fmt2(f.montoMinimo) + '$ y pide ' + fmt2(entregar) + '$.');
     } else notas.push('⚠️ No pude leer el % de ' + f.nombre.trim() + ' en la hoja de tasas: falta calcular lo que se cobra.');
@@ -1393,7 +1431,7 @@ function pedidoEnEfectivo(ped, texto){
   if (foto && foto !== 'mismo') info.push('La foto de la cédula sería la que mandó a las ' + foto + '.');
   // los 5 requisitos: lo que falte se le pide con las mismas lineas de la plantilla
   const faltan = [];
-  if (!entregar) faltan.push(['el monto', '1. Envío monto:']);
+  if (!entregar && !cobrado) faltan.push(['el monto', '1. Envío monto:']);
   if (!foto) faltan.push(['la foto de la cédula', '2. FOTO CEDULA:']);
   if (!ef.telefono) faltan.push(['el número de quien recibe', '3. número De quien recibe:']);
   if (!ef.ciudad) faltan.push(['la ciudad', '4. Ciudad:']);
@@ -1440,14 +1478,16 @@ function pedidoEnDolares(g, ped, texto, forma, por){
   if (g === 'EURO') return pedidoEnEuros(ped, texto, forma, por);
   if (g === 'MONEY') return pedidoEnEfectivo(ped, texto);
   const notas = [], info = [];
-  const lista = montosEnDolares(texto);
+  // (el monto que salio del PAGO del cliente es lo COBRADO, en cualquier caja: 30/11)
+  const dePago = !!(ped.datos && ped.datos.monto_de_pago);
+  const lista = dePago ? [] : montosEnDolares(texto);
   const base = lista.length ? lista : [ped.monto_usd, ped.datos && ped.datos.monto_sin_moneda].filter(v => v !== null && v !== undefined).map(Number);
   let cobrado = null, entregar = null;
   if (base.length >= 2){ const ord = [...new Set(base)].sort((a, b) => b - a); cobrado = ord[0]; entregar = ord[1]; }
-  else if (base.length === 1){ if (g === 'BINANCE') cobrado = base[0]; else entregar = base[0]; }
+  else if (base.length === 1){ if (g === 'BINANCE' || dePago) cobrado = base[0]; else entregar = base[0]; }
   const precio = precioMayor(g, forma, cobrado || entregar || 0);
   if (precio){
-    if (cobrado !== null && entregar === null) entregar = redondear(cobrado * precio.tasa);
+    if (cobrado !== null && entregar === null) entregar = redondear(entregarDe(g, cobrado, precio));
     else if (entregar !== null && cobrado === null) cobrado = redondear(cobradoDe(g, entregar, precio));
     else if (cobrado !== null && entregar !== null){
       // Binance: lo que se entrega sale de lo cobrado (- %). Zelle: lo cobrado sale de lo que se entrega (+ %).
@@ -1729,7 +1769,19 @@ else if (grupo.tipo === 'cliente'){
   // previa es la del pedido entero y lleva el texto de todos los pedazos.
   const juntado = pedidoJuntado();
   let pedidos = juntado ? [juntado.pedido] : (Array.isArray(datos.registros) ? datos.registros : []).filter(r => r.tipo === 'beneficiario');
-  const textoPedido = juntado ? juntado.texto : String(fila.texto || '').trim();
+  let textoPedido = juntado ? juntado.texto : String(fila.texto || '').trim();
+  // ---------- SIN MONTO: el monto sale del PAGO de hace poco (Kelvin, 30/11; ver pagoCercano / cuentaEsperandoPago) ----------
+  // No en EURO (el monto va en euros) ni en el recibo a Ecuador (el cliente pago en otra moneda: eso lo ve reciboEcuador).
+  const sinMontoP = p => [p.monto_usd, p.monto_local, p.datos && p.datos.monto_sin_moneda].every(v => v === null || v === undefined);
+  const aplicaPago = p => { const g = (p && p.datos && p.datos.destino_sugerido) || ''; return g !== 'EURO' && !(g === 'ECUADOR' && pagosOtra.length); };
+  let porPago = null;
+  if (grupo.tipo === 'cliente' && !juntado && pedidos.length === 1 && sinMontoP(pedidos[0]) && aplicaPago(pedidos[0])){
+    const pc = pagoCercano();
+    if (pc){ porPago = pc; pedidos = [conMontoDePago(pedidos[0], pc.monto)]; }
+  } else if (grupo.tipo === 'cliente' && !juntado && !pedidos.length && nuevos.some(m => m.tipo === 'pago')){
+    const c = cuentaEsperandoPago();
+    if (c && aplicaPago(c.reg)){ porPago = c; pedidos = [conMontoDePago(c.reg, c.monto)]; textoPedido = c.texto; }
+  }
   // ---------- un CORREO y el monto, sin decir si es Zelle o Binance (revision del 27/11; Kelvin: "aprenderá a reconocerlo") ----------
   // Un correo sirve para los dos. Si el equipo le pasa SIEMPRE a este cliente por BINANCE o por ZELLE ("150 / NOMBRE / 145.5" en
   // esos grupos), se usa ese; si no se sabe, en la vista previa se le pregunta al cliente.
@@ -1750,6 +1802,8 @@ else if (grupo.tipo === 'cliente'){
     const grupoDe = p => (p.datos && p.datos.destino_sugerido) || '';
     const nombres = [...new Set(pedidos.map(grupoDe).filter(Boolean))];
     const notas = [];
+    if (porPago) notas.push('ℹ️ ' + (porPago.completa ? 'Su cuenta de las ' + porPago.completa + ' llegó sin monto: ' : 'No dice el monto: ') + 'tomé los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + ' de las ' + porPago.hora + '.'
+      + '\n➡️ al cliente (para confirmar): "¿Este pedido es por los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + '?"');
     if (cajaPorHabito) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorHabito.caja + ' porque así lo pasa siempre el equipo (' + cajaPorHabito.veces + ' de ' + cajaPorHabito.de + ').');
     if (preguntarCaja) notas.push('⚠️ Solo trae un correo y no sé si es Zelle o Binance.\n➡️ al cliente: "' + TEXTO_ZELLE_O_BINANCE + '"');
     const sinPais = pedidos.filter(p => !p.pais && !(preguntarCaja && (p.datos && (p.datos.correos || []).length)));
@@ -1773,7 +1827,8 @@ else if (grupo.tipo === 'cliente'){
     if (noCargados.length) notas.push('⚠️ No hay grupo ' + unir(noCargados) + ' en la tabla de grupos.');
     // Venezuela: toda cuenta tiene 20 digitos (protocolo de pedidos). El Pago Movil por ahora SI se acepta (Kelvin, 27/11).
     for (const p of pedidos.filter(p => p.datos && p.datos.cuenta_ve_digitos)) notas.push('⚠️ La cuenta de Venezuela tiene ' + p.datos.cuenta_ve_digitos + ' dígitos (deben ser 20): hay que pedirle que la revise.');
-    const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes' + (juntado.completaDe ? '; completa el de las ' + juntado.completaDe : '') + ')' : '';
+    const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes' + (juntado.completaDe ? '; completa el de las ' + juntado.completaDe : '') + ')'
+                   : (porPago && porPago.completa) ? ' (completa el de las ' + porPago.completa + ' con su ' + porPago.de + ')' : '';
     const caja = (pedidos.length === 1 && nombres.length === 1 && (nombres[0] === 'BINANCE' || nombres[0] === 'ZELLE' || nombres[0] === 'ECUADOR' || nombres[0] === 'EURO')) ? nombres[0]
                : (pedidos.length === 1 && nombres.length === 1 && quitar(nombres[0]) === 'money venezuela') ? 'MONEY' : '';
     // RST o CUENTA: por la tasa que uso, lo que anoto Kelvin o como lo pasa siempre la operadora (ver comoPaga)

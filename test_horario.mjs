@@ -126,7 +126,7 @@ console.log('=== 3) De dia sigue como siempre ===');
 }
 
 console.log('');
-console.log('=== 4) Lo pendiente de noche vale hasta 2 h despues de abrir ===');
+console.log('=== 4) Lo pendiente de noche vale hasta 8 h despues de abrir (Kelvin, 28/11: antes 2 h) ===');
 {
   reloj = ec('2026-11-20', '23:00');
   const r1 = revisar([captura('60.00', '44440004')]);
@@ -134,14 +134,19 @@ console.log('=== 4) Lo pendiente de noche vale hasta 2 h despues de abrir ===');
   reloj = ec('2026-11-21', '10:30');
   const r2 = revisar([CUENTA], r1.op);
   chk(r2.estadoOperacion === 'completo' && r2.enEspera === false, '10:30 am del dia siguiente llega la cuenta: COMPLETO y se publica', '-> ' + r2.estadoOperacion);
-  reloj = ec('2026-11-21', '11:30');
+  reloj = ec('2026-11-21', '16:30');
   const r3 = revisar([CUENTA], r1.op);
-  chk(r3.estadoOperacion === 'falta_captura', '11:30 am (mas de 2 h despues de abrir): la captura ya no vale', '-> ' + r3.estadoOperacion);
+  chk(r3.estadoOperacion === 'completo', '4:30 pm (7:30 h despues de abrir a las 9): la captura todavia vale', '-> ' + r3.estadoOperacion);
+  reloj = ec('2026-11-21', '17:30');
+  const r4 = revisar([CUENTA], r1.op);
+  chk(r4.estadoOperacion === 'falta_captura', '5:30 pm (mas de 8 h despues de abrir): la captura ya no vale', '-> ' + r4.estadoOperacion);
 
   reloj = ec('2026-11-20', '15:00');
   const d1 = revisar([captura('60.00', '44440005')]);
-  reloj = ec('2026-11-20', '17:30');
-  chk(revisar([CUENTA], d1.op).estadoOperacion === 'falta_captura', 'de dia sigue valiendo 2 h (a las 2:30 h ya no)');
+  reloj = ec('2026-11-20', '22:30');
+  chk(revisar([CUENTA], d1.op).estadoOperacion === 'completo', 'de dia vale 8 h (a las 7:30 h todavia vale)');
+  reloj = ec('2026-11-20', '23:30');
+  chk(revisar([CUENTA], d1.op).estadoOperacion === 'falta_captura', '...y a las 8:30 h ya no');
 }
 
 console.log('');
