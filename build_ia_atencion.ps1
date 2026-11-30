@@ -1098,25 +1098,83 @@ function montoDelDeposito(ro, respaldo){
   return (typeof respaldo === 'number' && !isNaN(respaldo)) ? respaldo : null;
 }
 
-function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito){
+function fmtMonto(n){
+  const r = Math.round(n * 100) / 100;
+  return Number.isInteger(r) ? String(r) : r.toFixed(2);
+}
+function reemplazarMontoEnBloque(t, montoViejo, montoNuevo){
+  const s = String(t || '');
+  const nuevoStr = fmtMonto(montoNuevo);
+  let cambiado = false;
+  const rep = re => s.replace(re, (full, num) => {
+    if (cambiado) return full;
+    const v = parseFloat(String(num).replace(',', '.'));
+    if (!isNaN(v) && Math.abs(v - montoViejo) < 0.01) {
+      cambiado = true;
+      return full.replace(num, nuevoStr);
+    }
+    return full;
+  });
+  let res = rep(/\$[ \t]*([0-9]+(?:[.,][0-9]{1,2})?)/g);
+  if (!cambiado) res = rep(/([0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:\$|usd|dolares|dolar)/gi);
+  return res;
+}
+function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts){
+  opts = opts || {};
+  const modoTarifa = opts.modoTarifa || 'detal';
+  const comisionVip = (typeof opts.comisionVip === 'number' && opts.comisionVip > 0) ? opts.comisionVip : 1;
+  const esVipGlobal = Boolean(opts.esVipGlobal);
+  const monedaDeposito = String(opts.monedaDeposito || '');
+  const permiteVip = (!modoTarifa || modoTarifa === 'detal') && (!monedaDeposito || monedaDeposito === 'USD');
   const out = [];
   for (const m of (lista || [])){
     const t = limpiarNotasBot(m && m.texto);
     if (!t) continue;
     for (const bloque of cuentasDelMensaje(t)){
       const monto = montoDelBloque(bloque);
-      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque });
+      const vip = permiteVip && /\bvip\b/i.test(bloque);
+      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque, vip });
     }
   }
   if (!out.length){
     const todo = String(todoSiNada || '').trim();
-    if (todo) out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo });
+    if (todo){
+      const vip = permiteVip && /\bvip\b/i.test(todo);
+      out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo, vip });
+    }
   }
-  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11: la clienta mando banco, cedula y
-  // telefono, y en transferir la cuenta salio sin precio). Con varias cuentas no se reparte nada.
+  if (permiteVip && out.length === 1 && esVipGlobal) out[0].vip = true;
+  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11). Si es VIP, descuenta la comision VIP ($1).
   if (out.length === 1 && out[0].monto === null && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
-    out[0].monto = montoDeposito;
-    out[0].cuenta = nombre + ' - $' + montoDeposito + '\n\n' + out[0].texto;
+    if (out[0].vip && montoDeposito > comisionVip){
+      out[0].monto = Math.round((montoDeposito - comisionVip) * 100) / 100;
+      out[0].cuenta = nombre + ' - $' + fmtMonto(out[0].monto) + ' VIP\n\n' + out[0].texto;
+    } else {
+      out[0].monto = montoDeposito;
+      out[0].cuenta = nombre + ' - $' + montoDeposito + '\n\n' + out[0].texto;
+    }
+    return out;
+  }
+  // Comision VIP ($1 por cada cuenta VIP): si el cliente puso el monto bruto del deposito sin restar la comision, se resta aqui.
+  if (permiteVip && out.some(c => c.vip)){
+    const todasConMonto = out.every(c => typeof c.monto === 'number' && !isNaN(c.monto));
+    if (todasConMonto && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
+      const suma = Math.round(out.reduce((a, c) => a + Number(c.monto), 0) * 100) / 100;
+      if (Math.abs(suma - montoDeposito) <= 0.05){
+        for (const c of out){
+          if (c.vip && c.monto > comisionVip){
+            const viejo = c.monto;
+            c.monto = Math.round((viejo - comisionVip) * 100) / 100;
+            c.texto = reemplazarMontoEnBloque(c.texto, viejo, c.monto);
+          }
+        }
+      }
+    }
+    for (const c of out){
+      if (c.vip){
+        c.cuenta = nombre + (c.monto !== null ? ' - $' + fmtMonto(c.monto) : '') + ' VIP\n\n' + c.texto;
+      }
+    }
   }
   return out;
 }
@@ -1244,7 +1302,7 @@ function cuadreDe(cuentas){
       const listaVip = Array.isArray(base.lista) ? base.lista.filter(p => typeof p.ComisionVIP_USD === 'number' && p.ComisionVIP_USD > 0) : [];
       const coms = listaVip.length ? [...new Set(listaVip.map(p => p.ComisionVIP_USD))] : [1];
       const mult = Math.max(nVip, 1);
-      cuadra = coms.some(com => Math.abs(suma - (deposito - com)) <= MARGEN_CUADRE + 0.001 || (mult > 1 && Math.abs(suma - (deposito - mult * com)) <= MARGEN_CUADRE + 0.001));
+      cuadra = coms.some(com => Math.abs(suma - (deposito - mult * com)) <= MARGEN_CUADRE + 0.001);
     }
   }
   return { suma, deposito, moneda: monedaDep, cuadra, montos: cuentas.map(c => c.enMoneda) };
@@ -1576,6 +1634,8 @@ return [{ json: Object.assign({}, base, {
   operacionNueva: JSON.stringify(nueva),
   vigilarMonto,
   correccion,
+  esVip: Boolean(vipGuardado || mencionoVip),
+  monedaDeposito: monedaDep || '',
   capturasLeidas: capturas.map(c => ({ ref: c.ref, monto: c.monto, clase: c.clase }))
 }), pairedItem: { item: 0 } }];
 '@
@@ -1718,25 +1778,83 @@ function montoDelDeposito(ro, respaldo){
   return (typeof respaldo === 'number' && !isNaN(respaldo)) ? respaldo : null;
 }
 
-function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito){
+function fmtMonto(n){
+  const r = Math.round(n * 100) / 100;
+  return Number.isInteger(r) ? String(r) : r.toFixed(2);
+}
+function reemplazarMontoEnBloque(t, montoViejo, montoNuevo){
+  const s = String(t || '');
+  const nuevoStr = fmtMonto(montoNuevo);
+  let cambiado = false;
+  const rep = re => s.replace(re, (full, num) => {
+    if (cambiado) return full;
+    const v = parseFloat(String(num).replace(',', '.'));
+    if (!isNaN(v) && Math.abs(v - montoViejo) < 0.01) {
+      cambiado = true;
+      return full.replace(num, nuevoStr);
+    }
+    return full;
+  });
+  let res = rep(/\$[ \t]*([0-9]+(?:[.,][0-9]{1,2})?)/g);
+  if (!cambiado) res = rep(/([0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:\$|usd|dolares|dolar)/gi);
+  return res;
+}
+function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts){
+  opts = opts || {};
+  const modoTarifa = opts.modoTarifa || 'detal';
+  const comisionVip = (typeof opts.comisionVip === 'number' && opts.comisionVip > 0) ? opts.comisionVip : 1;
+  const esVipGlobal = Boolean(opts.esVipGlobal);
+  const monedaDeposito = String(opts.monedaDeposito || '');
+  const permiteVip = (!modoTarifa || modoTarifa === 'detal') && (!monedaDeposito || monedaDeposito === 'USD');
   const out = [];
   for (const m of (lista || [])){
     const t = limpiarNotasBot(m && m.texto);
     if (!t) continue;
     for (const bloque of cuentasDelMensaje(t)){
       const monto = montoDelBloque(bloque);
-      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque });
+      const vip = permiteVip && /\bvip\b/i.test(bloque);
+      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque, vip });
     }
   }
   if (!out.length){
     const todo = String(todoSiNada || '').trim();
-    if (todo) out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo });
+    if (todo){
+      const vip = permiteVip && /\bvip\b/i.test(todo);
+      out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo, vip });
+    }
   }
-  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11: la clienta mando banco, cedula y
-  // telefono, y en transferir la cuenta salio sin precio). Con varias cuentas no se reparte nada.
+  if (permiteVip && out.length === 1 && esVipGlobal) out[0].vip = true;
+  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11). Si es VIP, descuenta la comision VIP ($1).
   if (out.length === 1 && out[0].monto === null && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
-    out[0].monto = montoDeposito;
-    out[0].cuenta = nombre + ' - $' + montoDeposito + '\n\n' + out[0].texto;
+    if (out[0].vip && montoDeposito > comisionVip){
+      out[0].monto = Math.round((montoDeposito - comisionVip) * 100) / 100;
+      out[0].cuenta = nombre + ' - $' + fmtMonto(out[0].monto) + ' VIP\n\n' + out[0].texto;
+    } else {
+      out[0].monto = montoDeposito;
+      out[0].cuenta = nombre + ' - $' + montoDeposito + '\n\n' + out[0].texto;
+    }
+    return out;
+  }
+  // Comision VIP ($1 por cada cuenta VIP): si el cliente puso el monto bruto del deposito sin restar la comision, se resta aqui.
+  if (permiteVip && out.some(c => c.vip)){
+    const todasConMonto = out.every(c => typeof c.monto === 'number' && !isNaN(c.monto));
+    if (todasConMonto && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
+      const suma = Math.round(out.reduce((a, c) => a + Number(c.monto), 0) * 100) / 100;
+      if (Math.abs(suma - montoDeposito) <= 0.05){
+        for (const c of out){
+          if (c.vip && c.monto > comisionVip){
+            const viejo = c.monto;
+            c.monto = Math.round((viejo - comisionVip) * 100) / 100;
+            c.texto = reemplazarMontoEnBloque(c.texto, viejo, c.monto);
+          }
+        }
+      }
+    }
+    for (const c of out){
+      if (c.vip){
+        c.cuenta = nombre + (c.monto !== null ? ' - $' + fmtMonto(c.monto) : '') + ' VIP\n\n' + c.texto;
+      }
+    }
   }
   return out;
 }
@@ -1762,7 +1880,19 @@ try { const d = $('Cuando lo Llama el Bot').first().json.body.data; jid = String
 try { nombreCargado = String($('Cuando lo Llama el Bot').first().json.nombreCargado || '').trim(); } catch(e){}
 const nombre = nombreCargado || pushName || 'Cliente';
 const cuentasTexto = ((ro.registro || {}).cuentas || []).map(c => c.texto).join('\n\n');
-const bloques = bloquesDeCuentas(ro.mensajesAprobar || [], nombre, cuentasTexto, '', montoDelDeposito(ro, null));
+let modoTarifaNoche = 'detal', comisionVipNoche = 1;
+try {
+  const cj = $('Code in JavaScript').first().json || {};
+  modoTarifaNoche = cj.modo || 'detal';
+  const lv = Array.isArray(cj.lista) ? cj.lista.filter(p => typeof p.ComisionVIP_USD === 'number' && p.ComisionVIP_USD > 0) : [];
+  if (lv.length) comisionVipNoche = lv[0].ComisionVIP_USD;
+} catch(e){}
+const bloques = bloquesDeCuentas(ro.mensajesAprobar || [], nombre, cuentasTexto, '', montoDelDeposito(ro, null), {
+  modoTarifa: modoTarifaNoche,
+  comisionVip: comisionVipNoche,
+  esVipGlobal: Boolean(ro.esVip),
+  monedaDeposito: ro.monedaDeposito || ''
+});
 const base = filaBase(ro.registro, jid, nombre, ro.idImagen);
 return bloques.map((b, i) => ({ json: Object.assign({}, base, {
   estado: 'en_espera',
@@ -2529,14 +2659,22 @@ try {
 const idImagen = desdeOperacion ? String(ro.idImagen || '') : '';
 
 let modoTarifa = 'detal';
-try { modoTarifa = $('Code in JavaScript').first().json.modo || 'detal'; } catch(e){}
+let comisionVip = 1;
+try {
+  const cj = $('Code in JavaScript').first().json || {};
+  modoTarifa = cj.modo || 'detal';
+  const lv = Array.isArray(cj.lista) ? cj.lista.filter(p => typeof p.ComisionVIP_USD === 'number' && p.ComisionVIP_USD > 0) : [];
+  if (lv.length) comisionVip = lv[0].ComisionVIP_USD;
+} catch(e){}
+const esVipGlobal = Boolean(ro.esVip || /\bvip\b/i.test(original));
+const monedaDeposito = String(ro.monedaDeposito || '');
 let mensajesCombinar = [];
 try { mensajesCombinar = $('Cuando lo Llama el Bot').first().json.mensajes || []; } catch(e){}
 
 return [{ json: { modoPublicar: 'aprobar', aprobado: true, jid, nombre, nombreMostrar, numero, datosCuenta, idCuenta,
                   montoComprobante, idImagen, mensajeCombinado: combinado,
                   mensajesAprobar: desdeOperacion ? (ro.mensajesAprobar || []) : undefined,
-                  mensajes: mensajesCombinar, modoTarifa,
+                  mensajes: mensajesCombinar, modoTarifa, comisionVip, esVipGlobal, monedaDeposito,
                   registro: desdeOperacion ? (ro.registro || null) : null } }];
 '@
     }
