@@ -1216,6 +1216,8 @@ function depurarCuentas(msgs){
   return { mensajes: msgs.filter((m, i) => cuentas.some(c => c.i === i)).map(m => ({ id: m.id || '', texto: m.texto })), cuentas };
 }
 const capturasOp = capturasGuardadas.concat(nuevas);
+const vipGuardado = !!(op.vip && vigente(op.vip));
+const mencionoVip = /\bvip\b/i.test(textoAhora) || cuentasAhora.some(m => /\bvip\b/i.test(String(m.texto || '')));
 const montosCap = capturasOp.map(c => c.monto);
 const montoDeposito = (capturasOp.length && montosCap.every(m => typeof m === 'number' && !isNaN(m))) ? montosCap.reduce((a, b) => a + b, 0) : null;
 // La moneda del deposito: la de TODAS sus capturas (si son de monedas distintas o no se sabe, '').
@@ -1237,7 +1239,7 @@ function cuadreDe(cuentas){
   // Tasa VIP en USD (solo detal): el cliente puede poner en la cuenta el monto descontando la comision fija VIP (ej. deposito $100 -> cuenta "VIP ... 99$").
   if (!cuadra && monedaDep === 'USD' && (!base.modo || base.modo === 'detal')) {
     const nVip = cuentas.filter(c => c.vip).length;
-    const hayVip = nVip > 0 || /\bvip\b/i.test(textoAhora);
+    const hayVip = nVip > 0 || vipGuardado || mencionoVip;
     if (hayVip) {
       const listaVip = Array.isArray(base.lista) ? base.lista.filter(p => typeof p.ComisionVIP_USD === 'number' && p.ComisionVIP_USD > 0) : [];
       const coms = listaVip.length ? [...new Set(listaVip.map(p => p.ComisionVIP_USD))] : [1];
@@ -1412,6 +1414,9 @@ if (estado === 'completo'){
   // repetido o nada: lo que estaba pendiente sigue pendiente
   nueva.cuenta = cuentaGuardada.length ? { mensajes: cuentaGuardada, ts: op.cuenta.ts, hasta: op.cuenta.hasta } : null;
   nueva.capturas = capturasGuardadas;
+}
+if (estado !== 'completo' && (vipGuardado || mencionoVip)) {
+  nueva.vip = (op.vip && vigente(op.vip)) ? op.vip : { ts: ahora, hasta: venceEn(ahora) };
 }
 // "No cuadra": la marca dice DESDE CUANDO (ts) y en que paso va. Sigue siendo la misma mientras no lo
 // arregle, aunque escriba otra cosa o corrija solo una parte; se borra sola cuando la operacion se

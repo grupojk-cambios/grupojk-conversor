@@ -702,6 +702,14 @@ console.log('=== 5h) CUADRE CON TASA VIP (caso real Yanetza 30/11: deposito  -> 
   const ctaNormal99 = ['0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '99$'].join(SALTO);
   const rNorm99 = revisar([{ id: 'CV4', texto: ctaNormal99 }], cap100.op);
   chk(rNorm99.estadoOperacion === 'no_cuadra', 'sin VIP, deposito $100 + cuenta $99: sigue NO cuadra', '-> ' + rNorm99.estadoOperacion);
+
+  // Caso real Maigre (30/11): pide VIP en un turno, manda cuenta $34 en el siguiente y foto $35 despues
+  const t1 = revisar([{ id: 'MV1', texto: 'Voy a querer la tasa de VIP' }], null);
+  pasan(1);
+  const t2 = revisar([{ id: 'MV2', texto: ['Venezuela', '12200973', '04129296852', '34$'].join(SALTO) }], t1.op);
+  pasan(2);
+  const t3 = revisar([{ id: 'MV3', texto: '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $35, Moneda: USD, Banco: Pichincha, Fecha: nov 30, 2026, Referencia: 887766]' }], t2.op);
+  chk(t3.estadoOperacion === 'completo', 'VIP en turno previo + cuenta $34 + foto $35: COMPLETO', '-> ' + t3.estadoOperacion);
 }
 
 console.log('');
