@@ -1164,6 +1164,14 @@ console.log('=== 23) SALDO DEL CLIENTE (Parte B, 27/11): pago + pedidos / pedido
   // pedido de Venezuela con solo Bs: se pasa a $ con la tasa RST de la hoja (1018,985)
   p = correr(['Banco de Venezuela', '01020000000000000001', 'Maria Prueba', 'CI 10000001', 'Bs 101.898,50'].join(SALTO), CON(SALDO([])));
   chk(movs(p).length === 1 && Math.abs(movs(p)[0].monto_usd - 100) < 0.01 && /convertido/.test(movs(p)[0].detalle), 'pedido solo en Bs: se anota en $ con la tasa (Bs 101.898,50 / 1018,985 = 100$)', '-> ' + JSON.stringify(movs(p)));
+  // 30/11: pedido reenviado agregando Bs (misma cuenta y mismo monto en $, antes sin forma) -> no se suma dos veces
+  const movSinForma = { id: 899, fecha: hora(62), tipo: 'pedido', forma: null, monto_usd: 90, detalle: 'VENEZUELA ··7298', mensaje_id: 'M899' };
+  p = correr(['Tipo de cuenta: VES', '01020000000000007298', 'V10000002', 'Cliente Prueba', '90 dolares', '91966 bolívares'].join(SALTO), CON(SALDO([movSinForma])));
+  chk(movs(p).length === 0 && /no se sumó dos veces/.test(vistaDe(p)), 'pedido reenviado 1h despues solo agregando Bs (misma cuenta y 90$): no duplica el saldo', '-> movs=' + movs(p).length + ' txt=' + JSON.stringify(vistaDe(p).slice(-120)));
+  // segundo pedido legitimo 2h despues a la misma cuenta cuando el primero ya tenia forma -> si se anota
+  const movConForma = { id: 900, fecha: hora(120), tipo: 'pedido', forma: 'rst', monto_usd: 90, detalle: 'VENEZUELA ··7298', mensaje_id: 'M900' };
+  p = correr(['Tipo de cuenta: VES', '01020000000000007298', 'V10000002', 'Cliente Prueba', '90 dolares', '91966 bolívares'].join(SALTO), CON(SALDO([movConForma])));
+  chk(movs(p).length === 1 && movs(p)[0].monto_usd === 90, 'segundo pedido legitimo 2h despues a la misma cuenta (primero ya completo): si se anota', '-> ' + JSON.stringify(movs(p)));
   // si la tabla todavia no esta
   t = vistaDe(correr(PEDIDO, CON({ saldo: { error: 'relation "saldo_mayor" does not exist' } })));
   chk(/No pude leer los saldos/.test(t), 'si no hay tabla de saldos todavia: lo dice');

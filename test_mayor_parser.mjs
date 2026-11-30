@@ -116,7 +116,10 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     ['Pichincha Tlf 0990000020 Código 5479 Monto 6️⃣0️⃣\u{1F4B2}', { banco: 'Pichincha', usd: 60, cod: ['5479'], tel: '0990000020' }],
     // 30/11 (Adrian Prudente): "Primero 1096 / Luego 9629" -> antes no reconocia "Luego" y pedia el codigo 2
     ['Retiro Sin Tarjeta \n*Banco Guayaquil*\n\nMonto 300\nCelular 0990000021\nCédula 0950000001\nPrimero 1096\nLuego 9629',
-      { banco: 'Guayaquil', usd: 300, cod: ['1096', '9629'], tel: '0990000021', ced: '0950000001', destino: 'GUAYAQUIL' }]
+      { banco: 'Guayaquil', usd: 300, cod: ['1096', '9629'], tel: '0990000021', ced: '0950000001', destino: 'GUAYAQUIL' }],
+    // 30/11: cedula de Guayas 096... sin etiqueta en Produbanco (3er digito 6, modulo 10 valido)
+    ['Produbanco\nRst\n\nMonto 90$\n\n0960000016\n\ncódigo 180226',
+      { banco: 'Produbanco', usd: 90, cod: ['180226'], ced: '0960000016', destino: 'PRODUBANCO' }]
   ];
   for (const [texto, esp] of casos) {
     const r = entender(texto);

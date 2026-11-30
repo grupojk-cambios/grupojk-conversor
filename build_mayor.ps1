@@ -239,13 +239,14 @@ function telefonosDe(b){
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{7})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3]);
   return [...new Set(out)];
 }
-// ¿Es una CEDULA de Ecuador? (28/11) 10 digitos, provincia 01-24 o 30, 3er digito menor que 6 y el digito verificador (modulo 10).
-// Sirve para reconocer la cedula cuando viene SIN etiqueta junto al telefono: un celular (09 + 6/7/8/9...) casi nunca la cumple.
+// ¿Es una CEDULA de Ecuador? (28/11, 30/11) 10 digitos, provincia 01-24 o 30, 3er digito menor que 6 (o 6 en Guayas 096...,
+// cedulas nuevas/extranjeros) y el digito verificador (modulo 10). Sirve para reconocer la cedula cuando viene SIN etiqueta.
 function cedulaValida(n){
   const s = String(n || '');
   if (!/^\d{10}$/.test(s)) return false;
-  const prov = Number(s.slice(0, 2));
-  if (!((prov >= 1 && prov <= 24) || prov === 30) || Number(s[2]) >= 6) return false;
+  const prov = Number(s.slice(0, 2)), d3 = Number(s[2]);
+  if (!((prov >= 1 && prov <= 24) || prov === 30)) return false;
+  if (!(d3 < 6 || (prov === 9 && d3 === 6))) return false;
   let suma = 0;
   for (let i = 0; i < 9; i++){ let v = Number(s[i]) * (i % 2 === 0 ? 2 : 1); if (v > 9) v -= 9; suma += v; }
   return (10 - (suma % 10)) % 10 === Number(s[9]);
@@ -2001,11 +2002,47 @@ else if (grupo.tipo === 'cliente'){
         + nombre.toUpperCase() + '\n' + (forma || 'RST o CUENTA (?)') + '\n\n' + textoPedido + (notas.length ? '\n\n' + notas.join('\n') : '');
     }
     envios.push({ etapa: 'pedido', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
+    // ---------- PEDIDO CORREGIDO / REENVIADO (30/11): misma cuenta y mismo monto en $ que ya se anoto hoy ----------
+    // Caso real: el cliente manda el pedido solo en $ (sin Bs), la operadora le pide el monto en Bs y el cliente reenvia el
+    // MISMO pedido completo agregando los Bs. Si ya estaba anotado hoy con la misma cuenta y el mismo monto en $ (sin forma
+    // de pago todavia, o hace <= 15 min), es correccion del mismo pedido y NO se suma otra vez al saldo.
+    const idCuentaPedido = p => {
+      const d = (p && p.datos) || {};
+      const c = (d.cuentas && d.cuentas[0]) || d.billetera || (d.efectivo && d.efectivo.telefono) || (d.telefonos && d.telefonos[0]) || (d.correos && d.correos[0]) || '';
+      if (!c) return '';
+      return c.indexOf('@') !== -1 ? c.toLowerCase() : String(c).slice(-4);
+    };
+    const yaAnotadoHoy = (p, usd, dest) => {
+      const tag = idCuentaPedido(p);
+      if (!tag || !(usd > 0)) return null;
+      const ahoraP = Date.now();
+      const pref = (dest || p.pais || 'pedido') + ' ··' + tag;
+      return SALDO.hoy.slice().reverse().find(m => {
+        if (!m || m.tipo !== 'pedido' || Math.abs(Number(m.monto_usd) - usd) > 0.01) return false;
+        if (!String(m.detalle || '').startsWith(pref)) return false;
+        const dt = ahoraP - (Date.parse(m.fecha) || 0);
+        if (dt < 0) return false;
+        return (!m.forma && dt <= 4 * 3600000) || dt <= 15 * 60000;
+      }) || null;
+    };
+    const corregidos = [];
     // el pedido se anota en $, al precio de como paga (Binance/Zelle: lo cobrado)
     if (caja){ if (pedidoCaja && pedidoCaja.cobrado > 0) anotar('pedido', forma || null, pedidoCaja.cobrado, caja + ' ' + fmt2(pedidoCaja.cobrado) + ' → ' + fmt2(pedidoCaja.entregar)); }
     else for (const p of pedidos){
       const usd = dolaresDelPedido(p, forma);
-      if (usd > 0) anotar('pedido', forma || null, usd, (grupoDe(p) || p.pais || 'pedido') + (p.monto_usd > 0 ? '' : ' ' + fmt2(p.monto_local) + ' ' + (p.moneda || '') + ' (convertido)'));
+      const dest = grupoDe(p) || p.pais || 'pedido';
+      const tag = idCuentaPedido(p);
+      const prev = yaAnotadoHoy(p, usd, dest);
+      if (prev){
+        corregidos.push({ hora: horaEcu(prev.fecha), tag, usd });
+      } else if (usd > 0){
+        anotar('pedido', forma || null, usd, dest + (tag ? ' ··' + tag : '') + (p.monto_usd > 0 ? '' : ' ' + fmt2(p.monto_local) + ' ' + (p.moneda || '') + ' (convertido)'));
+      }
+    }
+    if (corregidos.length){
+      const notaCor = corregidos.map(c => 'ℹ️ Mismo pedido de las ' + c.hora + ' (cuenta ··' + c.tag + ', ' + fmt2(c.usd) + '$): ya estaba anotado en el saldo, no se sumó dos veces.').join('\n');
+      const ultEnv = envios[envios.length - 1];
+      if (ultEnv && ultEnv.etapa === 'pedido'){ ultEnv.texto += '\n\n' + notaCor; ultEnv.vista = ultEnv.texto; }
     }
   }
   // ---------- SALDO DEL DIA (vista previa): pago + pedidos / pedidos + pago ----------
