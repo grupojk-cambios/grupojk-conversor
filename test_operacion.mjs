@@ -682,6 +682,29 @@ console.log('=== 5g) CHARLA CON LA PALABRA "CUENTA" NO SE GUARDA COMO CUENTA (ca
 }
 
 console.log('');
+console.log('=== 5h) CUADRE CON TASA VIP (caso real Yanetza 30/11: deposito  -> cuenta VIP ) ===');
+{
+  reloj = Date.parse('2026-11-30T15:11:00Z');
+  const cap100 = revisar([{ id: 'FV1', texto: '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $100, Moneda: USD, Banco: Pichincha, Fecha: nov 30, 2026, Referencia: 990011]' }], null);
+  pasan(5);
+  const ctaVip99 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '99$'].join(SALTO);
+  const rVip99 = revisar([{ id: 'CV1', texto: ctaVip99 }], cap100.op);
+  chk(rVip99.estadoOperacion === 'completo', 'deposito $100 + cuenta VIP $99 (-$1 comision): COMPLETO', '-> ' + rVip99.estadoOperacion);
+
+  const ctaVip100 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '100$'].join(SALTO);
+  const rVip100 = revisar([{ id: 'CV2', texto: ctaVip100 }], cap100.op);
+  chk(rVip100.estadoOperacion === 'completo', 'deposito $100 + cuenta VIP $100: tambien COMPLETO', '-> ' + rVip100.estadoOperacion);
+
+  const ctaVip80 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '80$'].join(SALTO);
+  const rVip80 = revisar([{ id: 'CV3', texto: ctaVip80 }], cap100.op);
+  chk(rVip80.estadoOperacion === 'no_cuadra', 'deposito $100 + cuenta VIP $80: sigue NO cuadra', '-> ' + rVip80.estadoOperacion);
+
+  const ctaNormal99 = ['0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '99$'].join(SALTO);
+  const rNorm99 = revisar([{ id: 'CV4', texto: ctaNormal99 }], cap100.op);
+  chk(rNorm99.estadoOperacion === 'no_cuadra', 'sin VIP, deposito $100 + cuenta $99: sigue NO cuadra', '-> ' + rNorm99.estadoOperacion);
+}
+
+console.log('');
 console.log('=== 6) COMO QUEDA CABLEADO ===');
 {
   const c = wfIa.connections;

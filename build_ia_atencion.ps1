@@ -1209,7 +1209,7 @@ function depurarCuentas(msgs){
       const clave = datosDe(texto).sort().join('|') || normal(texto);
       const g = gana[clave], con = monto !== null;
       const corrige = g && con && g.con && Math.abs(monto - g.monto) >= 0.01;
-      if (!g || (con && !g.con) || corrige || (con === g.con && texto.length >= g.largo)) gana[clave] = { i, con, largo: texto.length, monto, enMoneda };
+      if (!g || (con && !g.con) || corrige || (con === g.con && texto.length >= g.largo)) gana[clave] = { i, con, largo: texto.length, monto, enMoneda, vip: /\bvip\b/i.test(texto) };
     }
   });
   const cuentas = Object.keys(gana).map(k => gana[k]);
@@ -1233,7 +1233,19 @@ function cuadreDe(cuentas){
   const suma = Math.round(cuentas.reduce((a, c) => a + c.enMoneda, 0) * 100) / 100;
   const deposito = Math.round(montoDeposito * 100) / 100;
   if (suma <= 0 || deposito <= 0 || Math.max(suma, deposito) / Math.min(suma, deposito) > 20) return null;
-  return { suma, deposito, moneda: monedaDep, cuadra: Math.abs(suma - deposito) <= MARGEN_CUADRE + 0.001, montos: cuentas.map(c => c.enMoneda) };
+  let cuadra = Math.abs(suma - deposito) <= MARGEN_CUADRE + 0.001;
+  // Tasa VIP en USD (solo detal): el cliente puede poner en la cuenta el monto descontando la comision fija VIP (ej. deposito $100 -> cuenta "VIP ... 99$").
+  if (!cuadra && monedaDep === 'USD' && (!base.modo || base.modo === 'detal')) {
+    const nVip = cuentas.filter(c => c.vip).length;
+    const hayVip = nVip > 0 || /\bvip\b/i.test(textoAhora);
+    if (hayVip) {
+      const listaVip = Array.isArray(base.lista) ? base.lista.filter(p => typeof p.ComisionVIP_USD === 'number' && p.ComisionVIP_USD > 0) : [];
+      const coms = listaVip.length ? [...new Set(listaVip.map(p => p.ComisionVIP_USD))] : [1];
+      const mult = Math.max(nVip, 1);
+      cuadra = coms.some(com => Math.abs(suma - (deposito - com)) <= MARGEN_CUADRE + 0.001 || (mult > 1 && Math.abs(suma - (deposito - mult * com)) <= MARGEN_CUADRE + 0.001));
+    }
+  }
+  return { suma, deposito, moneda: monedaDep, cuadra, montos: cuentas.map(c => c.enMoneda) };
 }
 let depuradas = depurarCuentas(cuentaGuardada.concat(cuentasAhora));
 let cuadre = cuadreDe(depuradas.cuentas);
