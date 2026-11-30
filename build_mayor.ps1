@@ -805,6 +805,21 @@ return [{ json: fila }];
 # ===================== CODIGO COMUN: ¿EL CLIENTE CONTESTA SI O NO? =====================
 # Lo usan "Hace Falta Publicar?" (para dejarlo pasar) y "Decidir Publicacion" (para saber que contesto).
 $siNoJs = @'
+// "liberar tasa" / "quitar tasa cerrada" (solo Kelvin, operadora u operadores_caja en el grupo de un cliente):
+function esLiberarTasa(grupo, fila){
+  const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  return !!grupo && grupo.tipo === 'cliente' && !!fila && puedeConfirmarCaja(grupo, fila) && t.length > 0 && t.length <= 60
+    && /\b(liberar|quitar|cancelar|borrar|anular)\s+(la\s+)?tasa(\s+cerrada)?\b/.test(t);
+}
+// "cerrar tasa ..." (Kelvin/operadora: 1h por defecto o "por Xh") o "cierrame tasa / cierrame $1000 a Venezuela" (cliente: 30 min por defecto):
+function esCerrarTasa(grupo, fila){
+  const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (!grupo || grupo.tipo !== 'cliente' || !fila || !t || t.length > 120) return false;
+  if (/\d{10,}/.test(t.replace(/[\s\-]/g, ''))) return false;   // trae numero de cuenta/telefono largo -> es cuenta o RST, no comando suelto
+  if (puedeConfirmarCaja(grupo, fila)) return /\b(cerrar|mantener|congelar|fijar)\s+tasa\b/.test(t);
+  return /\b(cierrame|cerrame|mantenme|congelame|apartame|te\s+cierro)\b/.test(t)
+    || /\b(cerrar|mantener|congelar|fijar)\s+(la\s+|esa\s+)?tasa\b/.test(t);
+}
 // "reporte del dia" / "cierre del dia" / "reporte total" / "cierre total" / "corte del dia" / "corte total":
 // reporte TOTAL del dia en el grupo de un banco (suma Corte 1 + 2 + 3... y compara contra todos los RST cobrados del dia).
 function esCierreDia(grupo, fila){
@@ -879,6 +894,9 @@ const t = String(fila.texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 // (un mensaje con UN numero de 6 digitos puede ser la clave temporal de Solidario que el cobrador pidio: "Decidir Publicacion" lo confirma)
 // (cabecera: la 1ra palabra del nombre del cliente, para buscar como pasa la operadora sus pedidos en los grupos de paises, 27/11)
 const cabeceraCliente = String(fila.cliente_nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3)[0] || '';
+// Cerrar o liberar tasa en el grupo de un cliente mayorista (30/11):
+if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabecera: cabeceraCliente } }];
+if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
@@ -950,14 +968,16 @@ const solEstado = (grupo.tipo === 'cliente' && leidoTmp && leidoTmp.estado) ? le
 // "Redis Leer Sin Banco": cuando (en los ultimos 7 dias) este cliente mando un RST SIN el nombre del banco (sinBanco:<grupo>).
 // Desde el 28/11 la misma llave guarda tambien los PAGOS EN OTRA MONEDA del dia (foto leida con IA: 160.000 COP), para reconocer
 // el RECIBO a Ecuador: { veces: [...], pagosOtra: [{ ts, monto, moneda }] } (antes era solo la lista de veces: se acepta igual).
-let vecesSinBanco = [], pagosOtra = [];
+let vecesSinBanco = [], pagosOtra = [], tasaCerrada = null;
 try {
   const raw = $('Redis Leer Sin Banco').first().json.sinBanco;
   const l = raw ? ((typeof raw === 'string') ? JSON.parse(raw) : raw) : [];
   vecesSinBanco = (Array.isArray(l) ? l : (l.veces || [])).map(Number).filter(t => t && Date.now() - t < 7 * 86400000);
   pagosOtra = (Array.isArray(l) ? [] : (l.pagosOtra || [])).filter(p => p && Date.now() - p.ts < 86400000);
-} catch(e){ vecesSinBanco = []; pagosOtra = []; }
-const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), pagosOtra: pagosOtra.slice(-10) });
+  const tc = Array.isArray(l) ? null : (l.tasaCerrada || null);
+  if (tc && tc.vence_en && Date.parse(tc.vence_en) > Date.now()) tasaCerrada = tc;
+} catch(e){ vecesSinBanco = []; pagosOtra = []; tasaCerrada = null; }
+const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), pagosOtra: pagosOtra.slice(-10), tasaCerrada: tasaCerrada || null });
 const redisSiempre = [];       // lo que se anota en Redis tambien en ENSAYO (el contador de "sin banco")
 const destinos = {};          // nombre del grupo (sin acentos) -> su id, solo los de la tabla
 try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[quitar(g.nombre)] = g.grupo_jid; } } catch(e){}
@@ -1114,8 +1134,47 @@ function paisesDeLaHoja(csv){
 let PAISES_HOJA = [];
 try { PAISES_HOJA = paisesDeLaHoja(($('Leer Tasas').first().json || {}).data); } catch(e){ PAISES_HOJA = []; }
 const paisDeLaHoja = g => PAISES_HOJA.find(p => g === 'BINANCE' ? (p.codigo === 'USDT' || /usdt/i.test(p.nombre)) : (g === 'ZELLE' ? /zelle/i.test(p.nombre) : (g === 'ECUADOR' ? /^ecuador$/i.test(p.nombre.trim()) : (g === 'EURO' && /^europa$/i.test(p.nombre.trim()))))) || null;
+// ---------- TASA CERRADA (Mayor, 30/11): congelar tasa por 30 min (cliente sin pago) o 1h (pago+pais o equipo) ----------
+const DESTINOS_TASA = [
+  ['Venezuela', /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco)\b/i],
+  ['Colombia',  /\b(colombia|cop|nequi|bancolombia|pesos\s+col)\b/i],
+  ['Perú',      /\b(peru|soles|pen|yape|plin|bcp)\b/i],
+  ['Chile',     /\b(chile|clp|pesos\s+chil)\b/i],
+  ['Argentina', /\b(argentina|ars|pesos\s+arg|cbu|cvu)\b/i],
+  ['Brasil',    /\b(brasil|brl|reales|pix)\b/i],
+  ['Bolivia',   /\b(bolivia|bob)\b/i],
+  ['Uruguay',   /\b(uruguay|uyu)\b/i],
+  ['Paraguay',  /\b(paraguay|pyg|guaranies)\b/i],
+  ['México',    /\b(mexico|mxn)\b/i],
+  ['Ecuador',   /\b(ecuador)\b/i],
+  ['Europa',    /\b(europa|euro|euros|eur|espana|iban)\b/i],
+  ['BINANCE',   /\b(binance|usdt|tether|bep20|trc20)\b/i],
+  ['ZELLE',     /\b(zelle)\b/i]
+];
+function detectarDestinoTasa(texto){
+  const normT = quitar(texto);
+  for (const [nombreD, rx] of DESTINOS_TASA){ if (rx.test(normT)) return nombreD; }
+  return '';
+}
+function tasaCerradaActiva(clave, montoUsd){
+  if (!tasaCerrada || !tasaCerrada.vence_en || Date.parse(tasaCerrada.vence_en) <= Date.now()) return null;
+  const k = quitar(clave), tcK = quitar(tasaCerrada.pais);
+  const casa = !tcK || tcK === 'general' || tcK === k || (tcK === 'binance' && k === 'usdt') || (tcK === 'usdt' && k === 'binance');
+  if (!casa) return null;
+  if (tasaCerrada.tope_usd > 0 && montoUsd > 0 && ((tasaCerrada.usado_usd || 0) + montoUsd) > (tasaCerrada.tope_usd + 1)) return null;
+  return tasaCerrada;
+}
+function hora12Ec(iso){
+  const d = new Date((Date.parse(iso) || Date.now()) - 5 * 3600000);
+  let h = d.getUTCHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12;
+  return h + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' ' + ap;
+}
 // La tasa para ENTREGAR en esa caja dolar (BINANCE / ZELLE) segun como paga el cliente y cuanto es.
 function precioMayor(g, forma, monto){
+  const tc = tasaCerradaActiva(g, monto);
+  if (tc && tc.pct !== null && tc.pct !== undefined && tc.pct >= 0){
+    return { modo: 'tasa_cerrada', tasa: Math.max(1 - tc.pct / 100, 0.0001), pct: tc.pct, nombreModo: 'tasa cerrada 🔒 (hasta ' + hora12Ec(tc.vence_en) + ')' };
+  }
   const p = paisDeLaHoja(g);
   if (!p) return null;
   const modo = (monto >= 1000 && tieneTasaMayorVolumen(p)) ? 'mayor_volumen' : (forma === 'CUENTA' ? 'mayor' : 'mayor_rst');
@@ -1278,6 +1337,8 @@ const horaDe = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000).to
 function dolaresDelPedido(ped, forma){
   if (ped.monto_usd > 0) return ped.monto_usd;
   if (!(ped.monto_local > 0)) return null;
+  const tc = tasaCerradaActiva(ped.pais, 0);
+  if (tc && tc.tasa > 0) return ped.monto_local / tc.tasa;
   const p = filaDeLaHoja(ped.pais);
   if (!p) return null;
   const t = calcularTasaEnvio(p, forma === 'CUENTA' ? 'mayor' : 'mayor_rst');
@@ -1560,6 +1621,77 @@ else if (pendiente && respuesta === 'no'){
   estadoFila = 'verificar';
   envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_CLIENTE_VERIFICAR, citar: pendiente.mensaje_id,
                 vista: '➡️ al cliente (dijo que NO es ' + (pendiente.banco || 'ese banco') + '; citando su retiro): "' + TEXTO_CLIENTE_VERIFICAR + '"' });
+}
+else if (esLiberarTasa(grupo, fila)){
+  // ---------- LIBERAR TASA CERRADA (Kelvin / operadora) ----------
+  real = (MODO === 'real') && grupo.publicar === true;
+  tasaCerrada = null;
+  redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+  const texto = '🔓 Tasa cerrada liberada. Los próximos pedidos van con la tasa vigente.';
+  envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + (grupo.nombre || nombre) + ' (liberar tasa): "' + texto + '"' });
+}
+else if (esCerrarTasa(grupo, fila)){
+  // ---------- CERRAR TASA (Mayor, 30/11): cliente = 30 min | equipo = 1h (o "por Xh / X min") ----------
+  real = (MODO === 'real') && grupo.publicar === true;
+  const esEquipo = puedeConfirmarCaja(grupo, fila);
+  const txtRaw = String(fila.texto || '');
+  const txtNorm = quitar(txtRaw);
+  const destino = detectarDestinoTasa(txtRaw);
+  // Duracion: equipo puede indicar "por 2h" o "por 45 min"; por defecto equipo=60 min, cliente=30 min.
+  let minutos = esEquipo ? 60 : 30;
+  if (esEquipo){
+    const mH = txtNorm.match(/\bpor\s+(\d+(?:[.,]\d+)?)\s*(?:h|hr|hrs|hora|horas)\b/);
+    const mM = txtNorm.match(/\bpor\s+(\d+)\s*(?:m|min|mins|minuto|minutos)\b/);
+    if (mH) minutos = Math.min(Math.max(Math.round(parseFloat(mH[1].replace(',', '.')) * 60), 10), 480);
+    else if (mM) minutos = Math.min(Math.max(parseInt(mM[1], 10), 10), 480);
+  }
+  // Tope en USD ("hasta 2000$", "$1000", "1.000$")
+  const aNumT = s => { s = String(s || '').replace(/[.,]+$/, ''); const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(',')); const v = u === -1 ? parseFloat(s) : (s.length - u - 1 === 3 ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, u).replace(/[.,]/g, '') + '.' + s.slice(u + 1))); return isNaN(v) ? null : v; };
+  let topeUsd = null;
+  const mHasta = txtRaw.match(/\bhasta\s+\$?\s*(\d[\d.,]*)\s*\$?/i) || txtRaw.match(/\$\s*(\d[\d.,]*)/) || txtRaw.match(/(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  if (mHasta){ const v = aNumT(mHasta[1]); if (v > 0) topeUsd = v; }
+  // Tasa o % explicito (solo si es equipo: "cerrar tasa 1034" o "cerrar tasa 3% binance")
+  let tasaVal = null, pctVal = null;
+  if (esEquipo){
+    const mPct = txtRaw.match(/(\d+(?:[.,]\d+)?)\s*%/);
+    if (mPct) pctVal = parseFloat(mPct[1].replace(',', '.'));
+    else {
+      const mTasa = txtRaw.match(/\btasa\s+(\d[\d.,]*)(?!\s*(?:\$|usd|%|h\b|min\b))/i);
+      if (mTasa){ const v = aNumT(mTasa[1]); if (v > 0) tasaVal = v; }
+    }
+  }
+  // Si no se especifico numero manual, tomar la tasa vigente de la hoja para ese destino
+  const esCaja = destino === 'BINANCE' || destino === 'ZELLE';
+  const formaCli = (quitar(grupo.forma_pago) === 'cuenta') ? 'CUENTA' : 'RST';
+  if (tasaVal === null && pctVal === null && destino){
+    if (esCaja){
+      const pr = precioMayor(destino, formaCli, topeUsd || 0);
+      if (pr) pctVal = pr.pct;
+    } else {
+      const pHoja = filaDeLaHoja(destino);
+      if (pHoja){
+        const modoH = (topeUsd >= 1000 && tieneTasaMayorVolumen(pHoja)) ? 'mayor_volumen' : (formaCli === 'CUENTA' ? 'mayor' : 'mayor_rst');
+        const tH = calcularTasaEnvio(pHoja, modoH);
+        if (tH > 0) tasaVal = Math.round(tH * 100) / 100;
+      }
+    }
+  }
+  if (!destino && tasaVal === null && pctVal === null){
+    const texto = '¿Para qué país o caja (ej. Venezuela, Colombia, Binance, Zelle) y qué monto deseas cerrar tasa?';
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (faltó país para cerrar tasa): "' + texto + '"' });
+  } else if (tasaVal === null && pctVal === null){
+    const texto = 'No encontré tasa vigente para ' + destino + ' en este momento. Confirma con un asesor.';
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (sin tasa en hoja): "' + texto + '"' });
+  } else {
+    const ahoraMs = Date.now(), venceIso = new Date(ahoraMs + minutos * 60000).toISOString();
+    tasaCerrada = { pais: destino || 'General', tasa: tasaVal, pct: pctVal, tope_usd: topeUsd, usado_usd: 0, origen: esEquipo ? 'equipo' : 'cliente',
+                    minutos, cerrada_en: new Date(ahoraMs).toISOString(), vence_en: venceIso };
+    redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+    const etiquetaTasa = (pctVal !== null) ? (fmt2(pctVal) + '%') : fmt2(tasaVal);
+    const durTxt = (minutos % 60 === 0) ? ((minutos / 60) + (minutos === 60 ? ' hora' : ' horas')) : (minutos + ' min');
+    const texto = '🔒 Tasa cerrada: *' + (destino || 'General') + ' ' + etiquetaTasa + '*' + (topeUsd ? ' (hasta *' + fmt2(topeUsd) + '$*)' : '') + '. Válida por ' + durTxt + ' (hasta las ' + hora12Ec(venceIso) + ').';
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + (grupo.nombre || nombre) + ' (cierre de tasa): "' + texto + '"' });
+  }
 }
 else if (grupo.tipo === 'cliente'){
   // ---------- un retiro del cliente ----------
@@ -1898,6 +2030,34 @@ else if (grupo.tipo === 'cliente'){
       lineas.push('💰 Hoy: pagó ' + fmt2(r2(d.pagos)) + '$ · pidió ' + fmt2(r2(d.pedidos)) + '$ → ' + (d.saldo >= 0 ? 'le sobran ' + fmt2(r2(d.saldo)) : 'le faltan ' + fmt2(r2(-d.saldo))) + '$ · corrido: ' + conSigno(SALDO.corrido + delta));
     }
     if (nuevos.some(m => m.tipo === 'pedido' && !cubD.get(m))) lineas.push('➡️ al cliente: sticker "Esperando su pago para procesar"');
+    // Cierre automatico de tasa por 1 HORA cuando el cliente manda un PAGO + menciona el pais destino (30/11):
+    const pagosAhora = nuevos.filter(m => m.tipo === 'pago');
+    const totalPagoAhora = pagosAhora.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0);
+    if (totalPagoAhora > 0){
+      const destPago = detectarDestinoTasa(fila.texto);
+      if (destPago && !tasaCerradaActiva(destPago, totalPagoAhora)){
+        const esCajaP = destPago === 'BINANCE' || destPago === 'ZELLE';
+        const formaP = pagosAhora.some(m => m.forma === 'cuenta') ? 'CUENTA' : 'RST';
+        let tP = null, pctP = null;
+        if (esCajaP){ const prP = precioMayor(destPago, formaP, totalPagoAhora); if (prP) pctP = prP.pct; }
+        else { const pH = filaDeLaHoja(destPago); if (pH){ const mH = (totalPagoAhora >= 1000 && tieneTasaMayorVolumen(pH)) ? 'mayor_volumen' : (formaP === 'CUENTA' ? 'mayor' : 'mayor_rst'); const tH = calcularTasaEnvio(pH, mH); if (tH > 0) tP = Math.round(tH * 100) / 100; } }
+        if (tP !== null || pctP !== null){
+          const venceIso = new Date(Date.now() + 60 * 60000).toISOString();
+          tasaCerrada = { pais: destPago, tasa: tP, pct: pctP, tope_usd: totalPagoAhora, usado_usd: 0, origen: 'pago', minutos: 60, cerrada_en: new Date().toISOString(), vence_en: venceIso };
+          redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+          lineas.push('🔒 Tasa congelada 1 hora (hasta las ' + hora12Ec(venceIso) + '): ' + destPago + ' ' + (pctP !== null ? fmt2(pctP) + '%' : fmt2(tP)) + ' (hasta ' + fmt2(totalPagoAhora) + '$)');
+        }
+      }
+    }
+    // Si un pedido uso la tasa cerrada con tope, descontar lo usado (y consumirla cuando se completa el tope):
+    if (tasaCerrada && nuevos.some(m => m.tipo === 'pedido')){
+      const pedUsd = nuevos.filter(m => m.tipo === 'pedido').reduce((a, m) => a + (Number(m.monto_usd) || 0), 0);
+      if (pedUsd > 0 && tasaCerrada.tope_usd > 0){
+        tasaCerrada.usado_usd = Math.round(((tasaCerrada.usado_usd || 0) + pedUsd) * 100) / 100;
+        if (tasaCerrada.usado_usd >= tasaCerrada.tope_usd - 1) tasaCerrada = null;
+        redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+      }
+    }
     if (SALDO.error) lineas.push('⚠️ No pude leer los saldos: ¿ya está creada la tabla movimientos_mayor en Supabase (sql/mayor_saldos.sql)?');
     const vistaSaldo = lineas.join('\n');
     envios.push({ etapa: 'saldo', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vistaSaldo, vista: vistaSaldo });
