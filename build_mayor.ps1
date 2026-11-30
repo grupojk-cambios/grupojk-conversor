@@ -803,10 +803,18 @@ return [{ json: fila }];
 # ===================== CODIGO COMUN: ¿EL CLIENTE CONTESTA SI O NO? =====================
 # Lo usan "Hace Falta Publicar?" (para dejarlo pasar) y "Decidir Publicacion" (para saber que contesto).
 $siNoJs = @'
+// "reporte del dia" / "cierre del dia" / "reporte total" / "cierre total" / "corte del dia" / "corte total":
+// reporte TOTAL del dia en el grupo de un banco (suma Corte 1 + 2 + 3... y compara contra todos los RST cobrados del dia).
+function esCierreDia(grupo, fila){
+  const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  return !!grupo && grupo.tipo === 'destino' && !!fila && t.length > 0 && t.length <= 60
+    && /\b(reporte|cierre|corte)\s+(del\s+dia|diario|total|final)\b/.test(t);
+}
 // "corte hasta aqui" / "corte" / "dame el corte" / "reporte" / "reporte hasta aqui" de un cobrador en el grupo de un BANCO. Corto, y no de Kelvin.
 // (Lo usan "Hace Falta Publicar?" y "Decidir Publicacion".)
 function esCorte(grupo, fila){
   const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (esCierreDia(grupo, fila)) return false;
   // (Kelvin, la operadora y los de operadores_caja no son cobradores: su "corte" no es el corte de un cobrador)
   return !!grupo && grupo.tipo === 'destino' && !!fila && !puedeConfirmarCaja(grupo, fila) && t.length > 0 && t.length <= 60 && /\b(corte|reporte)\b/.test(t);
 }
@@ -872,6 +880,8 @@ const cabeceraCliente = String(fila.cliente_nombre || '').normalize('NFD').repla
 if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
+// Reporte / cierre TOTAL del dia en el grupo de un banco ("reporte del dia" / "cierre del dia"):
+if (esCierreDia(grupo, fila)) return [{ json: { motivo: 'cierre_dia', cabecera: '' } }];
 // Un cobrador pide su CORTE en el grupo de su banco ("corte hasta aqui"): se le dice cuanto cobro desde su ultimo corte (27/11).
 if (esCorte(grupo, fila)) return [{ json: { motivo: 'corte', cabecera: '' } }];
 // Kelvin o la operadora: "recibido 4100" citando el corte de un cobrador -> se anota la entrega (27/11).
@@ -1890,6 +1900,60 @@ else if (grupo.tipo === 'cliente'){
     const vistaSaldo = lineas.join('\n');
     envios.push({ etapa: 'saldo', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vistaSaldo, vista: vistaSaldo });
   }
+} else if (esCierreDia(grupo, fila)){
+  // ---------- CIERRE / REPORTE TOTAL DEL DIA POR BANCO (Kelvin, 30/11) ----------
+  // Suma Corte 1 + Corte 2 + ... + pendiente sin cortar, y lo compara contra la suma directa de TODOS los RST cobrados hoy.
+  real = (MODO === 'real') && grupo.publicar === true;
+  const diaHoy = diaEcuador(fila.fecha_mensaje || new Date().toISOString());
+  const fechaBonita = diaHoy.slice(8, 10) + '/' + diaHoy.slice(5, 7) + '/' + diaHoy.slice(0, 4);
+  const bancoNom = String(grupo.nombre || 'BANCO').toUpperCase();
+  if (!CORTE || CORTE.error){
+    const aviso = '⚠️ Pidieron el cierre del día en ' + bancoNom + ', pero no pude consultarlo (¿ya está corrida sql/mayor_cierre_dia.sql en Supabase?).';
+    envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+  } else {
+    const det = (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
+    const listaCortes = Array.isArray(det.cortes) ? det.cortes : [];
+    const sumaCortes = Math.round((Number(det.suma_cortes) || 0) * 100) / 100;
+    const sinCortar = Math.round((Number(det.sin_cortar_usd) || 0) * 100) / 100;
+    const sinCortarRst = Number(det.sin_cortar_rst) || 0;
+    const totalPorCortes = Math.round((sumaCortes + sinCortar) * 100) / 100;
+    const rstDia = Math.round((Number(det.rst_dia_usd !== undefined ? det.rst_dia_usd : CORTE.total_usd) || 0) * 100) / 100;
+    const rstDiaN = Number(det.rst_dia_n !== undefined ? det.rst_dia_n : CORTE.n_rst) || 0;
+    const noCobN = Number(det.no_cobrados_n) || 0, noCobUsd = Math.round((Number(det.no_cobrados_usd) || 0) * 100) / 100;
+    const pendN = Number(det.pendientes_n) || 0, pendUsd = Math.round((Number(det.pendientes_usd) || 0) * 100) / 100;
+    const dif = Math.round((totalPorCortes - rstDia) * 100) / 100;
+    const ls = ['📊 *CIERRE DEL DÍA — ' + bancoNom + ' (' + fechaBonita + ')*', ''];
+    if (listaCortes.length){
+      ls.push('*Cortes del día:*');
+      for (const c of listaCortes){
+        ls.push('• Corte ' + c.n + ' (' + c.hora + ' · ' + c.cobrador + '): ' + fmt2(c.total) + '$ (' + c.n_rst + ' RST)');
+      }
+      const formula = listaCortes.map(c => fmt2(c.total) + '$').join(' + ');
+      ls.push('*Suma de cortes:* ' + (listaCortes.length > 1 ? (formula + ' = ') : '') + '*' + fmt2(sumaCortes) + '$*');
+    } else {
+      ls.push('*Cortes del día:* ninguno registrado todavía');
+    }
+    if (sinCortarRst > 0){
+      ls.push('*Sin cortar aún:* ' + fmt2(sinCortar) + '$ (' + sinCortarRst + ' RST)');
+      ls.push('*Total (cortes + sin cortar):* *' + fmt2(totalPorCortes) + '$*');
+    }
+    ls.push('');
+    ls.push('*Total RST cobrados hoy:* *' + fmt2(rstDia) + '$* (' + rstDiaN + ' RST)');
+    if (Math.abs(dif) <= 0.5){
+      ls.push('✅ *CUADRA EXACTO* (cortes = RST del día)');
+    } else {
+      ls.push('⚠️ *DIFERENCIA DE ' + fmt2(Math.abs(dif)) + '$* (' + (dif > 0 ? 'cortes suman más que los RST' : 'los RST suman más que los cortes') + ') — revisar');
+    }
+    if (noCobN > 0 || pendN > 0){
+      const extra = [];
+      if (noCobN > 0) extra.push('❌ No cobrados/dañados: ' + noCobN + ' (' + fmt2(noCobUsd) + '$)');
+      if (pendN > 0) extra.push('⏳ Pendientes sin marcar: ' + pendN + ' (' + fmt2(pendUsd) + '$)');
+      ls.push('');
+      extra.forEach(e => ls.push(e));
+    }
+    const texto = ls.join('\n');
+    envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + bancoNom + ' (citando cierre del día):\n' + texto });
+  }
 } else if (esCorte(grupo, fila)){
   // ---------- CORTE DEL COBRADOR: "corte hasta aqui" (Kelvin, 27/11) ----------
   // Lo que cobro este cobrador (los RST que el marco como cobrados, en todos los bancos) desde su ultimo corte hasta la hora de
@@ -2343,7 +2407,7 @@ $nodes = @(
     #   "recibido" (citando su corte) -> 'corte:<el mensaje citado>': de quien es ese corte y cuanto debe hoy.
     # Si el mensaje no es ninguna de las dos cosas, busca "nadie" y no trae nada.
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'caja_consulta'; returnAll = $false; limit = 1; filterType = 'string'
-                    filterString = '={{ "clave=eq." + (($("Hace Falta Publicar?").first().json.motivo === "corte") ? ("cobrador:" + ($("Decidir").first().json.autor_numero || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "recibido") ? ("corte:" + ((($("Decidir").first().json.datos) || {}).cita_id || "nadie")) : "nadie") }}' }
+                    filterString = '={{ "clave=eq." + (($("Hace Falta Publicar?").first().json.motivo === "corte") ? ("cobrador:" + ($("Decidir").first().json.autor_numero || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "recibido") ? ("corte:" + ((($("Decidir").first().json.datos) || {}).cita_id || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "cierre_dia") ? ("diario:" + ($("Decidir").first().json.grupo_jid || "nadie") + ":" + new Date((Date.parse($("Decidir").first().json.fecha_mensaje || "") || Date.now()) - 5 * 3600000).toISOString().slice(0, 10)) : "nadie") }}' }
     id = 'c1d2e3f4-0038-4b00-8b00-mayor0000038'; name = 'Corte del Cobrador'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2376,480)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
