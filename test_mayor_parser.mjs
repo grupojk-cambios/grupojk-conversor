@@ -113,7 +113,10 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     // sin separador el codigo no se parte: "cod" no se puede comer los digitos
     ['Pichincha Tlf 0990000019 cod1648 Monto 70$', { banco: 'Pichincha', usd: 70, cod: ['1648'], tel: '0990000019' }],
     // 26/11 (Elvis Martinez): el signo de dolar tambien viene en emoji
-    ['Pichincha Tlf 0990000020 Código 5479 Monto 6️⃣0️⃣\u{1F4B2}', { banco: 'Pichincha', usd: 60, cod: ['5479'], tel: '0990000020' }]
+    ['Pichincha Tlf 0990000020 Código 5479 Monto 6️⃣0️⃣\u{1F4B2}', { banco: 'Pichincha', usd: 60, cod: ['5479'], tel: '0990000020' }],
+    // 30/11 (Adrian Prudente): "Primero 1096 / Luego 9629" -> antes no reconocia "Luego" y pedia el codigo 2
+    ['Retiro Sin Tarjeta \n*Banco Guayaquil*\n\nMonto 300\nCelular 0990000021\nCédula 0950000001\nPrimero 1096\nLuego 9629',
+      { banco: 'Guayaquil', usd: 300, cod: ['1096', '9629'], tel: '0990000021', ced: '0950000001', destino: 'GUAYAQUIL' }]
   ];
   for (const [texto, esp] of casos) {
     const r = entender(texto);
@@ -314,6 +317,19 @@ console.log('=== 11) Mensajes repetidos (dedupe) ===');
   const sale = (nombre) => ((((wf.connections[nombre] || {}).main || [])[0]) || []).map(c => _strip(c.node)).join();
   chk(nodo('Redis Leer Visto').parameters.key.indexOf('mayorMsg:') !== -1 && nodo('Redis Marcar Visto').parameters.ttl === 24 * 7 * 3600, 'llave mayorMsg:<id>, 7 dias');
   chk(sale('Decidir') === 'Guardar en Supabase' && sale('Guardar en Supabase') === 'Redis Marcar Visto', 'se guarda y despues se marca como visto');
+}
+
+console.log('');
+console.log('=== 12) "$ 100" seguido de "Bs 102185" en la linea siguiente (Adrian Prudente, 30/11) ===');
+{
+  const r1 = entender('*Banco Bnc*\n\nCliente Ejemplo\n01910000000000000001\nV-11111111\n\nPago Móvil 04240000001\n\n$ 100\nBs 102185');
+  chk(r1.monto_usd === 100 && r1.monto_local === 102185 && r1.moneda === 'VES',
+      '"$ 100\\nBs 102185" -> usd=100 y local=102185 VES (no 100 VES)',
+      '-> usd=' + r1.monto_usd + ' local=' + r1.monto_local + ' ' + r1.moneda);
+  const r2 = entender('*Banco Banesco*\n\nCliente Ejemplo\n01340000000000000002\nV-22222222\n\n$ 100 Bs 102185');
+  chk(r2.monto_usd === 100 && r2.monto_local === 102185 && r2.moneda === 'VES',
+      '"$ 100 Bs 102185" en misma linea -> usd=100 y local=102185 VES',
+      '-> usd=' + r2.monto_usd + ' local=' + r2.monto_local + ' ' + r2.moneda);
 }
 
 console.log('');

@@ -172,7 +172,9 @@ function extraerMontos(b){
     const identificador = /^\d+$/.test(m[0]) && m[0].length >= 7;                                        // telefono, cedula, cuenta
     if (identificador) t.ruido = true;
     const lb = antes.match(new RegExp('(?:^|[^a-z])(' + RX_MONEDA + ')\\s*[:.]?\\s*$'));
-    const la = despues.match(new RegExp('^[\\s.]*(' + RX_MONEDA + ')(?![a-z])'));
+    // La moneda DESPUES del numero nunca salta de linea ("$ 100\nBs 102185" -> el Bs es del 102185, no del 100; Adrian Prudente, 30/11),
+    // y si a esa moneda le sigue otro numero ("$ 100 Bs 102185"), pertenece al numero que sigue, no al anterior.
+    const la = despues.match(new RegExp('^[ \\t.]*(' + RX_MONEDA + ')(?![a-z])(?![ \\t.:]*\\d)'));
     if (/[a-z]/.test(pDespues) && !la) t.ruido = true;                                                   // 1er, 2do, 98a...
     // "CI 22222222 bs 112.955": el "bs" es del monto que sigue, no de la cedula: un identificador nunca es monto.
     if (!identificador && (!t.ruido || lb || la)){
@@ -256,7 +258,7 @@ function codigosDe(b){
   // Antes solo valia "cod" o "codigo" exactos y "primer codi: 1648" se perdia entero (Antonio, 26/11):
   // de un Guayaquil con sus dos codigos solo se leia el segundo y el bot avisaba que faltaba uno.
   // Solo letras, no \w: con \w* un "cod1648" pegado se comeria los digitos del propio codigo.
-  for (const m of t.matchAll(/(?:clave|c[oó]d[a-z]*|primero|segundo)\s*[:.]?\s*(\d{3,8})(?!\d)/g)) out.push(m[1]);
+  for (const m of t.matchAll(/(?:clave|c[oó]d[a-z]*|primero|segundo|luego|despues)\s*[:.]?\s*(\d{3,8})(?!\d)/g)) out.push(m[1]);
   return out;
 }
 // Un RST a veces trae su codigo sin etiqueta ("Banco Pichincha 7396 Tlf ... Monto 500"): se toma el
