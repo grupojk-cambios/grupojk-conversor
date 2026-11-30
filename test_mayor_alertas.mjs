@@ -147,7 +147,8 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   chk(vigilar(PICH, '⚠️ ¡Pendiente! Este código está por vencerse, le queda poco tiempo. Favor proceder con el retiro en cajero.').length === 0, 'la alerta "¡Pendiente! Este código..." pegada en el grupo: NO es un RST nuevo');
   chk(vigilar(PICH, 'Código 🚨').length === 0, '"Código 🚨" del cobrador: NO es un RST nuevo');
   chk(vigilar(PICH, ['Corregido', '', 'Banco Pichincha', 'Código 1234', 'Tlf  +593 98 000 0001', 'Monto 500'].join(SALTO)).length === 1, '...pero el RST "Corregido" con sus datos SÍ se vigila');
-  chk(vigilar(PICH, ['Austro', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO)).length === 0, 'un RCT (retiro con tarjeta): nada');
+  r = vigilar(PICH, ['Pichincha', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO));
+  chk(r.length === 1 && r[0].banco === 'pichincha' && r[0].resumen === 'PICHINCHA RCT 500$' && r[0].alerta_resultado === 'no_aplica_rct' && !!r[0].alerta_enviada_en, 'un RCT (retiro con tarjeta) entra para sumar en el corte del banco pero con alerta_resultado=no_aplica_rct (sin alerta)', '-> ' + JSON.stringify(r[0]));
   chk(vigilar(PICH, RST_PICH, { sinGuardar: true }).length === 0, 'si la fila no se pudo guardar (mensaje repetido): no se anota dos veces');
   chk(vigilar(PICH, RST_PICH, { ahora: Date.parse('2026-11-18T11:06:40Z') + 45 * 60000 }).length === 0, 'un mensaje viejo que se vuelve a entregar (mas de 30 min): no dispara nada');
   chk(vigilar(GRUPO_CLIENTE, RST_PICH.replace('Código', 'Pichincha Código')).length === 0, 'un RST en un grupo de CLIENTE no se vigila (todavia no esta en el banco)');

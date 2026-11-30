@@ -478,7 +478,7 @@ console.log('=== 13) ALERTAS: lo que el bot deja anotado al publicar (vigila) ==
   b = bancos(real(lin.join(SALTO), { hora: CERRADO }))[0];
   chk(!b.vigila, 'uno que se quedo en COBRAR MAÑANA todavia NO (el reloj del banco se mira cuando llegue a su grupo)');
   b = bancos(real(['Austro', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO)))[0];
-  chk(!b.vigila, 'un RCT (retiro con tarjeta) no tiene codigo que se venza: no se vigila');
+  chk(b.vigila && b.vigila.sinAlerta === true && /AUSTRO RCT 500\$/.test(b.vigila.resumen), 'un RCT (retiro con tarjeta) entra a caja/corte con sinAlerta=true (no dispara alerta de vencimiento)', '-> ' + JSON.stringify(b.vigila));
 }
 
 console.log('');

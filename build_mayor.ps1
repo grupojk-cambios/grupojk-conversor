@@ -1756,8 +1756,8 @@ else if (grupo.tipo === 'cliente'){
     envios.push({ etapa: 'banco', tipo: 'texto', jid, texto,
                   vista: '➡️ iría a ' + NOMBRE_GRUPO(destinoClave) + (enBanco ? '' : ' (fuera de horario)') + (jid ? '' : ' (grupo todavía no cargado en la tabla)') + ':\n' + vistaTexto,
                   mapa: { cliente_jid: grupo.grupo_jid, cliente_nombre: nombre, id_msg_cliente: msgRef, banco: reg.banco, tipo: reg.tipo, fila_id: filaRef, destino: NOMBRE_GRUPO(destinoClave) },
-                  // Alerta de vencimiento: un RST que quedo en el grupo de su banco se vigila (en COBRAR MAÑANA no: ahi todavia no corre el reloj del banco).
-                  vigila: (enBanco && reg.tipo === 'rst') ? { banco: k, recibido: fila.fecha_mensaje || new Date().toISOString(), resumen: nombre + ' · ' + String(reg.banco || '').toUpperCase() + ' ' + fmtMonto(reg.monto_usd) + '$' } : undefined,
+                  // Alerta de vencimiento y caja: RST se vigila para alerta y corte; RCT (sinAlerta) entra solo para caja/corte sin disparar alerta (30/11).
+                  vigila: (enBanco && (reg.tipo === 'rst' || (reg.tipo === 'rct' && reg.monto_usd !== null && reg.monto_usd !== undefined))) ? { banco: k, recibido: fila.fecha_mensaje || new Date().toISOString(), resumen: nombre + ' · ' + String(reg.banco || '').toUpperCase() + (reg.tipo === 'rct' ? ' RCT' : '') + ' ' + fmtMonto(reg.monto_usd) + '$', sinAlerta: reg.tipo === 'rct' } : undefined,
                   redisSet: conPermisoJep ? [{ clave: 'jepPend:' + grupo.grupo_jid, valor: JSON.stringify({ estado: 'usado' }), ttl: 60 }] : undefined });
   }
   if (publicados.length){
@@ -2460,22 +2460,24 @@ const fila = $('Decidir').first().json;
 const grupo = (($('Cuando lo Llama el Bot').first().json) || {}).grupo || {};
 const guardada = $('Guardar en Supabase').first().json || {};
 if (!guardada.id || grupo.tipo !== 'destino') return [];
-// (solo un RST con su codigo o su monto: "Código 🚨" o la alerta "¡Pendiente! Este código..." pegada en el grupo no se vigilan, 28/11)
-const regs = ((fila.datos || {}).registros || []).filter(r => r && r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined)));
+// (RST con codigo o monto; y RCT con monto para que sume en el corte del banco sin disparar alerta de vencimiento, 30/11)
+const regs = ((fila.datos || {}).registros || []).filter(r => r && ((r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined))) || (r.tipo === 'rct' && r.monto_usd !== null && r.monto_usd !== undefined)));
 if (!regs.length) return [];
 const recibido = Date.parse(fila.fecha_mensaje || '');
 if (!(recibido > 0) || Date.now() - recibido > 30 * 60000) return [];      // un mensaje viejo que se vuelve a entregar no dispara nada
 const bancoGrupo = bancoDelGrupo(grupo.nombre);
 // El banco que dice el propio mensaje manda (en COOP JEP a veces se publicaba tambien Bolivariano); si no, el del grupo.
-let reg = regs.find(r => vigenciaDe(r.banco, recibido)) || null;
-const banco = reg ? String(reg.banco).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim() : bancoGrupo;
-const v = banco ? vigenciaDe(banco, recibido) : null;
-if (!v) return [];
-reg = reg || regs[0];
+let reg = regs.find(r => vigenciaDe(r.banco, recibido)) || regs[0];
+const esRct = reg.tipo === 'rct';
+const banco = (reg && reg.banco) ? String(reg.banco).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim() : bancoGrupo;
+const v = (banco ? vigenciaDe(banco, recibido) : null) || (esRct ? { venceMs: recibido + 24 * 3600000, alertaMs: recibido + 24 * 3600000 } : null);
+if (!v || !banco) return [];
 const monto = (reg.monto_usd === null || reg.monto_usd === undefined) ? '' : ' ' + (Math.round(Number(reg.monto_usd) * 100) / 100) + '$';
 const iso = ms => new Date(ms).toISOString();
-return [{ json: { banco, grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: (String(reg.banco || banco)).toUpperCase() + monto,
-                  recibido_en: iso(recibido), vence_en: iso(v.venceMs), alerta_en: iso(v.alertaMs), origen: 'manual' } }];
+const salida = { banco, grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: (String(reg.banco || banco)).toUpperCase() + (esRct ? ' RCT' : '') + monto,
+                 recibido_en: iso(recibido), vence_en: iso(v.venceMs), alerta_en: iso(v.alertaMs), origen: 'manual' };
+if (esRct){ salida.alerta_enviada_en = iso(recibido); salida.alerta_resultado = 'no_aplica_rct'; }
+return [{ json: salida }];
 '@
 $vigilarCode = $vigilarCode.Replace('__VIGENCIA_COMUN__', $vigenciaJs)
 
