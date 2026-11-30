@@ -803,12 +803,12 @@ return [{ json: fila }];
 # ===================== CODIGO COMUN: ¿EL CLIENTE CONTESTA SI O NO? =====================
 # Lo usan "Hace Falta Publicar?" (para dejarlo pasar) y "Decidir Publicacion" (para saber que contesto).
 $siNoJs = @'
-// "corte hasta aqui" / "corte" / "dame el corte" de un cobrador en el grupo de un BANCO (27/11). Corto, y no de Kelvin.
+// "corte hasta aqui" / "corte" / "dame el corte" / "reporte" / "reporte hasta aqui" de un cobrador en el grupo de un BANCO. Corto, y no de Kelvin.
 // (Lo usan "Hace Falta Publicar?" y "Decidir Publicacion".)
 function esCorte(grupo, fila){
   const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   // (Kelvin, la operadora y los de operadores_caja no son cobradores: su "corte" no es el corte de un cobrador)
-  return !!grupo && grupo.tipo === 'destino' && !!fila && !puedeConfirmarCaja(grupo, fila) && t.length > 0 && t.length <= 60 && /\bcorte\b/.test(t);
+  return !!grupo && grupo.tipo === 'destino' && !!fila && !puedeConfirmarCaja(grupo, fila) && t.length > 0 && t.length <= 60 && /\b(corte|reporte)\b/.test(t);
 }
 // "recibido 4100" (o solo "recibido") de KELVIN o de la OPERADORA en el grupo de un banco, CITANDO el "corte hasta aqui" de un
 // cobrador: el cobrador entrego el efectivo y se anota la entrega (27/11). Corto y con cita.
