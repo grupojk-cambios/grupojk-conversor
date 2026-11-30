@@ -8,6 +8,7 @@ import LoginAdmin from './LoginAdmin'
 import MisOperaciones from './MisOperaciones'
 import Auth from './Auth'
 import Perfil from './Perfil'
+import InstallPWA from './InstallPWA'
 import { supabase } from './lib/supabase'
 
 const CLAVE_MAYOR = '1234jk'
@@ -782,6 +783,9 @@ function App() {
           </p>
         </footer>
       )}
+
+      {/* Botón Flotante Instalar PWA (Esquina Inferior Izquierda) */}
+      {!isAdminRoute && <InstallPWA />}
 
     </div>
   )
