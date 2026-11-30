@@ -10,24 +10,6 @@
 -- Reutiliza la vista public.caja_consulta (clave = 'diario:<grupo_jid>:<AAAA-MM-DD>') para no sumar nodos en n8n.
 
 create or replace view public.caja_consulta as
-select 'cobrador:' || p.cobrador        as clave,
-       p.cobrador, p.cobrador_nombre, p.n_rst, p.total_usd, p.ultimo_corte,
-       null::timestamptz                as hasta,
-       c.debe_entregar,
-       null::jsonb                      as detalle
-from public.corte_pendiente p
-left join public.caja_cobradores c on c.cobrador = p.cobrador
-union all
-select 'corte:' || k.mensaje_id         as clave,
-       k.cobrador, k.cobrador_nombre, k.n_rst, k.total_usd,
-       null::timestamptz                as ultimo_corte,
-       k.hasta,
-       c.debe_entregar,
-       null::jsonb                      as detalle
-from public.cortes_cobradores k
-left join public.caja_cobradores c on c.cobrador = k.cobrador
-where k.mensaje_id is not null
-union all
 with dias as (
   select distinct grupo_jid, (hasta at time zone 'America/Guayaquil')::date as dia
   from public.cortes_cobradores
@@ -90,10 +72,28 @@ sin_cortar as (
     and (k.ultimo is null or v.cobro_en > k.ultimo)
   group by v.grupo_jid, (coalesce(v.cobro_en, v.recibido_en) at time zone 'America/Guayaquil')::date
 )
+select 'cobrador:' || p.cobrador        as clave,
+       p.cobrador, p.cobrador_nombre, p.n_rst, p.total_usd, p.ultimo_corte,
+       null::timestamptz                as hasta,
+       c.debe_entregar,
+       null::jsonb                      as detalle
+from public.corte_pendiente p
+left join public.caja_cobradores c on c.cobrador = p.cobrador
+union all
+select 'corte:' || k.mensaje_id         as clave,
+       k.cobrador, k.cobrador_nombre, k.n_rst, k.total_usd,
+       null::timestamptz                as ultimo_corte,
+       k.hasta,
+       c.debe_entregar,
+       null::jsonb                      as detalle
+from public.cortes_cobradores k
+left join public.caja_cobradores c on c.cobrador = k.cobrador
+where k.mensaje_id is not null
+union all
 select 'diario:' || d.grupo_jid || ':' || to_char(d.dia, 'YYYY-MM-DD') as clave,
        d.grupo_jid                      as cobrador,
        to_char(d.dia, 'YYYY-MM-DD')     as cobrador_nombre,
-       coalesce(r.rst_dia_n, 0)         as n_rst,
+       coalesce(r.rst_dia_n, 0)::bigint as n_rst,
        coalesce(r.rst_dia_usd, 0)::numeric(12, 2) as total_usd,
        c.ultimo_corte                   as ultimo_corte,
        null::timestamptz                as hasta,
