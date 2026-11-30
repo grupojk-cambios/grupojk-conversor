@@ -1,0 +1,162 @@
+{
+    "name":  "Mayor: cobro fiados del dia",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "color":  5,
+                                         "content":  "## Mayor: cobro fiados del dia\nRevisa a las **5:00 pm** y **7:30 pm** (hora Ecuador) la vista `public.fiados_pendientes_hoy` en Supabase.\n\n- **Modo ENSAYO** (`$COBRO_FIADOS_MODO = \u0027ensayo\u0027`): envia un resumen consolidado al grupo **Notificaciones Clientes** sin escribir a los clientes.\n- **Modo REAL** (`\u0027real\u0027`): envia recordatorio cordial a cada grupo con `publicar = true` y ademas el resumen a **Notificaciones Clientes**.\n\nSe crea **INACTIVO**: activalo en n8n despues de correr `sql/mayor_credito.sql`.",
+                                         "width":  520,
+                                         "height":  340
+                                     },
+                      "id":  "f4a5b6c7-0000-4e00-8e00-mayorfiado000",
+                      "name":  "Nota",
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       0,
+                                       -120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "rule":  {
+                                                      "interval":  [
+                                                                       {
+                                                                           "expression":  "0 0 17 * * *",
+                                                                           "field":  "cronExpression"
+                                                                       },
+                                                                       {
+                                                                           "expression":  "0 30 19 * * *",
+                                                                           "field":  "cronExpression"
+                                                                       }
+                                                                   ]
+                                                  }
+                                     },
+                      "id":  "f4a5b6c7-0001-4e00-8e00-mayorfiado001",
+                      "name":  "1. Horario Cobro Fiados",
+                      "type":  "n8n-nodes-base.scheduleTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       0,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "fiados_pendientes_hoy",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row"
+                                     },
+                      "id":  "f4a5b6c7-0002-4e00-8e00-mayorfiado002",
+                      "name":  "2. Leer Fiados Pendientes",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       240,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== COBRO DE FIADOS DEL MISMO DIA (5:00 pm y 7:30 pm Ecuador) =====\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst fmt2 = v =\u003e { const n = Math.round((Number(v) || 0) * 100) / 100; return Number.isInteger(n) ? String(n) : n.toFixed(2); };\nconst ec = new Date(Date.now() - 5 * 3600000);\nlet h = ec.getUTCHours(); const ap = h \u003e= 12 ? \u0027pm\u0027 : \u0027am\u0027; h = h % 12 || 12;\nconst horaTxt = h + \u0027:\u0027 + String(ec.getUTCMinutes()).padStart(2, \u00270\u0027) + \u0027 \u0027 + ap;\n\nlet filas = [];\ntry {\n  filas = $(\u00272. Leer Fiados Pendientes\u0027).all().map(i =\u003e i.json).filter(r =\u003e r \u0026\u0026 r.grupo_jid \u0026\u0026 !r.error);\n} catch (e) { filas = []; }\nif (!filas.length) return [];\n\nconst out = [];\nlet totalDeuda = 0;\nconst lineasResumen = [];\nfor (const r of filas) {\n  const deudaHoy = Math.round((Number(r.deuda_hoy) || 0) * 100) / 100;\n  const deudaTotal = Math.round((Number(r.deuda_total) || 0) * 100) / 100;\n  const montoCobrar = Math.max(deudaHoy, deudaTotal);\n  if (!(montoCobrar \u003e 0.5)) continue;\n  totalDeuda = Math.round((totalDeuda + montoCobrar) * 100) / 100;\n  const nom = String(r.nombre || r.grupo_jid).trim();\n  const extraAyer = (deudaTotal \u003e deudaHoy + 0.5) ? (\u0027 (hoy \u0027 + fmt2(deudaHoy) + \u0027$ · total \u0027 + fmt2(deudaTotal) + \u0027$)\u0027) : \u0027\u0027;\n  const extraTope = (Number(r.limite_fiado_usd) \u003e 0) ? (\u0027 · tope \u0027 + fmt2(r.limite_fiado_usd) + \u0027$\u0027) : \u0027\u0027;\n  lineasResumen.push(\u0027• \u0027 + nom + \u0027: \u0027 + fmt2(montoCobrar) + \u0027$\u0027 + extraAyer + extraTope);\n\n  if (MODO === \u0027real\u0027 \u0026\u0026 r.publicar === true) {\n    const msgCliente = \u0027Hola buenas tardes. Te recordamos que tienes un saldo pendiente de hoy por \u0027 + fmt2(montoCobrar) + \u0027$. Por favor envíanos el pago antes del cierre para mantener tu línea de fiado activa. ¡Gracias!\u0027;\n    out.push({ json: { jid: r.grupo_jid, texto: msgCliente } });\n  }\n}\n\nif (!lineasResumen.length) return [];\n\nconst encabezado = (MODO === \u0027real\u0027 ? \u0027💳\u0027 : \u0027🧪 ENSAYO — 💳\u0027) + \u0027 Fiados pendientes (\u0027 + horaTxt + \u0027):\u0027;\nconst resumen = [encabezado, \u0027\u0027, ...lineasResumen, \u0027\u0027, \u0027Total por cobrar: \u0027 + fmt2(totalDeuda) + \u0027$ (\u0027 + lineasResumen.length + \u0027 grupo\u0027 + (lineasResumen.length === 1 ? \u0027\u0027 : \u0027s\u0027) + \u0027)\u0027].join(\u0027\\n\u0027);\nout.push({ json: { jid: GRUPO_AVISOS, texto: resumen } });\nreturn out;"
+                                     },
+                      "id":  "f4a5b6c7-0003-4e00-8e00-mayorfiado003",
+                      "name":  "3. Armar Recordatorios",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       480,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}",
+                                         "options":  {
+                                                         "timeout":  15000
+                                                     }
+                                     },
+                      "id":  "f4a5b6c7-0004-4e00-8e00-mayorfiado004",
+                      "name":  "4. Enviar Aviso",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       720,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1500,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  }
+              ],
+    "connections":  {
+                        "1. Horario Cobro Fiados":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "2. Leer Fiados Pendientes",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "2. Leer Fiados Pendientes":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "3. Armar Recordatorios",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "3. Armar Recordatorios":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "4. Enviar Aviso",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "timezone":  "America/Guayaquil"
+                 }
+}

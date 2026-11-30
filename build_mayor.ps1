@@ -2132,19 +2132,45 @@ else if (grupo.tipo === 'cliente'){
     || (fila.tipo === 'captura' && nuevos.length > 0);
   if (importa && (nuevos.length || fotoNota)){
     const antes = antesS, despues = despuesS;
-    const cubA = cubAS, cubD = cubDS, d = cuentasDelDia(despues);
+    const cubA = cubAS, cubD = cubDS, dAntes = cuentasDelDia(antes), d = cuentasDelDia(despues);
+    const r2 = v => Math.round(v * 100) / 100;
+    const delta = nuevos.reduce((a, m) => a + (m.tipo === 'pedido' ? -m.monto_usd : m.monto_usd), 0);
+    // Reglas de fiado por grupo (grupos_mayor.permite_fiado / limite_fiado_usd / bloquear_si_debe_ayer, 30/11):
+    const permiteFiado = grupo.permite_fiado === true;
+    const bloquearAyer = grupo.bloquear_si_debe_ayer !== false;
+    const limiteFiado = (grupo.limite_fiado_usd !== null && grupo.limite_fiado_usd !== undefined && Number(grupo.limite_fiado_usd) > 0) ? Number(grupo.limite_fiado_usd) : null;
+    const saldoAyer = r2((Number(SALDO.corrido) || 0) - (Number(dAntes.saldo) || 0));
+    const deudaAyer = r2(Math.max(0, -saldoAyer - (Number(d.pagos) || 0)));
+    const saldoCorridoDespues = r2((Number(SALDO.corrido) || 0) + delta);
+    const deudaTotalDespues = saldoCorridoDespues < 0 ? r2(-saldoCorridoDespues) : 0;
+    const bloqueadoPorAyer = permiteFiado && bloquearAyer && deudaAyer > 1;
+    const bloqueadoPorTope = permiteFiado && !bloqueadoPorAyer && limiteFiado !== null && deudaTotalDespues > limiteFiado + 0.5;
+    const fiadoOk = permiteFiado && !bloqueadoPorAyer && !bloqueadoPorTope;
     const lineas = [];
     for (const m of nuevos.filter(m => m.tipo === 'pago')) lineas.push('💵 Pago: ' + fmt2(m.monto_usd) + '$ (' + m.detalle + ')');
-    for (const m of nuevos.filter(m => m.tipo === 'pedido')) lineas.push((cubD.get(m) ? '✅ Pedido pagado: ' : '⏳ Pedido esperando su pago: ') + m.detalle + ' = ' + fmt2(m.monto_usd) + '$');
+    for (const m of nuevos.filter(m => m.tipo === 'pedido')){
+      const pref = cubD.get(m) ? '✅ Pedido pagado: '
+        : fiadoOk ? '💳 Pedido aprobado (fiado hoy): '
+        : bloqueadoPorAyer ? '🛑 Fiado pausado (debe ' + fmt2(deudaAyer) + '$ de días anteriores): '
+        : bloqueadoPorTope ? '🛑 Fiado pausado (supera tope de ' + fmt2(limiteFiado) + '$): '
+        : '⏳ Pedido esperando su pago: ';
+      lineas.push(pref + m.detalle + ' = ' + fmt2(m.monto_usd) + '$');
+    }
     const liberados = antes.filter(m => m.tipo === 'pedido' && cubA.get(m) === false && cubD.get(m) === true);
-    if (liberados.length) lineas.push('✅ Con este pago ya pasarían: ' + liberados.map(m => m.detalle + ' (' + horaDe(m.fecha) + ', ' + fmt2(Number(m.monto_usd)) + '$)').join('; '));
+    if (liberados.length) lineas.push((permiteFiado ? '✅ Con este pago quedó cubierto: ' : '✅ Con este pago ya pasarían: ') + liberados.map(m => m.detalle + ' (' + horaDe(m.fecha) + ', ' + fmt2(Number(m.monto_usd)) + '$)').join('; '));
     if (fotoNota) lineas.push(fotoNota);
     if (nuevos.length){
-      const r2 = v => Math.round(v * 100) / 100;
-      const delta = nuevos.reduce((a, m) => a + (m.tipo === 'pedido' ? -m.monto_usd : m.monto_usd), 0);
-      lineas.push('💰 Hoy: pagó ' + fmt2(r2(d.pagos)) + '$ · pidió ' + fmt2(r2(d.pedidos)) + '$ → ' + (d.saldo >= 0 ? 'le sobran ' + fmt2(r2(d.saldo)) : 'le faltan ' + fmt2(r2(-d.saldo))) + '$ · corrido: ' + conSigno(SALDO.corrido + delta));
+      lineas.push('💰 Hoy: pagó ' + fmt2(r2(d.pagos)) + '$ · pidió ' + fmt2(r2(d.pedidos)) + '$ → ' + (d.saldo >= 0 ? 'le sobran ' + fmt2(r2(d.saldo)) : 'le faltan ' + fmt2(r2(-d.saldo))) + '$ · corrido: ' + conSigno(saldoCorridoDespues));
     }
-    if (nuevos.some(m => m.tipo === 'pedido' && !cubD.get(m))) lineas.push('➡️ al cliente: sticker "Esperando su pago para procesar"');
+    if (nuevos.some(m => m.tipo === 'pedido' && !cubD.get(m))){
+      if (fiadoOk){
+        lineas.push('📌 Fiado del mismo día: cobrar ' + fmt2(deudaTotalDespues) + '$ hoy antes del cierre.' + (limiteFiado ? ' (tope ' + fmt2(limiteFiado) + '$)' : ''));
+      } else {
+        if (bloqueadoPorAyer) lineas.push('⚠️ Fiado pausado: arrastra ' + fmt2(deudaAyer) + '$ de días anteriores. Requiere pago o autorización de Kelvin.');
+        else if (bloqueadoPorTope) lineas.push('⚠️ Superó el tope de fiado (' + fmt2(limiteFiado) + '$, quedaría debiendo ' + fmt2(deudaTotalDespues) + '$). Requiere pago o autorización de Kelvin.');
+        lineas.push('➡️ al cliente: sticker "Esperando su pago para procesar"');
+      }
+    }
     // Cierre automatico de tasa por 1 HORA cuando el cliente manda un PAGO + menciona el pais destino (30/11):
     const pagosAhora = nuevos.filter(m => m.tipo === 'pago');
     const totalPagoAhora = pagosAhora.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0);

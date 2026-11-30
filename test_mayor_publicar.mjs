@@ -1633,5 +1633,45 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
 }
 
 console.log('');
+console.log('=== 34) PEDIDOS FIADOS DEL MISMO DIA VS PREPAGO OBLIGATORIO POR GRUPO (30/11) ===');
+{
+  const PAISES = ['BINANCE', 'ZELLE', 'VENEZUELA'].map((nombre, i) => ({ grupo_jid: '1203630000000009' + String(40 + i) + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const TRC = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+  const PED = ['Binance TRC20', TRC, '500$'].join(SALTO);
+  const textoDe = q => (q.envios.map(e => e.texto || '').join('\n'));
+
+  // 1) Prepago obligatorio (permite_fiado = false) sin saldo: espera pago + sticker
+  let q = correr(PED, { destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst', permite_fiado: false }), saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [] } });
+  let t = textoDe(q);
+  chk(/⏳ Pedido esperando su pago/.test(t) && /sticker "Esperando su pago para procesar"/.test(t), 'prepago obligatorio (permite_fiado=false): pide pago y sticker', '-> ' + JSON.stringify(t));
+
+  // 2) Fiado del mismo dia (permite_fiado = true) sin saldo y sin deuda de ayer: aprueba fiado hoy, sin sticker de espera
+  q = correr(PED, { destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst', permite_fiado: true, limite_fiado_usd: 2000, bloquear_si_debe_ayer: true }), saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [] } });
+  t = textoDe(q);
+  chk(/💳 Pedido aprobado \(fiado hoy\)/.test(t) && /📌 Fiado del mismo día: cobrar 500\$ hoy antes del cierre\. \(tope 2000\$\)/.test(t) && !/Esperando su pago/.test(t),
+      'fiado hoy (permite_fiado=true) dentro del tope: aprueba fiado sin sticker de espera', '-> ' + JSON.stringify(t));
+
+  // 3) Fiado pausado por deuda de dias anteriores (ayer quedo debiendo 300$)
+  q = correr(PED, { destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst', permite_fiado: true, bloquear_si_debe_ayer: true }), saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: -300, hoy: [] } });
+  t = textoDe(q);
+  chk(/🛑 Fiado pausado \(debe 300\$ de días anteriores\)/.test(t) && /sticker "Esperando su pago para procesar"/.test(t),
+      'fiado con deuda de ayer (bloquear_si_debe_ayer=true): pausa el fiado y pide pago', '-> ' + JSON.stringify(t));
+
+  // 4) Fiado pausado por superar tope (limite 400$, pedido 500$)
+  q = correr(PED, { destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst', permite_fiado: true, limite_fiado_usd: 400, bloquear_si_debe_ayer: true }), saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [] } });
+  t = textoDe(q);
+  chk(/🛑 Fiado pausado \(supera tope de 400\$\)/.test(t) && /sticker "Esperando su pago para procesar"/.test(t),
+      'fiado que supera limite_fiado_usd: pausa el fiado y avisa', '-> ' + JSON.stringify(t));
+
+  // 5) Si ayer debia 300$ pero HOY ya pago 300$, vuelve a poder fiar hoy (deudaAyer = 0)
+  const ahoraIso = new Date((1795000000 + n + 1) * 1000 - 60000).toISOString();
+  q = correr(PED, { destinos: DESTINOS.concat(PAISES), grupo: Object.assign({}, GRUPO, { forma_pago: 'rst', permite_fiado: true, limite_fiado_usd: 1000, bloquear_si_debe_ayer: true }),
+    saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [{ id: 1901, fecha: ahoraIso, tipo: 'pago', forma: 'rst', monto_usd: 300, detalle: 'RST Pichincha', mensaje_id: 'PG1' }] } });
+  t = textoDe(q);
+  chk(/💳 Pedido aprobado \(fiado hoy\)/.test(t) && !/de días anteriores/.test(t),
+      'si ayer debia 300$ pero hoy ya los pago: puede volver a fiar hoy', '-> ' + JSON.stringify(t));
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
