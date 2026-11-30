@@ -61,16 +61,54 @@ sin_cortar as (
          coalesce(sum(public.monto_de_resumen(v.resumen)), 0)::numeric(12, 2) as sin_cortar_usd
   from public.vigilancia_rst_mayor v
   left join (
-    select grupo_jid, cobrador, (hasta at time zone 'America/Guayaquil')::date as dia, max(hasta) as ultimo
+    select grupo_jid, (hasta at time zone 'America/Guayaquil')::date as dia, max(hasta) as ultimo
     from public.cortes_cobradores
-    group by grupo_jid, cobrador, (hasta at time zone 'America/Guayaquil')::date
+    where grupo_jid is not null and grupo_jid <> ''
+    group by grupo_jid, (hasta at time zone 'America/Guayaquil')::date
   ) k on k.grupo_jid = v.grupo_jid
-     and k.cobrador = v.cobrado_por
      and k.dia = (coalesce(v.cobro_en, v.recibido_en) at time zone 'America/Guayaquil')::date
   where v.cobro = 'cobrado'
     and v.grupo_jid is not null and v.grupo_jid <> ''
-    and (k.ultimo is null or v.cobro_en > k.ultimo)
+    and (k.ultimo is null or coalesce(v.cobro_en, v.recibido_en) > k.ultimo)
   group by v.grupo_jid, (coalesce(v.cobro_en, v.recibido_en) at time zone 'America/Guayaquil')::date
+),
+ultimo_corte_banco as (
+  select grupo_jid, max(hasta) as ultimo
+  from public.cortes_cobradores
+  where grupo_jid is not null and grupo_jid <> ''
+    and (hasta at time zone 'America/Guayaquil')::date = (now() at time zone 'America/Guayaquil')::date
+  group by grupo_jid
+),
+corte_banco_por_cobrador as (
+  select v.grupo_jid,
+         coalesce(nullif(v.cobrado_por, ''), 'sin_cobrador') as cobrador,
+         max(nullif(v.cobrado_por_nombre, ''))               as cobrador_nombre,
+         count(*)::integer                                   as n_rst,
+         coalesce(sum(public.monto_de_resumen(v.resumen)), 0)::numeric(12, 2) as total_usd,
+         u.ultimo                                            as ultimo_corte
+  from public.vigilancia_rst_mayor v
+  left join ultimo_corte_banco u on u.grupo_jid = v.grupo_jid
+  where v.cobro = 'cobrado'
+    and v.grupo_jid is not null and v.grupo_jid <> ''
+    and (coalesce(v.cobro_en, v.recibido_en) at time zone 'America/Guayaquil')::date = (now() at time zone 'America/Guayaquil')::date
+    and (u.ultimo is null or coalesce(v.cobro_en, v.recibido_en) > u.ultimo)
+  group by v.grupo_jid, coalesce(nullif(v.cobrado_por, ''), 'sin_cobrador'), u.ultimo
+),
+corte_banco_hoy as (
+  select grupo_jid,
+         sum(n_rst)::bigint                              as n_rst,
+         sum(total_usd)::numeric(12, 2)                  as total_usd,
+         max(ultimo_corte)                               as ultimo_corte,
+         jsonb_agg(
+           jsonb_build_object(
+             'cobrador', cobrador,
+             'nombre', coalesce(cobrador_nombre, cobrador),
+             'n_rst', n_rst,
+             'total_usd', total_usd
+           ) order by total_usd desc, cobrador asc
+         )                                               as cobradores
+  from corte_banco_por_cobrador
+  group by grupo_jid
 )
 select 'cobrador:' || p.cobrador        as clave,
        p.cobrador, p.cobrador_nombre, p.n_rst, p.total_usd, p.ultimo_corte,
@@ -79,6 +117,17 @@ select 'cobrador:' || p.cobrador        as clave,
        null::jsonb                      as detalle
 from public.corte_pendiente p
 left join public.caja_cobradores c on c.cobrador = p.cobrador
+union all
+select 'banco:' || b.grupo_jid          as clave,
+       b.grupo_jid                      as cobrador,
+       null::text                       as cobrador_nombre,
+       b.n_rst,
+       b.total_usd,
+       b.ultimo_corte,
+       null::timestamptz                as hasta,
+       null::numeric(12, 2)             as debe_entregar,
+       jsonb_build_object('cobradores', b.cobradores) as detalle
+from corte_banco_hoy b
 union all
 select 'corte:' || k.mensaje_id         as clave,
        k.cobrador, k.cobrador_nombre, k.n_rst, k.total_usd,

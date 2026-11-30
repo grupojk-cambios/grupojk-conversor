@@ -1208,27 +1208,35 @@ console.log('=== 24) CORTE DEL COBRADOR: "corte hasta aqui" en el grupo del banc
   const T = '2026-11-24T20:30:00Z';                    // 3:30 pm en Ecuador
   const corte = (texto, extra) => correr(texto, Object.assign({ grupo: PICH, extra: Object.assign({}, COBRADOR, (extra || {}).extra || {}) }, extra || {}));
   const evHora = { extra: {} };
-  // la hora del mensaje: la del evento de prueba (messageTimestamp); el texto dice "hasta las H:MM am/pm"
-  let p = corte('corte hasta aqui', { corte: { cobrador: '593990000077', n_rst: 18, total_usd: 4100, ultimo_corte: null } });
+  // la hora del mensaje: la del evento de prueba (messageTimestamp); el texto dice "Corte PICHINCHA hasta las H:MM am/pm"
+  // Con 2 cobradores en el mismo banco: muestra el resultado de cada cobrador + Total corte
+  let p = corte('corte hasta aqui', {
+    corte: {
+      cobrador: PICH.grupo_jid, n_rst: 18, total_usd: 4100, ultimo_corte: null,
+      detalle: { cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 12, total_usd: 2600 }, { cobrador: '593990000088', nombre: 'Pedro', n_rst: 6, total_usd: 1500 }] }
+    }
+  });
   let t = (p.envios[0] || {}).texto || '';
   console.log('     ' + t.split(SALTO).join(SALTO + '     '));
-  chk(p.pasa && /➡️ a Alguien en PICHINCHA \(citando su mensaje\): "✂️ Corte hasta las \d{1,2}:\d\d (am|pm): 4100\$ \(18 RST\)\."/.test(t), 'en ENSAYO: vista previa "✂️ Corte hasta las H:MM: 4100$ (18 RST)" (solo el total)', '-> ' + JSON.stringify(t));
+  chk(p.pasa && /➡️ a Alguien en PICHINCHA \(citando su mensaje\):\n✂️ Corte PICHINCHA hasta las \d{1,2}:\d\d (am|pm):\n• Juan Carlos: 2600\$ \(12 RST\)\n• Pedro: 1500\$ \(6 RST\)\nTotal corte: 4100\$ \(18 RST\)/.test(t),
+      'en ENSAYO con 2 cobradores: muestra cada cobrador y el Total corte del banco', '-> ' + JSON.stringify(t));
   const cs = p.envios.flatMap(e => e.cortes || []);
-  chk(cs.length === 1 && cs[0].cobrador === '593990000077' && cs[0].n_rst === 18 && cs[0].total_usd === 4100 && cs[0].mensaje_id && cs[0].hasta, '...y el corte se guarda (el proximo cuenta desde aqui)', '-> ' + JSON.stringify(cs));
-  p = corte('corte', { corte: { cobrador: '593990000077', n_rst: 2, total_usd: 350.5, ultimo_corte: '2026-11-17T23:00:00Z' } });
-  chk(/350\.50\$ \(2 RST\), desde tu corte del 17\/11 a las 6:00 pm\./.test(p.envios[0].texto), 'con un corte anterior de otro dia: "desde tu corte del DD/MM a las ..."', '-> ' + JSON.stringify(p.envios[0].texto));
+  chk(cs.length === 1 && cs[0].cobrador === '593990000077' && cs[0].grupo_jid === PICH.grupo_jid && cs[0].n_rst === 18 && cs[0].total_usd === 4100 && cs[0].mensaje_id && cs[0].hasta, '...y el corte se guarda con grupo_jid del banco', '-> ' + JSON.stringify(cs));
+  p = corte('corte', { corte: { cobrador: PICH.grupo_jid, n_rst: 2, total_usd: 350.5, ultimo_corte: '2026-11-17T23:00:00Z', detalle: { cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 2, total_usd: 350.5 }] } } });
+  chk(/✂️ Corte PICHINCHA hasta las \d{1,2}:\d\d (am|pm) \(desde el corte del 17\/11 a las 6:00 pm\):\n• Juan Carlos: 350\.50\$ \(2 RST\)\nTotal corte: 350\.50\$ \(2 RST\)/.test(p.envios[0].texto),
+      'con 1 cobrador y corte anterior: muestra desde el corte anterior + cobrador + total', '-> ' + JSON.stringify(p.envios[0].texto));
   chk(/^🧪 ENSAYO — PICHINCHA\n/.test(p.envios[0].texto), 'el encabezado de la vista previa es el grupo del banco', '-> ' + JSON.stringify(p.envios[0].texto.split(SALTO)[0]));
   p = corte('dame el corte por favor', { corte: {} });
-  chk(/no tienes RST cobrados/.test(p.envios[0].texto), 'sin nada cobrado desde el ultimo corte: lo dice');
-  p = corte('corte hasta aqui', { corte: { cobrador: '593990000077', n_rst: 3, total_usd: 600 }, modo: 'real', grupo: Object.assign({}, PICH, { publicar: true }) });
+  chk(/no hay RST cobrados hoy/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.cortes || []).length, 'sin nada cobrado hoy desde el ultimo corte: lo dice y no guarda corte vacio', '-> ' + JSON.stringify(p.envios[0].texto));
+  p = corte('corte hasta aqui', { corte: { cobrador: PICH.grupo_jid, n_rst: 3, total_usd: 600 }, modo: 'real', grupo: Object.assign({}, PICH, { publicar: true }) });
   const b = p.envios.filter(e => e.jid === PICH.grupo_jid);
-  chk(b.length === 1 && b[0].citar && /^✂️ Corte hasta/.test(b[0].texto), 'en modo REAL (y el grupo con publicar): se le contesta en su grupo, citando su mensaje', '-> ' + JSON.stringify(p.envios.map(e => [e.jid, e.texto])));
+  chk(b.length === 1 && b[0].citar && /^✂️ Corte PICHINCHA hasta/.test(b[0].texto), 'en modo REAL (y el grupo con publicar): se le contesta en su grupo, citando su mensaje', '-> ' + JSON.stringify(p.envios.map(e => [e.jid, e.texto])));
   chk(p.envios.flatMap(e => e.cortes || []).length === 1, '...y tambien se guarda el corte');
-  p = corte('corte hasta aqui', { corte: { error: 'relation "corte_pendiente" does not exist' } });
+  p = corte('corte hasta aqui', { corte: { error: 'relation "caja_consulta" does not exist' } });
   chk(p.envios.length === 1 && /no pude sacarlo/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.cortes || []).length, 'si no esta la vista en Supabase: avisa y no guarda nada');
   // lo que NO es un corte
   chk(!corte('corte hasta aqui', { corte: { n_rst: 1, total_usd: 1 }, extra: { fromMe: true, numero: '' } }).envios.length, 'si lo escribe Kelvin: no es el corte de un cobrador');
-  chk(!correr('corte hasta aqui', { corte: { n_rst: 1, total_usd: 1 } }).envios.some(e => /Corte hasta/.test(e.texto || '')), 'en un grupo de CLIENTE no es un corte');
+  chk(!correr('corte hasta aqui', { corte: { n_rst: 1, total_usd: 1 } }).envios.some(e => /Corte /.test(e.texto || '')), 'en un grupo de CLIENTE no es un corte');
   chk(!corte('ya les paso el corte del dia de ayer completo con todos los detalles que pidieron hoy temprano', { corte: { n_rst: 1, total_usd: 1 } }).envios.length, 'un mensaje largo que dice "corte" no es el pedido de corte');
   // "Armar Corte": una fila por corte, sin repetir
   const armar = new Function('$input', code('Armar Corte'));

@@ -2154,9 +2154,9 @@ else if (grupo.tipo === 'cliente'){
     envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + bancoNom + ' (citando cierre del día):\n' + texto });
   }
 } else if (esCorte(grupo, fila)){
-  // ---------- CORTE DEL COBRADOR: "corte hasta aqui" (Kelvin, 27/11) ----------
-  // Lo que cobro este cobrador (los RST que el marco como cobrados, en todos los bancos) desde su ultimo corte hasta la hora de
-  // este mensaje. Solo el total: Kelvin lo compara con el efectivo que le entrega. El corte se guarda: el proximo empieza aqui.
+  // ---------- CORTE DEL BANCO (solo hoy, desglosado por cobrador + total del corte, 30/11) ----------
+  // Suma todos los RST cobrados HOY en ESTE banco (grupo_jid) desde el ultimo corte de este banco hoy (o desde las 00:00).
+  // Muestra cada cobrador que cobro y la suma total del corte. Nunca mezcla bancos ni dias anteriores.
   real = (MODO === 'real') && grupo.publicar === true;
   const hasta = fila.fecha_mensaje || new Date().toISOString();
   const ec = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000);
@@ -2165,15 +2165,36 @@ else if (grupo.tipo === 'cliente'){
   const cuando = iso => (mismoDia(iso) ? 'las ' : 'el ' + ec(iso).toISOString().slice(8, 10) + '/' + ec(iso).toISOString().slice(5, 7) + ' a las ') + hora12(iso);
   const desdeCorte = iso => (mismoDia(iso) ? 'de las ' : 'del ' + ec(iso).toISOString().slice(8, 10) + '/' + ec(iso).toISOString().slice(5, 7) + ' a las ') + hora12(iso);
   const quien = String(datos.autor_nombre || '').trim() || 'el cobrador';
+  const bancoNom = String(grupo.nombre || 'BANCO').toUpperCase();
   if (!CORTE || CORTE.error){
-    const aviso = '⚠️ ' + quien + ' pidió su corte en ' + (grupo.nombre || 'un banco') + ', pero no pude sacarlo: ¿ya está creada la vista corte_pendiente en Supabase (sql/mayor_caja_cobradores.sql)?';
+    const aviso = '⚠️ ' + quien + ' pidió el corte en ' + bancoNom + ', pero no pude sacarlo: ¿ya está actualizada la vista caja_consulta en Supabase (sql/mayor_cierre_dia.sql)?';
     envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   } else {
     const n = Number(CORTE.n_rst) || 0, total = Math.round((Number(CORTE.total_usd) || 0) * 100) / 100;
-    const texto = '✂️ Corte hasta ' + cuando(hasta) + ': ' + (n ? fmt2(total) + '$ (' + n + ' RST)' : 'no tienes RST cobrados') + (CORTE.ultimo_corte ? ', desde tu corte ' + desdeCorte(CORTE.ultimo_corte) : '') + '.';
-    envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ a ' + quien + ' en ' + (grupo.nombre || 'su grupo') + ' (citando su mensaje): "' + texto + '"' });
-    cortes.push({ hasta, cobrador: fila.autor_numero || 'desconocido', cobrador_nombre: String(datos.autor_nombre || '').slice(0, 60) || null, grupo_jid: grupo.grupo_jid,
-                  n_rst: n, total_usd: total, mensaje_id: fila.mensaje_id });
+    const det = (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
+    const listaCob = Array.isArray(det.cobradores) ? det.cobradores : [];
+    const sufDesde = CORTE.ultimo_corte ? ' (desde el corte ' + desdeCorte(CORTE.ultimo_corte) + ')' : '';
+    let texto = '';
+    if (!n){
+      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + ': no hay RST cobrados hoy' + (CORTE.ultimo_corte ? ' desde el corte ' + desdeCorte(CORTE.ultimo_corte) : '') + '.';
+    } else if (listaCob.length > 0){
+      const ls = ['✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ':'];
+      for (const c of listaCob){
+        const nom = String(c.nombre || c.cobrador || 'Cobrador').trim();
+        const cm = Math.round((Number(c.total_usd) || 0) * 100) / 100;
+        const cn = Number(c.n_rst) || 0;
+        ls.push('• ' + nom + ': ' + fmt2(cm) + '$ (' + cn + ' RST)');
+      }
+      ls.push('Total corte: ' + fmt2(total) + '$ (' + n + ' RST)');
+      texto = ls.join('\n');
+    } else {
+      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ': ' + fmt2(total) + '$ (' + n + ' RST).';
+    }
+    envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ a ' + quien + ' en ' + bancoNom + ' (citando su mensaje):\n' + texto });
+    if (n > 0){
+      cortes.push({ hasta, cobrador: fila.autor_numero || 'desconocido', cobrador_nombre: String(datos.autor_nombre || '').slice(0, 60) || null, grupo_jid: grupo.grupo_jid,
+                    n_rst: n, total_usd: total, mensaje_id: fila.mensaje_id });
+    }
   }
 } else if (esRecibido(grupo, fila)){
   // ---------- "RECIBIDO": el cobrador entrego el efectivo de su corte (Kelvin, 27/11) ----------
@@ -2601,12 +2622,13 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
   [ordered]@{
-    # La caja del cobrador (27/11), vista caja_consulta (sql/mayor_caja_recibido.sql), una sola consulta con una "clave":
-    #   "corte hasta aqui" -> 'cobrador:<su numero>': lo que cobro desde su ultimo corte;
-    #   "recibido" (citando su corte) -> 'corte:<el mensaje citado>': de quien es ese corte y cuanto debe hoy.
-    # Si el mensaje no es ninguna de las dos cosas, busca "nadie" y no trae nada.
+    # La caja del banco y cobrador (30/11), vista caja_consulta (sql/mayor_cierre_dia.sql), una sola consulta con una "clave":
+    #   "corte hasta aqui" -> 'banco:<grupo_jid>': lo cobrado HOY en este banco desde su ultimo corte (desglosado por cobrador);
+    #   "recibido" (citando su corte) -> 'corte:<el mensaje citado>': de quien es ese corte y cuanto debe hoy;
+    #   "cierre del dia" -> 'diario:<grupo_jid>:<AAAA-MM-DD>'.
+    # Si el mensaje no es ninguna de las tres cosas, busca "nadie" y no trae nada.
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'caja_consulta'; returnAll = $false; limit = 1; filterType = 'string'
-                    filterString = '={{ "clave=eq." + (($("Hace Falta Publicar?").first().json.motivo === "corte") ? ("cobrador:" + ($("Decidir").first().json.autor_numero || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "recibido") ? ("corte:" + ((($("Decidir").first().json.datos) || {}).cita_id || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "cierre_dia") ? ("diario:" + ($("Decidir").first().json.grupo_jid || "nadie") + ":" + new Date((Date.parse($("Decidir").first().json.fecha_mensaje || "") || Date.now()) - 5 * 3600000).toISOString().slice(0, 10)) : "nadie") }}' }
+                    filterString = '={{ "clave=eq." + (($("Hace Falta Publicar?").first().json.motivo === "corte") ? ("banco:" + ($("Decidir").first().json.grupo_jid || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "recibido") ? ("corte:" + ((($("Decidir").first().json.datos) || {}).cita_id || "nadie")) : ($("Hace Falta Publicar?").first().json.motivo === "cierre_dia") ? ("diario:" + ($("Decidir").first().json.grupo_jid || "nadie") + ":" + new Date((Date.parse($("Decidir").first().json.fecha_mensaje || "") || Date.now()) - 5 * 3600000).toISOString().slice(0, 10)) : "nadie") }}' }
     id = 'c1d2e3f4-0038-4b00-8b00-mayor0000038'; name = 'Corte del Cobrador'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2376,480)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
