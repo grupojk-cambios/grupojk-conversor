@@ -821,6 +821,28 @@ function esCerrarTasa(grupo, fila){
   return /\b(cierrame|cerrame|mantenme|congelame|apartame|te\s+cierro)\b/.test(t)
     || /\b(cerrar|mantener|congelar|fijar)\s+(la\s+|esa\s+)?tasa\b/.test(t);
 }
+// Consulta de tasa del cliente mayorista (30/11): "Tasa del dia", "Buenas tardes la tasa para Colombia?", "A como tienen los bolivares?"
+const RX_PAIS_TASA = /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco|colombia|cop|nequi|bancolombia|pesos\s+col|peru|soles|pen|yape|plin|bcp|chile|clp|pesos\s+chil|argentina|ars|pesos\s+arg|cbu|cvu|brasil|brl|reales|pix|bolivia|bob|uruguay|uyu|paraguay|pyg|guaranies|mexico|mxn|ecuador|europa|euro|euros|eur|espana|iban|binance|usdt|tether|bep20|trc20|zelle)\b/i;
+function esConsultaTasa(grupo, fila){
+  if (!grupo || grupo.tipo !== 'cliente' || !fila) return false;
+  if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return false;
+  if (esCerrarTasa(grupo, fila) || esLiberarTasa(grupo, fila)) return false;
+  const t = String(fila.texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (!t || t.length > 120) return false;
+  if (/\d{8,}/.test(t.replace(/[\s\-]/g, ''))) return false;
+  if (/\b(tasa|tasas|cotizacion)\b/.test(t)) return true;
+  if (/\b(a\s+como|en\s+cuanto|a\s+cuanto|cuanto\s+(esta|estan|sale|salen|tienen|pagan)|como\s+(esta|estan|tienen|anda|andan)|precio\s+d?e?l?|cambio\s+(a|para|de))\b/.test(t) && RX_PAIS_TASA.test(t)) return true;
+  return false;
+}
+// Respuesta corta con el pais tras pedir la tasa sin pais ("Para colombia amigo", "Colombia"):
+function esSeguimientoPaisTasa(grupo, fila){
+  if (!grupo || grupo.tipo !== 'cliente' || !fila) return false;
+  if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return false;
+  const t = String(fila.texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (!t || t.length > 45 || t.split(/\s+/).length > 5 || /\d{6,}/.test(t.replace(/[\s\-]/g, ''))) return false;
+  if (/[?¿]/.test(t) || /\b(hay|tienen|hola|buenos|buenas)\b/.test(t)) return false;
+  return RX_PAIS_TASA.test(t);
+}
 // "reporte del dia" / "cierre del dia" / "reporte total" / "cierre total" / "corte del dia" / "corte total":
 // reporte TOTAL del dia en el grupo de un banco (suma Corte 1 + 2 + 3... y compara contra todos los RST cobrados del dia).
 function esCierreDia(grupo, fila){
@@ -899,6 +921,8 @@ const cabeceraCliente = String(fila.cliente_nombre || '').normalize('NFD').repla
 if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabecera: cabeceraCliente } }];
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
+// Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
+if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
 // Reporte / cierre TOTAL del dia en el grupo de un banco ("reporte del dia" / "cierre del dia"):
@@ -1692,6 +1716,60 @@ else if (esCerrarTasa(grupo, fila)){
     const durTxt = (minutos % 60 === 0) ? ((minutos / 60) + (minutos === 60 ? ' hora' : ' horas')) : (minutos + ' min');
     const texto = '🔒 Tasa cerrada: *' + (destino || 'General') + ' ' + etiquetaTasa + '*' + (topeUsd ? ' (hasta *' + fmt2(topeUsd) + '$*)' : '') + '. Válida por ' + durTxt + ' (hasta las ' + hora12Ec(venceIso) + ').';
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + (grupo.nombre || nombre) + ' (cierre de tasa): "' + texto + '"' });
+  }
+}
+else if ((esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila)) && !(Array.isArray(datos.registros) && datos.registros.length) && !datos.pieza){
+  // ---------- CONSULTA DE TASA DEL MAYOR (30/11, solo vista previa en avisos) ----------
+  const esPregunta = esConsultaTasa(grupo, fila);
+  let seguimientoDe = null;
+  if (!esPregunta){
+    // Solo responder un mensaje corto con pais ("Para colombia amigo") si pidio tasa sin pais en los ultimos 15 min
+    seguimientoDe = recientesDelCliente(15).slice().reverse().find(r => esConsultaTasa(grupo, r) && !detectarDestinoTasa(r.texto)) || null;
+  }
+  if (esPregunta || seguimientoDe){
+    const destino = detectarDestinoTasa(fila.texto);
+    const BANDERA = { Venezuela: '🇻🇪', Colombia: '🇨🇴', 'Perú': '🇵🇪', Chile: '🇨🇱', Argentina: '🇦🇷', Brasil: '🇧🇷', Bolivia: '🇧🇴', Uruguay: '🇺🇾', Paraguay: '🇵🇾', 'México': '🇲🇽', Ecuador: '🇪🇨', Europa: '🇪🇺', BINANCE: '🔶', ZELLE: '💵' };
+    const fmtMil = v => {
+      const r = v >= 100 ? (Math.round(v * 100) / 100) : (Math.round(v * 1000) / 1000);
+      const [ent, dec] = String(r).split('.');
+      const entFmt = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      return dec ? (entFmt + ',' + dec) : entFmt;
+    };
+    let resp = '';
+    if (!destino){
+      resp = '¿Para qué país necesitas la tasa?';
+    } else {
+      const esCaja = destino === 'BINANCE' || destino === 'ZELLE' || destino === 'ECUADOR';
+      const pHoja = esCaja ? paisDeLaHoja(destino) : filaDeLaHoja(destino);
+      if (!pHoja){
+        resp = '⚠️ No encontré tasa vigente para ' + destino + ' en la hoja.';
+      } else {
+        const tRst = calcularTasaEnvio(pHoja, 'mayor_rst');
+        const tCta = calcularTasaEnvio(pHoja, 'mayor');
+        const tVol = tieneTasaMayorVolumen(pHoja) ? calcularTasaEnvio(pHoja, 'mayor_volumen') : 0;
+        const band = BANDERA[destino] || '🌎';
+        const lineasT = [band + ' *Tasa Mayor — ' + destino + '*'];
+        if (esCaja){
+          const pRst = Math.round((1 - tRst) * 10000) / 100, pCta = Math.round((1 - tCta) * 10000) / 100;
+          if (Math.abs(pRst - pCta) < 0.01) lineasT.push('• RST / Cuenta: *' + fmt2(pRst) + '%*');
+          else { lineasT.push('• RST: *' + fmt2(pRst) + '%*'); lineasT.push('• Por cuenta: *' + fmt2(pCta) + '%*'); }
+          if (tVol > 0){ const pVol = Math.round((1 - tVol) * 10000) / 100; if (Math.abs(pVol - pRst) >= 0.01) lineasT.push('• $1.000+ (un solo pedido): *' + fmt2(pVol) + '%*'); }
+        } else {
+          const cod = pHoja.codigo || '';
+          if (tRst > 0 && tCta > 0 && Math.abs(tRst - tCta) < 0.0005) lineasT.push('• RST / Cuenta: *' + fmtMil(tRst) + (cod ? ' ' + cod : '') + '* por dólar');
+          else {
+            if (tRst > 0) lineasT.push('• RST: *' + fmtMil(tRst) + (cod ? ' ' + cod : '') + '*');
+            if (tCta > 0) lineasT.push('• Por cuenta: *' + fmtMil(tCta) + (cod ? ' ' + cod : '') + '*');
+          }
+          if (tVol > 0 && Math.abs(tVol - tRst) >= 0.0005) lineasT.push('• $1.000+ (un solo pedido): *' + fmtMil(tVol) + (cod ? ' ' + cod : '') + '*');
+        }
+        const tc = tasaCerradaActiva(destino, 0);
+        if (tc) lineasT.push('🔒 Tienes tasa cerrada activa: *' + (tc.pct !== null && tc.pct !== undefined ? fmt2(tc.pct) + '%' : fmtMil(tc.tasa)) + '* (hasta las ' + hora12Ec(tc.vence_en) + ').');
+        resp = lineasT.join('\n');
+      }
+    }
+    const vista = '💬 Consulta de tasa' + (seguimientoDe ? ' (respondió país)' : '') + ': "' + String(fila.texto || '').trim().slice(0, 100) + '"\n➡️ al cliente:\n' + resp;
+    envios.push({ etapa: 'tasa', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
   }
 }
 else if (grupo.tipo === 'cliente'){
@@ -2588,7 +2666,7 @@ $nodes = @(
     # pedido mandado en varios mensajes; por eso van primero las mas nuevas (order) y el limite es 60. Y las 'captura' (la foto
     # del pago del cliente): con eso se sabe si un pedido se paga por CUENTA (con un RST reciente, se paga con RST).
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 60; filterType = 'string'
-                    filterString = '={{ "grupo_jid=eq." + $("Cuando lo Llama el Bot").first().json.grupo.grupo_jid + "&tipo=in.(rst,rct,mixto,beneficiario,otro,captura)&fecha_mensaje=gte." + new Date(Date.now() - 30 * 60000).toISOString() + "&mensaje_id=neq." + $("Decidir").first().json.mensaje_id + "&order=fecha_mensaje.desc" }}' }
+                    filterString = '={{ "grupo_jid=eq." + $("Cuando lo Llama el Bot").first().json.grupo.grupo_jid + "&tipo=in.(rst,rct,mixto,beneficiario,otro,captura,pregunta)&fecha_mensaje=gte." + new Date(Date.now() - 30 * 60000).toISOString() + "&mensaje_id=neq." + $("Decidir").first().json.mensaje_id + "&order=fecha_mensaje.desc" }}' }
     id = 'c1d2e3f4-0027-4b00-8b00-mayor0000027'; name = 'Retiros Recientes'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1496,480)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },

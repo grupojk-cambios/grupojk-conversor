@@ -1606,5 +1606,32 @@ console.log('=== 33) CUENTA SIN MONTO + UN PAGO DE HACE POCO (Kelvin, 30/11): el
 }
 
 console.log('');
+console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista previa en avisos) ===');
+{
+  const CSV_CO = CSV_TASAS + '\nColombia,3420,8,3420,4,COP,4,4,0,4,4';
+  const CON = extra => Object.assign({ modo: 'real', csv: CSV_CO }, extra || {});
+  // 1) "Tasa del dia" sin pais -> pregunta para que pais (solo en avisos)
+  let q = correr('Tasa del dia', CON());
+  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /¿Para qué país necesitas la tasa\?/.test(q.envios[0].texto),
+      '"Tasa del dia" sin pais: solo en avisos, pregunta para que pais', '-> ' + JSON.stringify(q.envios));
+  // 2) "Para colombia amigo" con "Tasa del dia" hace 5 min -> responde tasa de Colombia (solo en avisos)
+  const preg = Object.assign({ id: 1401, estado: 'visto' }, entender('Tasa del dia'));
+  q = correr('Para colombia amigo', CON({ recientes: [preg] }));
+  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
+      '"Para colombia amigo" tras "Tasa del dia": responde tasa mayor de Colombia (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  // 3) "Para colombia amigo" SIN pregunta previa -> no responde nada
+  q = correr('Para colombia amigo', CON({ recientes: [] }));
+  chk(q.envios.length === 0, '"Para colombia amigo" sin pregunta previa de tasa: no responde nada', '-> ' + JSON.stringify(q.envios));
+  // 4) "Buenas tardes la tasa para Colombia?" -> responde directo la tasa de Colombia (solo avisos)
+  q = correr('Buenas tardes la tasa para Colombia?', CON());
+  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
+      '"Buenas tardes la tasa para Colombia?": responde directo la tasa mayor (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  // 5) "A cómo tienen los bolívares?" -> responde RST, Por cuenta y $1.000+ de Venezuela
+  q = correr('A cómo tienen los bolívares?', CON());
+  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Venezuela/.test(q.envios[0].texto) && /RST:/.test(q.envios[0].texto) && /Por cuenta:/.test(q.envios[0].texto),
+      '"A cómo tienen los bolívares?": responde RST y Por cuenta de Venezuela (solo avisos)', '-> ' + JSON.stringify(q.envios));
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
