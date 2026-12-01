@@ -50,5 +50,5 @@ left join diario d on d.grupo_jid = g.grupo_jid
 where g.tipo = 'cliente'
   and coalesce(g.activo, true) = true
   and g.permite_fiado = true
-  and (coalesce(d.saldo_hoy, 0) < -0.5 or coalesce(s.saldo_corrido, 0) < -0.5)
+  and coalesce(s.saldo_corrido, 0) < -0.5
 order by greatest(0, -coalesce(s.saldo_corrido, 0)) desc, g.nombre asc;
