@@ -325,6 +325,7 @@ if (cuentasBuenas(cuentasCsv)){
   cuentasCsv = String(memoria.csvCuentas); respaldo.cuentas = true;
 }
 const cuentasTodas = [];
+const cuentasPropiasTexto = [];
 if (cuentasCsv) {
   const filasC = parseCSV(cuentasCsv);
   // Encabezado: Pais, Metodo, Disponible, Datos, Notas [, Tipo]. El ORDEN de filas = orden de rotacion.
@@ -339,6 +340,7 @@ if (cuentasCsv) {
     const pais = (row[0]||'').trim();
     const datos = (row[3]||'').trim();
     if (!pais || !datos) continue;
+    cuentasPropiasTexto.push(datos); // todas nuestras cuentas (activas o no) para nunca confundirlas con destino
     if (!/^s/i.test((row[2]||'').trim())) continue; // solo Disponible = Si
     // A que tarifa aplica esta cuenta. Por defecto (columna ausente o vacia) sirve para AMBAS.
     let esDetal = true, esMayor = true;
@@ -490,7 +492,7 @@ if (paisPorPrefijo) {
 let sessionId = '';
 try { sessionId = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 
-return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
+return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -697,11 +699,22 @@ function tieneDatosDeCuenta(t){
 // eso no es su cuenta destino y se quita. Pero si cita SU PROPIO mensaje con sus datos y agrega
 // lo que faltaba (paso el 20/11: cito "cedula / telefono / 0102 / 10$" y escribio "Banco
 // Venezuela / Titular ..."), lo citado SI es parte de su cuenta y se conserva.
+function esConsultaCita(s){
+  const x = String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  if (!x) return true;
+  if (/[?¿]/.test(x)) return true;
+  if (/\b(disponible|activa|activo|sirve|vigente|puedo|pueden|reciben|aceptan|tienes|tienen|hay|todavia|aun|este\s+es|esa\s+es|ese\s+es|a\s+esta|a\s+este|a\s+esa|a\s+ese)\b/.test(x)) return true;
+  return false;
+}
 function textoDelCliente(t){
-  return String(t || '')
+  const s = String(t || '')
     .replace(/\[El cliente envio un COMPROBANTE[^\]]*\]/gi, '')
-    .replace(/\[El cliente envio una imagen que no parece[^\]]*\]/gi, '')
+    .replace(/\[El cliente envio una imagen que no parece[^\]]*\]/gi, '');
+  const sinCitas = s.replace(/\[el cliente respondio citando[^\]]*\]/gi, '').trim();
+  const aportaDatos = !esConsultaCita(sinCitas) && (pareceCuenta(sinCitas) || /\$\s*[0-9]|[0-9]\s*\$|\b(usd|bs|bolivares|pesos|cop|soles|titular|banco|cuenta|cedula|ci|pago\s*movil|vip)\b/i.test(sinCitas));
+  return s
     .replace(/\[el cliente respondio citando[^"\]]*"([^\]]*)"\]/gi, (todo, citado) => {
+      if (!aportaDatos) return '';
       const d = datosDe(citado);
       return (d.length && !d.every(x => NUESTROS.has(x))) ? citado : '';
     })
@@ -709,15 +722,17 @@ function textoDelCliente(t){
     .trim();
 }
 
-// Si lo que escribio son NUESTRAS cuentas (las del dia, donde el cliente paga), no es su cuenta
-// destino. Pasa cuando el cliente escribe "ya deposite en la 2205061301".
+// Si lo que escribio son NUESTRAS cuentas (de toda la hoja, activas o no), no es su cuenta
+// destino. Pasa cuando el cliente escribe "ya deposite en la 2205061301" o cita un Zelle nuestro.
 function datosDe(t){
   const s = String(t || '').toLowerCase();
   const nums = s.replace(/([0-9])[ .-](?=[0-9])/g, '$1').match(/[0-9]{8,}/g) || [];
   const correos = s.match(/[^ @\n]+@[^ @\n]+\.[a-z]{2,}/g) || [];
   return nums.concat(correos);
 }
-const NUESTROS = new Set(datosDe((Array.isArray(base.cuentas) ? base.cuentas : []).map(c => (c && c.Datos) || '').join('\n')));
+const textosCuentasPropias = (Array.isArray(base.cuentas) ? base.cuentas.map(c => (c && c.Datos) || '') : [])
+  .concat(Array.isArray(base.cuentasPropiasTexto) ? base.cuentasPropiasTexto : []);
+const NUESTROS = new Set(datosDe(textosCuentasPropias.join('\n')));
 function esCuentaNuestra(t){
   const d = datosDe(t);
   return d.length > 0 && d.every(x => NUESTROS.has(x));
@@ -1306,6 +1321,15 @@ function cuadreDe(cuentas){
     }
   }
   return { suma, deposito, moneda: monedaDep, cuadra, montos: cuentas.map(c => c.enMoneda) };
+}
+// Si el cliente avisa que todavia va a pasar la cuenta ("ya te paso la cuenta"), se descarta
+// cualquier cuenta vieja guardada para no aprobar una operacion con datos equivocados.
+function diceQueYaPasaCuenta(t){
+  const x = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ');
+  return /\b(ya|ahorita|ahora|enseguida|en\s+un\s+momento|en\s+seguida|luego|mas\s+tarde|despues)\s+(te|les)?\s*(paso|mando|envio|doy|escribo)\s+(la|las|los)?\s*(cuenta|cuentas|datos)\b/.test(x);
+}
+if (!cuentasAhora.length && diceQueYaPasaCuenta(textoAhora)) {
+  cuentaGuardada = [];
 }
 let depuradas = depurarCuentas(cuentaGuardada.concat(cuentasAhora));
 let cuadre = cuadreDe(depuradas.cuentas);
