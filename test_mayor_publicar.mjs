@@ -1673,5 +1673,22 @@ console.log('=== 34) PEDIDOS FIADOS DEL MISMO DIA VS PREPAGO OBLIGATORIO POR GRU
 }
 
 console.log('');
+console.log('=== 34) RECARGA DE CELULAR (Kelvin, 30/11): es un pedido a ECUADOR sin % ===');
+{
+  const PAISES = [{ grupo_jid: '120363000000000990@g.us', nombre: 'ECUADOR', tipo: 'destino', activo: true }];
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const REC = ['Recarga tuenti', '099-000-0011', 'Juan Prueba', '20$'].join(SALTO);
+  const x = reg0(entender(REC));
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'Ecuador' && x.monto_usd === 20 && x.datos.recarga && x.datos.recarga.operadora === 'Tuenti' && x.datos.recarga.telefono === '0990000011',
+      '"Recarga tuenti / teléfono / nombre / 20$": pedido a ECUADOR, recarga Tuenti de 20$', '-> ' + JSON.stringify(x && { tipo: x.tipo, pais: x.pais, usd: x.monto_usd, rec: x.datos.recarga }));
+  const t = previa(correr(REC, CON()));
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/→ iría a ECUADOR/.test(t) && t.indexOf('20' + SALTO + 'CLIENTE PRUEBA' + SALTO + '20') !== -1 && /sin %/.test(t), '...sin %: 20 / NOMBRE / 20', '-> ' + JSON.stringify(t));
+  chk(reg0(entender(['Recarga claro 0990000012', '10'].join(SALTO))).datos.recarga.operadora === 'Claro', '"Recarga claro" también');
+  chk(reg0(entender(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO))).tipo === 'rst', 'un RST no cambia');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

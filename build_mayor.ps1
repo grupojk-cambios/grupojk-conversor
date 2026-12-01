@@ -588,6 +588,16 @@ function entenderBloque(bloque){
     }
   }
 
+  // RECARGA DE CELULAR en Ecuador ("Recarga tuenti / 099-123-4567 / Nombre / 20$"; Kelvin, 30/11: "es un pedido y va a ECUADOR sin %")
+  const operadoraRec = (b.match(/\b(tuenti|claro|movistar|cnt)\b/) || [])[1] || '';
+  const telsRec = tels.filter(t => /^(?:593)?0?9\d{8}$/.test(t));
+  if (!cuentaVE && telsRec.length && (/\brecarga(?:s|r)?\b/.test(b) || (operadoraRec && !/\bcuenta\b|\bbanco\b/.test(b)))){
+    const usdR = mon.usd !== null ? mon.usd : mon.sinMoneda;
+    return { tipo: 'beneficiario', pais: 'Ecuador', banco: null, monto_usd: usdR, monto_local: null, moneda: 'USD',
+             datos: { cuentas: [], cedulas, telefonos: telsRec, correos: [], billetera: null, tasa: null, monto_sin_moneda: null,
+                      destino_sugerido: 'ECUADOR', candidatos: [], senales: ['Ecuador'],
+                      recarga: { operadora: operadoraRec ? operadoraRec[0].toUpperCase() + operadoraRec.slice(1) : null, telefono: telsRec[0] } }, bloque };
+  }
   // EFECTIVO EN VENEZUELA (MONEY): sin cuenta; quien recibe (telefono 04xx), la ciudad y quien envia (28/11)
   const ef = efectivoDe(bloque, b, { cuentaVE, pagoMovil, ibans, largos, cedulas, tels });
   if (ef) return ef;
@@ -1583,6 +1593,13 @@ function destinosBinance(texto){
 function pedidoEnDolares(g, ped, texto, forma, por){
   if (g === 'EURO') return pedidoEnEuros(ped, texto, forma, por);
   if (g === 'MONEY') return pedidoEnEfectivo(ped, texto);
+  // RECARGA de celular (Kelvin, 30/11): va a ECUADOR SIN %: se cobra lo mismo que se recarga
+  if (ped.datos && ped.datos.recarga){
+    const rec = ped.datos.recarga, m = ped.monto_usd > 0 ? ped.monto_usd : null;
+    const notasR = m ? [] : ['⚠️ Sin monto: falta que diga de cuánto es la recarga.\n➡️ al cliente (si en 3 min no lo manda): "' + TEXTO_PEDIR_MONTO + '"'];
+    return { msgs: [String(texto || '').trim(), [fmt2(m), nombre.toUpperCase(), fmt2(m)].join('\n')], notas: notasR,
+             info: ['Recarga ' + (rec.operadora || 'de celular') + ' (sin %).'], cobrado: m, entregar: m };
+  }
   const notas = [], info = [];
   // (el monto que salio del PAGO del cliente es lo COBRADO, en cualquier caja: 30/11)
   const dePago = !!(ped.datos && ped.datos.monto_de_pago);
@@ -2067,7 +2084,7 @@ else if (grupo.tipo === 'cliente'){
     const forma = cp.forma;
     notas.push(...cp.notas);
     let vista, pedidoCaja = null;
-    const rec = (caja === 'ECUADOR') ? reciboEcuador(pedidos[0], textoPedido) : null;
+    const rec = (caja === 'ECUADOR' && !(pedidos[0].datos && pedidos[0].datos.recarga)) ? reciboEcuador(pedidos[0], textoPedido) : null;
     if (rec){
       // ---------- RECIBO: el cliente abono en otra moneda y se le paga en $ en Ecuador: sin %, solo el NOMBRE (Kelvin, 28/11) ----------
       vista = '📦 PAGO DE UN RECIBO' + cabecera + ' → iría a ECUADOR (sin %, ' + rec.por + '):\n' + nombre.toUpperCase() + '\n' + rec.texto
