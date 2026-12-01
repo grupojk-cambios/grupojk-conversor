@@ -234,15 +234,16 @@ for (let i = 0; i < entradas.length; i++){
   let acc = null;
   try { acc = $('__NODO_ENVIOS__').itemMatching(i).json; } catch(e){ continue; }
   const r = entradas[i].json || {};
-  const id = (r.key && r.key.id) || (r.data && r.data.key && r.data.key.id) || '';
+  const id = (acc && acc.vigila && acc.vigila.mensaje_id_fijo) || (r.key && r.key.id) || (r.data && r.data.key && r.data.key.id) || '';
   if (!acc || !acc.vigila || !id || r.error) continue;
   const recibido = Date.parse(acc.vigila.recibido);
   const sinAlerta = !!acc.vigila.sinAlerta;
   const v = vigenciaDe(acc.vigila.banco, recibido) || (sinAlerta && recibido > 0 ? { venceMs: recibido + 24 * 3600000, alertaMs: recibido + 24 * 3600000 } : null);
   if (!v) continue;
   const iso = ms => new Date(ms).toISOString();
-  const fila = { banco: String(acc.vigila.banco).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(), grupo_jid: acc.jid, mensaje_id: id, resumen: acc.vigila.resumen || '',
-                 recibido_en: iso(recibido), vence_en: iso(v.venceMs), alerta_en: iso(v.alertaMs), origen: 'bot' };
+  const grupoJidVig = (acc.vigila && acc.vigila.grupo_jid) || acc.jid;
+  const fila = { banco: String(acc.vigila.banco).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(), grupo_jid: grupoJidVig, mensaje_id: id, resumen: acc.vigila.resumen || '',
+                 recibido_en: iso(recibido), vence_en: iso(v.venceMs), alerta_en: iso(v.alertaMs), origen: acc.vigila.origen || 'bot' };
   if (sinAlerta){ fila.alerta_enviada_en = iso(recibido); fila.alerta_resultado = 'no_aplica_rct'; }
   out.push({ json: fila });
 }

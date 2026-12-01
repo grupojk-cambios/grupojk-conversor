@@ -925,6 +925,14 @@ if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
+// Una FOTO pegada en un grupo de BANCO (ej. Pacifico, Bolivares Efectivo, Pichincha...): puede ser un RST en foto sin monto en texto.
+// Se lee con "Leer Pago" para sacar el monto y anotarlo en vigilancia_rst_mayor (asi suma en el corte/reporte al reaccionar ✅).
+if (grupo.tipo === 'destino' && fila.tipo === 'captura' && !esCorte(grupo, fila) && !esCierreDia(grupo, fila) && !esRecibido(grupo, fila)) {
+  const gNom = quitar(grupo.nombre);
+  if (/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares)\b/.test(gNom)) {
+    return [{ json: { motivo: 'foto', cabecera: '' } }];
+  }
+}
 // Reporte / cierre TOTAL del dia en el grupo de un banco ("reporte del dia" / "cierre del dia"):
 if (esCierreDia(grupo, fila)) return [{ json: { motivo: 'cierre_dia', cabecera: '' } }];
 // Un cobrador pide su CORTE en el grupo de su banco ("corte hasta aqui"): se le dice cuanto cobro desde su ultimo corte (27/11).
@@ -2330,6 +2338,23 @@ else if (grupo.tipo === 'cliente'){
                       nota: 'recibido por ' + quienRecibe + ' (corte de ' + fmt2(total) + '$)', mensaje_id: fila.mensaje_id });
     }
   }
+} else if (grupo.tipo === 'destino' && fila.tipo === 'captura'){
+  // ---------- FOTO DE RST EN GRUPO DE BANCO (ej. Pacifico, Bolivares Efectivo): leer monto con IA y anotar en vigilancia ----------
+  // Solo si la IA leyo un monto en USD (> 0) de un RST o comprobante; asi cuando el cobrador reacciona ✅ suma en el corte/reporte.
+  const tipoF = String((FOTO && FOTO.tipo) || '').toLowerCase();
+  const monF = String((FOTO && FOTO.moneda) || 'USD').toUpperCase();
+  const montoF = Number(FOTO && FOTO.monto);
+  if (!FOTO || (tipoF !== 'rst' && tipoF !== 'comprobante') || !(montoF > 0) || (monF && monF !== 'USD' && monF !== 'USDT')) return [];
+  const monto = Math.round(montoF * 100) / 100;
+  const gNorm = quitar(grupo.nombre);
+  const bancoM = gNorm.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares)\b/);
+  const banco = bancoM ? bancoM[1] : gNorm.split(/\s+/)[0] || 'banco';
+  const recibido = fila.fecha_mensaje || new Date().toISOString();
+  const tieneVig = ['pichincha', 'pacifico', 'guayaquil', 'produbanco', 'bolivariano', 'jep'].indexOf(banco) !== -1;
+  const resumen = String(grupo.nombre || banco).toUpperCase() + ' ' + fmt2(monto) + '$ (foto)';
+  const vista = '📷 Foto RST leída en ' + String(grupo.nombre || banco).toUpperCase() + ': *' + fmt2(monto) + '$* (anotada para el reporte/corte al marcar ✅).';
+  envios.push({ etapa: 'foto_banco', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista,
+                vigila: { banco, recibido, resumen, mensaje_id_fijo: fila.mensaje_id, grupo_jid: grupo.grupo_jid, sinAlerta: !tieneVig, origen: 'foto_ia' } });
 } else if (grupo.tipo === 'destino' && pub && pub.cliente_jid && datos.cita_id){
   // ---------- el banco responde a UNA publicacion nuestra ----------
   // (solo existe si el bot publico de verdad; si el modo volvio a 'ensayo', no se manda nada)
@@ -2379,7 +2404,9 @@ if (!real){
   // sigue esperando la respuesta. Un "si" en ensayo deja la fila en 'ensayo' (no se publico nada de verdad).
   const anotar = filaEditada || estadoFila === 'confirmar_banco' || (pendiente && respuesta === 'no');
   // El contador de "sin banco" SI se anota en ensayo: asi la vista previa muestra el recordatorio firme cuando toca.
+  const vigFoto = (envios.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
   return [{ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '',
+                    vigila: vigFoto || undefined,
                     redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined } }];
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
@@ -2387,7 +2414,8 @@ const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign
 const soloVista = envios.filter(e => e.soloEnsayo);
 if (soloVista.length){
   const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + soloVista.map(e => e.vista).join('\n\n');
-  salida.push({ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: estadoFila || 'ensayo', grupo_destino: grupoDestinoFila } });
+  const vigSolo = (soloVista.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
+  salida.push({ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: estadoFila || 'ensayo', grupo_destino: grupoDestinoFila, vigila: vigSolo || undefined } });
 }
 // (despues de armar TODA la salida: un mensaje que solo trae un pedido sale solo con la vista previa, y ahi van tambien)
 if (redisSiempre.length && salida.length) salida[0].json.redisSet = (salida[0].json.redisSet || []).concat(redisSiempre);
@@ -2425,7 +2453,7 @@ if (!b64) return [{ json: { sinImagen: true } }];
 return [{ json: { mimetype: $json.mimetype || 'image/jpeg' }, binary: { data: { data: b64, mimeType: $json.mimetype || 'image/jpeg', fileName: 'pago.jpg' } } }];
 '@
 $PROMPT_LEER_PAGO = @'
-Esta imagen la envio un cliente MAYORISTA de una casa de cambio de Ecuador (Cambios JK) en su grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es una cedula o un documento de identidad de una persona: {"tipo": "cedula"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
+Esta imagen la envio un cliente MAYORISTA o el equipo de una casa de cambio de Ecuador (Cambios JK) en un grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es un retiro sin tarjeta / codigo de retiro / RST (ej. Banco del Pacifico, Pichincha, Guayaquil, Produbanco, Bolivariano, Solidario, JEP, con monto en dolares y codigo/telefono/cedula): {"tipo": "rst", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD", "banco": "<banco>", "codigo": "<codigo si se ve>"}. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es una cedula o un documento de identidad de una persona: {"tipo": "cedula"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
 '@
 $armarCorteCode = @'
 // El corte que pidio un cobrador ("corte hasta aqui", 27/11): "Decidir Publicacion" lo trae en el campo "cortes". Se guarda en
