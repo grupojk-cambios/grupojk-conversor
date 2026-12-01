@@ -75,10 +75,42 @@ for (const r of filas.slice(0, 25)){                    // si hubiera mas, el re
   if (!nombreGrupo){ silencioso(r, 'sin_grupo'); continue; }       // el grupo no esta en la tabla: no se le escribe
   out.push({ json: { jid: r.grupo_jid, texto: TEXTO_ALERTA, citar: r.mensaje_id, texto_sin_cita: '(' + resumen + ')\n' + TEXTO_ALERTA, fila_id: r.id, resultado: 'enviada', cobro: r.cobro } });
 }
-return out;
+return out.map(o => Object.assign({ pairedItem: { item: 0 } }, o));
 '@
 $armarAlertasCode = $armarAlertasCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__VIGENCIA_COMUN__', $vigenciaJs)
 $armarAlertasCode = $armarAlertasCode.Replace('__MODO_ALERTAS__', $ALERTAS_MODO).Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
+
+# ===================== CODIGO: PREPARAR MARCA (01/12) =====================
+# Une cada respuesta de Evolution (o fila silenciosa) con su fila_id, resultado y cobro antes de "Marcar Alerta",
+# evitando depender de $("Armar Alertas").item en Supabase cuando vencen 2+ RST en el mismo ciclo de 2 minutos.
+$prepararMarcaCode = @'
+const items = $input.all();
+let armadas = [];
+try { armadas = $('Armar Alertas').all().map(i => i.json || {}); } catch(e){ armadas = []; }
+const enviables = armadas.filter(a => !a.sinEnvio);
+const usados = new Set();
+const out = [];
+for (let i = 0; i < items.length; i++){
+  const j = items[i].json || {};
+  if (j.fila_id){
+    out.push({ json: { fila_id: j.fila_id, alerta_resultado: j.resultado || 'vencido', cobro: j.cobro || 'pendiente' } });
+    continue;
+  }
+  const txtEnviado = (j.message && (j.message.conversation || (j.message.extendedTextMessage || {}).text)) || '';
+  let src = txtEnviado ? enviables.find(a => !usados.has(a.fila_id) && (a.texto === txtEnviado || a.texto_sin_cita === txtEnviado)) : null;
+  if (!src){
+    const pi = items[i].pairedItem;
+    const idx = Array.isArray(pi) ? (pi[0] && pi[0].item) : (pi && pi.item);
+    if (typeof idx === 'number' && enviables[idx] && !usados.has(enviables[idx].fila_id)) src = enviables[idx];
+  }
+  if (!src) src = enviables.find(a => !usados.has(a.fila_id)) || enviables[i] || armadas[i] || null;
+  if (src && src.fila_id){
+    usados.add(src.fila_id);
+    out.push({ json: { fila_id: src.fila_id, alerta_resultado: j.error ? 'error' : (src.resultado || 'enviada'), cobro: src.cobro || 'pendiente' } });
+  }
+}
+return out;
+'@
 
 $nota = @'
 ## Mayor: alertas de vencimiento (FASE 3)
@@ -163,14 +195,18 @@ $nodes = @(
     credentials = $evoHeaderCred
   },
   [ordered]@{
+    parameters = @{ jsCode = $prepararMarcaCode }
+    id = 'e3f4a5b6-0011-4d00-8d00-mayoralert011'; name = 'Preparar Marca'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1584,300)
+  },
+  [ordered]@{
     # Anota el resultado. Solo toca filas que siguen pendientes: si alguien la marco cobrada en este instante, no se pisa.
     parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'string'
-                    filterString = '={{ "id=eq." + $("Armar Alertas").item.json.fila_id + "&cobro=in.(pendiente,no_cobrado)" }}'; dataToSend = 'defineBelow'
+                    filterString = '={{ "id=eq." + $json.fila_id + "&cobro=in.(pendiente,no_cobrado)" }}'; dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @(
                       @{ fieldId = 'alerta_enviada_en'; fieldValue = '={{ new Date().toISOString() }}' },
-                      @{ fieldId = 'alerta_resultado'; fieldValue = '={{ $json.error ? "error" : $("Armar Alertas").item.json.resultado }}' },
-                      @{ fieldId = 'cobro'; fieldValue = '={{ $("Armar Alertas").item.json.cobro }}' } ) } }
-    id = 'e3f4a5b6-0010-4d00-8d00-mayoralert010'; name = 'Marcar Alerta'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1584,300)
+                      @{ fieldId = 'alerta_resultado'; fieldValue = '={{ $json.alerta_resultado }}' },
+                      @{ fieldId = 'cobro'; fieldValue = '={{ $json.cobro }}' } ) } }
+    id = 'e3f4a5b6-0010-4d00-8d00-mayoralert010'; name = 'Marcar Alerta'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1760,300)
     onError = 'continueRegularOutput'; credentials = $supaCred
   }
 )
@@ -183,14 +219,15 @@ $connections = [ordered]@{
   'Armar Alertas'       = @{ main = @( ,@( @{ node='Se Envia?'; type='main'; index=0 } ) ) }
   'Se Envia?'           = @{ main = (
       @( ,@( @{ node='Enviar Alerta'; type='main'; index=0 } ) ) +
-      @( ,@( @{ node='Marcar Alerta'; type='main'; index=0 } ) )
+      @( ,@( @{ node='Preparar Marca'; type='main'; index=0 } ) )
     ) }
   'Enviar Alerta'       = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
   'Fallo la Cita?'      = @{ main = (
       @( ,@( @{ node='Reenviar sin Cita'; type='main'; index=0 } ) ) +
-      @( ,@( @{ node='Marcar Alerta'; type='main'; index=0 } ) )
+      @( ,@( @{ node='Preparar Marca'; type='main'; index=0 } ) )
     ) }
-  'Reenviar sin Cita'   = @{ main = @( ,@( @{ node='Marcar Alerta'; type='main'; index=0 } ) ) }
+  'Reenviar sin Cita'   = @{ main = @( ,@( @{ node='Preparar Marca'; type='main'; index=0 } ) ) }
+  'Preparar Marca'      = @{ main = @( ,@( @{ node='Marcar Alerta'; type='main'; index=0 } ) ) }
 }
 
 $wf = [ordered]@{

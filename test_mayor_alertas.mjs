@@ -292,5 +292,27 @@ console.log('=== 6) LA MAÑANA: pide al cobrador de JEP que vaya al cajero y ano
 }
 
 console.log('');
+console.log('=== 7) PREPARAR MARCA (01/12): 2+ alertas en el mismo ciclo marcan TODAS sus filas ===');
+{
+  const prep = (items, armadas) => new Function('$input', '$', code(alertas, 'Preparar Marca'))(
+    { all: () => items },
+    n => { if (n === 'Armar Alertas') return { all: () => armadas.map(json => ({ json })) }; throw new Error(n); }
+  ).map(i => i.json);
+  const armadas = [
+    { fila_id: 101, resultado: 'ensayo', cobro: 'pendiente', texto: '🧪 ENSAYO — 13:20 (PICHINCHA 100$)' },
+    { fila_id: 102, resultado: 'ensayo', cobro: 'pendiente', texto: '🧪 ENSAYO — 13:21 (PICHINCHA 350$)' }
+  ];
+  // Evolution devuelve las dos respuestas (incluso en distinto orden o sin pairedItem): cada una debe mapear a su fila_id
+  const res = prep([
+    { json: { message: { conversation: '🧪 ENSAYO — 13:21 (PICHINCHA 350$)' } } },
+    { json: { message: { conversation: '🧪 ENSAYO — 13:20 (PICHINCHA 100$)' } } }
+  ], armadas);
+  chk(res.length === 2 && res[0].fila_id === 102 && res[1].fila_id === 101 && res.every(r => r.alerta_resultado === 'ensayo'),
+      'dos alertas en el mismo ciclo: Preparar Marca devuelve ambos fila_id (102 y 101) sin perder el segundo', '-> ' + JSON.stringify(res));
+  const sil = prep([{ json: { sinEnvio: true, fila_id: 205, resultado: 'vencido', cobro: 'vencido' } }], []);
+  chk(sil.length === 1 && sil[0].fila_id === 205 && sil[0].alerta_resultado === 'vencido', 'fila silenciosa (vencido): pasa directo con su fila_id');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
