@@ -1086,8 +1086,11 @@ console.log('=== 22) PROTOCOLO DE PEDIDOS (27/11): BINANCE y ZELLE en 2 mensajes
   chk(t.indexOf('CLIENTE PRUEBA' + SALTO + 'CUENTA' + SALTO) !== -1 && /⚠️ Calculó con el precio CUENTA, pero normalmente paga RST/.test(t), 'la tasa manda, pero si no es lo de siempre lo avisa', '-> ' + JSON.stringify(t));
   // Colombia: en la hoja la RST y la de cuenta son iguales: la tasa no dice nada; manda lo de la operadora
   const CO = ['Nequi 3000000001', 'Pedro Prueba', '100$', '327.360 cop'].join(SALTO);
-  chk(/ahí la tasa RST y la de cuenta son iguales/.test(previa(correr(CO, CON()))), 'Colombia (RST = cuenta en la hoja): lo dice');
-  chk(previa(correr(CO, CON(VISTAS_RST))).indexOf('CLIENTE PRUEBA' + SALTO + 'RST' + SALTO) !== -1, '...y usa lo de la operadora');
+  // Regla 1.5 (Kelvin, 30/11): Colombia en la hoja solo tiene "Margen Envio Mayor" -> es POR CUENTA, sin preguntar
+  t = previa(correr(CO, CON()));
+  chk(t.indexOf('CLIENTE PRUEBA' + SALTO + 'CUENTA' + SALTO) !== -1 && /solo tiene precio por cuenta \(regla 1\.5\)/.test(t), 'Colombia (solo "Margen Envio Mayor" en la hoja): CUENTA, sin preguntar (regla 1.5)', '-> ' + JSON.stringify(t));
+  chk(previa(correr(CO, CON(VISTAS_RST))).indexOf('CLIENTE PRUEBA' + SALTO + 'CUENTA' + SALTO) !== -1, '...aunque la operadora lo haya pasado como RST');
+  chk(previa(correr(VE(['100$']), CON())).indexOf('RST o CUENTA (?)') !== -1, 'Venezuela (tiene "Margen Mayor X RST"): sigue averiguando');
   // lo que aprende el lector de los grupos de paises
   const PAIS = { tipo: 'destino', nombre: 'VENEZUELA', grupo_jid: '120363000000000009@g.us', operadora_whatsapp: '593990000003' };
   let f = entender(['ROSA PR', 'RST', '', 'Banco de Venezuela', '01020000000000000001', 'Maria Prueba', '100$'].join(SALTO), { numero: '593990000003' }, PAIS);

@@ -1317,7 +1317,12 @@ function comoPaga(ped, texto, caja){
   const habito = formaDeHabito();
   const esperado = (manual === 'RST' || manual === 'CUENTA') ? manual : (habito && habito.clara ? habito.forma : '');
   let forma = '', por = '';
-  if (t && t.forma){ forma = t.forma; por = 'por la tasa que usó: ' + t.usada + (t.volumen ? ' (la de $1,000+)' : ''); }
+  // Regla 1.5 del protocolo (Kelvin, 30/11): si en la hoja ese pais/caja SOLO tiene "Margen Envio Mayor" (sin "Margen Mayor X RST"
+  // ni "Margen Mayor 1000"), el precio es POR CUENTA y no se pregunta. Si tiene esas columnas, se averigua como siempre.
+  const filaH = caja ? paisDeLaHoja(caja) : filaDeLaHoja(ped && ped.pais);
+  const soloCuenta = !!filaH && !tieneTasaMayorRST(filaH) && !tieneTasaMayorVolumen(filaH);
+  if (soloCuenta){ forma = 'CUENTA'; por = 'en la hoja ' + filaH.nombre.trim() + ' solo tiene precio por cuenta (regla 1.5)'; }
+  else if (t && t.forma){ forma = t.forma; por = 'por la tasa que usó: ' + t.usada + (t.volumen ? ' (la de $1,000+)' : ''); }
   else if (manual === 'RST' || manual === 'CUENTA'){ forma = manual; por = 'lo anotó Kelvin en grupos_mayor'; }
   else if (habito && habito.clara){ forma = habito.forma; por = 'así lo pasa siempre la operadora (' + habito.veces + ' de ' + habito.de + ')'; }
   if (t && t.noCuadra) notas.push('⚠️ Calculó a ' + t.usada + ': no cuadra con la tasa RST (' + t.rst + ') ni con la de cuenta (' + t.cuenta + ') de la hoja.');
