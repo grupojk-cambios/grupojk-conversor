@@ -190,8 +190,9 @@ console.log('=== 5) El workflow del mayor ===');
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true
       && gm.parameters.tableId === 'movimientos_mayor' && gm.parameters.operation === 'create' && gm.onError === 'continueRegularOutput'
-      && JSON.stringify(sale('Decidir Publicacion')) === '["Enviar","Armar Movimientos","Armar Corte","Armar Entrega"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]',
-      'el saldo: lee saldo_mayor y anota en movimientos_mayor (Decidir Publicacion -> Armar Movimientos -> Guardar Movimientos)');
+      && JSON.stringify(sale('Decidir Publicacion')) === '["Enviar","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
+      && JSON.stringify(sale('Armar Anulacion')) === '["Anular Movimiento"]' && nodo(mayor, 'Anular Movimiento').parameters.tableId === 'movimientos_mayor' && nodo(mayor, 'Anular Movimiento').onError === 'continueRegularOutput',
+      'el saldo: lee saldo_mayor y anota/anula en movimientos_mayor (Decidir Publicacion -> Armar Movimientos/Armar Anulacion)');
   // el corte del cobrador (27/11): lee corte_pendiente SOLO si el mensaje es un corte, y guarda el corte en cortes_cobradores
   const cc = nodo(mayor, 'Corte del Cobrador'), gc = nodo(mayor, 'Guardar Corte');
   const ge = nodo(mayor, 'Guardar Entrega');

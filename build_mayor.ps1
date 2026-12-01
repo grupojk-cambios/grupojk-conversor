@@ -225,9 +225,11 @@ function numerosLargos(b){
   // pedidos 27/11): si el renglon es solo numeros y al quitar los separadores quedan 20 digitos que empiezan por 01, es UNA cuenta.
   b = String(b).split('\n').map(l => { const d = l.replace(/[\s.\-]/g, ''); return (/^[\d\s.\-]+$/.test(l.trim()) && /^01\d{18}$/.test(d)) ? d : l; }).join('\n');
   for (const m of b.matchAll(/(?<![\d.,])(\d{4}(?: \d{4}){3,})(?!\d)/g)) out.push(m[1].replace(/ /g, ''));
+  // Celulares de Colombia (Nequi/Daviplata) con +57 o espacios ("+57 321 3813056", "321 381 3056") -> 10 digitos 3xxxxxxxxx (01/12)
+  for (const m of b.matchAll(/(?<![\d.,])(?:\+?57[ \-]?)?(3\d{2})[ \-]?(\d{3})[ \-]?(\d{4})(?!\d)/g)) out.push(m[1] + m[2] + m[3]);
   const resto = b.replace(/\d{4}(?: \d{4}){3,}/g, ' ');
   for (const m of resto.matchAll(/\d+(?:[-.]\d+)*/g)){ const d = m[0].replace(/[-.]/g, ''); if (d.length >= 8) out.push(d); }
-  return out;
+  return [...new Set(out)];
 }
 // Telefonos de Ecuador (0991749886, 098 715 8373, +593 98 758 2320) y de Venezuela (04245089184, 0424-5089184).
 function telefonosDe(b){
@@ -883,6 +885,13 @@ function esRecibido(grupo, fila){
   return !!grupo && grupo.tipo === 'destino' && !!fila && puedeConfirmarCaja(grupo, fila)
     && !!(fila.datos && fila.datos.cita_id) && t.length > 0 && t.length <= 60 && /\brecibid[oa]s?\b/.test(t);
 }
+// "anular" / "no cayo" / "reboto" / "devuelto" / "se regreso" de Kelvin/operadora citando un pago o pedido en el grupo del cliente (01/12):
+function esAnularMovimiento(grupo, fila){
+  const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  return !!grupo && grupo.tipo === 'cliente' && !!fila && puedeConfirmarCaja(grupo, fila)
+    && !!(fila.datos && fila.datos.cita_id) && t.length > 0 && t.length <= 60
+    && /\b(anular|anulado|no\s+cayo|no\s+llego|reboto|rebotado|devuelto|devolvio|se\s+regreso|regreso|reversado|reverso)\b/.test(t);
+}
 // "si", "sí", "siii", "claro", "correcto", "👍" = 'si' | "no", "nop", "negativo" = 'no' | lo demas = ''. Solo mensajes CORTOS:
 // un "no tengo el codigo todavia, ya se lo paso" no es contestar la pregunta. "no se" (no sé) tampoco.
 function respuestaSiNo(texto){
@@ -930,6 +939,8 @@ const cabeceraCliente = String(fila.cliente_nombre || '').normalize('NFD').repla
 // Cerrar o liberar tasa en el grupo de un cliente mayorista (30/11):
 if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabecera: cabeceraCliente } }];
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
+// Anular un pago que reboto/no cayo o un pedido cancelado citandolo (Kelvin/operadora, 01/12):
+if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimiento', cabecera: cabeceraCliente } }];
 if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
@@ -1360,6 +1371,7 @@ let CORTE = null;
 try { const c = $('Corte del Cobrador').first().json || {}; CORTE = c.error ? { error: true } : c; } catch(e){ CORTE = null; }
 const cortes = [];                 // el corte de ESTE mensaje (se guarda en cortes_cobradores: el proximo corte empieza aqui)
 const entregas = [];               // el "recibido" de ESTE mensaje (se guarda en entregas_cobradores)
+const anulaciones = [];            // pagos/pedidos citados con "no cayo" / "anular" (estado -> 'anulado' en movimientos_mayor)
 const nuevos = [];                 // los movimientos de ESTE mensaje (se anotan y se usan para el saldo)
 const diaEcuador = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000).toISOString().slice(0, 10);
 function anotar(tipo, forma, monto, detalle, msgId){
@@ -1684,6 +1696,25 @@ else if (esLiberarTasa(grupo, fila)){
   redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
   const texto = '🔓 Tasa cerrada liberada. Los próximos pedidos van con la tasa vigente.';
   envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + (grupo.nombre || nombre) + ' (liberar tasa): "' + texto + '"' });
+}
+else if (esAnularMovimiento(grupo, fila)){
+  // ---------- ANULAR PAGO QUE REBOTO / PEDIDO CANCELADO (Kelvin / operadora, 01/12) ----------
+  const citaId = String(datos.cita_id || '');
+  anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: citaId });
+  const afectados = SALDO.hoy.filter(m => m && String(m.mensaje_id || '') === citaId);
+  let vista;
+  if (afectados.length){
+    const r2 = v => Math.round(v * 100) / 100;
+    const restantes = SALDO.hoy.filter(m => !afectados.includes(m));
+    const d = cuentasDelDia(restantes);
+    const delta = afectados.reduce((a, m) => a + (m.tipo === 'pedido' ? Number(m.monto_usd) : -Number(m.monto_usd)), 0);
+    const desc = afectados.map(m => (m.tipo === 'pago' ? 'Pago' : 'Pedido') + ' ' + fmt2(Number(m.monto_usd)) + '$ (' + (m.detalle || '') + ')').join('; ');
+    vista = '🗑️ Movimiento anulado ("' + String(fila.texto || '').trim().slice(0, 40) + '"): ' + desc
+      + '\n💰 Hoy: pagó ' + fmt2(r2(d.pagos)) + '$ · pidió ' + fmt2(r2(d.pedidos)) + '$ → ' + (d.saldo >= 0 ? 'le sobran ' + fmt2(r2(d.saldo)) : 'le faltan ' + fmt2(r2(-d.saldo))) + '$ · corrido: ' + conSigno(r2(SALDO.corrido + delta));
+  } else {
+    vista = '🗑️ Anulación aplicada ("' + String(fila.texto || '').trim().slice(0, 40) + '") al mensaje citado ' + citaId.slice(-6) + ': si tenía movimiento en movimientos_mayor quedó en estado anulado.';
+  }
+  envios.push({ etapa: 'anulacion', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
 }
 else if (esCerrarTasa(grupo, fila)){
   // ---------- CERRAR TASA (Mayor, 30/11): cliente = 30 min | equipo = 1h (o "por Xh / X min") ----------
@@ -2429,7 +2460,7 @@ if (!real){
   const vigFoto = (envios.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
   return [{ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '',
                     vigila: vigFoto || undefined,
-                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined } }];
+                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined } }];
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
@@ -2447,6 +2478,8 @@ if (nuevos.length && salida.length) salida[0].json.movimientos = nuevos;
 if (cortes.length && salida.length) salida[0].json.cortes = cortes;
 // y la entrega del cobrador ("Armar Entrega" -> "Guardar Entrega")
 if (entregas.length && salida.length) salida[0].json.entregas = entregas;
+// y las anulaciones de movimientos ("Armar Anulacion" -> "Anular Movimiento")
+if (anulaciones.length && salida.length) salida[0].json.anulaciones = anulaciones;
 return salida;
 '@
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -2499,6 +2532,20 @@ for (const it of $input.all()){
     if (!e || !e.mensaje_id || vistos.has(e.mensaje_id)) continue;
     vistos.add(e.mensaje_id);
     out.push({ json: e });
+  }
+}
+return out;
+'@
+$armarAnulacionCode = @'
+// Anulacion de pagos/pedidos ("no cayo", "reboto", "anular", 01/12): "Decidir Publicacion" trae { grupo_jid, mensaje_id } en "anulaciones".
+const out = [], vistos = new Set();
+for (const it of $input.all()){
+  for (const a of ((it.json || {}).anulaciones || [])){
+    if (!a || !a.grupo_jid || !a.mensaje_id) continue;
+    const k = a.grupo_jid + '|' + a.mensaje_id;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push({ json: a });
   }
 }
 return out;
@@ -2851,6 +2898,19 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
+    # Anulacion de pagos/pedidos citados con "no cayo" / "reboto" / "anular" (01/12).
+    parameters = @{ jsCode = $armarAnulacionCode }
+    id = 'c1d2e3f4-0043-4b00-8b00-mayor0000043'; name = 'Armar Anulacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-580)
+  },
+  [ordered]@{
+    # Marca estado='anulado' en movimientos_mayor por grupo_jid + mensaje_id citado.
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'movimientos_mayor'; filterType = 'string'
+                    filterString = '={{ "grupo_jid=eq." + $json.grupo_jid + "&mensaje_id=eq." + $json.mensaje_id + "&estado=eq.ok" }}'; dataToSend = 'defineBelow'
+                    fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = 'anulado' } ) } }
+    id = 'c1d2e3f4-0044-4b00-8b00-mayor0000044'; name = 'Anular Movimiento'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-580)
+    onError = 'continueRegularOutput'; credentials = $supaCred
+  },
+  [ordered]@{
     parameters = @{ jsCode = $decidirPublicacionCode }
     id = 'c1d2e3f4-0013-4b00-8b00-mayor0000013'; name = 'Decidir Publicacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3256,300)
   },
@@ -2973,10 +3033,11 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='Enviar'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='Enviar'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 } ) ) }
   'Armar Movimientos'      = @{ main = @( ,@( @{ node='Guardar Movimientos'; type='main'; index=0 } ) ) }
   'Armar Corte'            = @{ main = @( ,@( @{ node='Guardar Corte'; type='main'; index=0 } ) ) }
   'Armar Entrega'          = @{ main = @( ,@( @{ node='Guardar Entrega'; type='main'; index=0 } ) ) }
+  'Armar Anulacion'        = @{ main = @( ,@( @{ node='Anular Movimiento'; type='main'; index=0 } ) ) }
   'Enviar'                 = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
   'Fallo la Cita?'         = @{ main = (
       @( ,@( @{ node='Reenviar sin Cita'; type='main'; index=0 } ) ) +

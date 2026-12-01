@@ -1638,6 +1638,19 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
   q = correr('', { modo: 'real', grupo: G_GYE, extra: { imagen: true }, foto: { tipo: 'comprobante', monto: 120, moneda: 'USD', banco: 'Guayaquil' } });
   chk(q.envios.length === 1 && q.envios[0].vigila && q.envios[0].vigila.origen === 'manual' && /120\$ \(foto\)/.test(q.envios[0].vigila.resumen),
       'foto RST en grupo de banco: se anota en vigilancia con origen="manual" y resumen "120$ (foto)"', '-> ' + JSON.stringify(q.envios[0] && q.envios[0].vigila));
+  // 7) Nequi con +57 y espacio ("+57 321 0000001") -> reconocido como pedido a COLOMBIA (01/12)
+  const PAISES_CO = [{ grupo_jid: '120363000000000599@g.us', nombre: 'COLOMBIA', tipo: 'destino', activo: true }];
+  q = correr(['+57 321 0000001', 'Cédula 10000001', 'Nequi', '', '294,400', '89.14$'].join(SALTO), CON({ destinos: DESTINOS.concat(PAISES_CO) }));
+  chk(q.envios.length === 1 && /iría a COLOMBIA/.test(q.envios[0].texto) && q.envios[0].movimientos && q.envios[0].movimientos[0].monto_usd === 89.14,
+      'Nequi con +57 y espacio: se lee como pedido a COLOMBIA y se anota 89.14$ en saldo', '-> ' + JSON.stringify(q.envios));
+  // 8) Kelvin/operadora cita un pago con "no cayó" -> anula el movimiento y recalcula saldo (01/12)
+  const saldoConRebote = { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 53.56, hoy: [{ id: 910, fecha: new Date().toISOString(), tipo: 'pago', forma: 'cuenta', monto_usd: 53.56, detalle: 'foto de pago', mensaje_id: 'MSG_REBOTE1' }] };
+  q = correr('no cayó', CON({ extra: { fromMe: true, cita: 'MSG_REBOTE1' }, saldo: saldoConRebote }));
+  chk(q.envios.length === 1 && q.envios[0].anulaciones && q.envios[0].anulaciones[0].mensaje_id === 'MSG_REBOTE1' && /Movimiento anulado/.test(q.envios[0].texto) && /pagó 0\$/.test(q.envios[0].texto),
+      'Kelvin cita pago con "no cayó": emite anulacion y recalcula saldo a 0$', '-> ' + JSON.stringify(q.envios));
+  // cliente (no equipo) escribiendo "anular" citando un mensaje -> ignorado
+  q = correr('anular', CON({ extra: { cita: 'MSG_REBOTE1' }, saldo: saldoConRebote }));
+  chk(!q.pasa, 'un cliente escribiendo "anular" NO puede anular movimientos', '-> pasa=' + q.pasa);
 }
 
 console.log('');
