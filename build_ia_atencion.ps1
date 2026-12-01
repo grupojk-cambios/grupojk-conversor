@@ -1271,8 +1271,9 @@ const todasRepetidas = capturas.length > 0 && capturas.every(c => c.clase === 'r
 // $10 pero la cuenta dice $15" -> la manda de nuevo con $10).
 // Cada cuenta lleva dos montos: 'monto' (el que tenga: "$10", o en la moneda del deposito) para saber
 // si trae monto, y 'enMoneda' (solo en la moneda del deposito) para sumarla y compararla con el deposito.
-function depurarCuentas(msgs){
+function depurarCuentas(msgs, conservarRepetidas){
   const gana = {};
+  const extras = [];
   msgs.forEach((m, i) => {
     let bl = bloquesDeCuentas([m], '', '', '', null).map(b => b.texto);
     if (!bl.length) bl = [String((m && m.texto) || '')];
@@ -1281,11 +1282,16 @@ function depurarCuentas(msgs){
       const monto = (monedaDep && monedaDep !== 'USD' && enMoneda !== null) ? enMoneda : (montoDelBloque(texto) !== null ? montoDelBloque(texto) : enMoneda);
       const clave = datosDe(texto).sort().join('|') || normal(texto);
       const g = gana[clave], con = monto !== null;
+      const item = { i, con, largo: texto.length, monto, enMoneda, vip: /\bvip\b/i.test(texto) };
+      if (conservarRepetidas && g && con && g.con) {
+        extras.push(item);
+        continue;
+      }
       const corrige = g && con && g.con && Math.abs(monto - g.monto) >= 0.01;
-      if (!g || (con && !g.con) || corrige || (con === g.con && texto.length >= g.largo)) gana[clave] = { i, con, largo: texto.length, monto, enMoneda, vip: /\bvip\b/i.test(texto) };
+      if (!g || (con && !g.con) || corrige || (con === g.con && texto.length >= g.largo)) gana[clave] = item;
     }
   });
-  const cuentas = Object.keys(gana).map(k => gana[k]);
+  const cuentas = Object.keys(gana).map(k => gana[k]).concat(extras);
   return { mensajes: msgs.filter((m, i) => cuentas.some(c => c.i === i)).map(m => ({ id: m.id || '', texto: m.texto })), cuentas };
 }
 const capturasOp = capturasGuardadas.concat(nuevas);
@@ -1333,6 +1339,15 @@ if (!cuentasAhora.length && diceQueYaPasaCuenta(textoAhora)) {
 }
 let depuradas = depurarCuentas(cuentaGuardada.concat(cuentasAhora));
 let cuadre = cuadreDe(depuradas.cuentas);
+// Dos o mas envios distintos a la MISMA cuenta (ej. $35 VIP + $60 con depositos $36 + $60 = $96):
+// si al depurar por numero de cuenta no cuadra, probamos conservando todos los envios con monto.
+if (cuadre && !cuadre.cuadra){
+  const todas = depurarCuentas(cuentaGuardada.concat(cuentasAhora), true);
+  if (todas.cuentas.length > depuradas.cuentas.length){
+    const cTodas = cuadreDe(todas.cuentas);
+    if (cTodas && cTodas.cuadra){ depuradas = todas; cuadre = cTodas; }
+  }
+}
 // Ya se le dijo que no cuadraba y ahora manda las cuentas de nuevo: si las que manda AHORA, solas,
 // dan lo mismo que el deposito, son las buenas y reemplazan a las de antes (ej. tenia dos cuentas
 // de $10 y $5 con un deposito de $10, y ahora manda solo la de $10).
