@@ -54,7 +54,7 @@ for (const r of filas) {
   lineasResumen.push('• ' + nom + ': ' + fmt2(montoCobrar) + '$' + extraAyer + extraTope);
 
   if (MODO === 'real' && r.publicar === true) {
-    const msgCliente = 'Hola buenas tardes. Te recordamos que tienes un saldo pendiente de hoy por ' + fmt2(montoCobrar) + '$. Por favor envíanos el pago antes del cierre para mantener tu línea de fiado activa. ¡Gracias!';
+    const msgCliente = 'Hola buenas tardes. Te recordamos que tienes un saldo pendiente de hoy por ' + fmt2(montoCobrar) + '$. Por favor envíanos el pago antes del cierre para mantener tu línea de crédito activa. ¡Gracias!';
     out.push({ json: { jid: r.grupo_jid, texto: msgCliente } });
   }
 }
