@@ -2376,7 +2376,7 @@ else if (grupo.tipo === 'cliente'){
   const resumen = String(grupo.nombre || banco).toUpperCase() + ' ' + fmt2(monto) + '$ (foto)';
   const vista = '📷 Foto RST leída en ' + String(grupo.nombre || banco).toUpperCase() + ': *' + fmt2(monto) + '$* (anotada para el reporte/corte al marcar ✅).';
   envios.push({ etapa: 'foto_banco', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista,
-                vigila: { banco, recibido, resumen, mensaje_id_fijo: fila.mensaje_id, grupo_jid: grupo.grupo_jid, sinAlerta: !tieneVig, origen: 'foto_ia' } });
+                vigila: { banco, recibido, resumen, mensaje_id_fijo: fila.mensaje_id, grupo_jid: grupo.grupo_jid, sinAlerta: !tieneVig, origen: 'manual' } });
 } else if (grupo.tipo === 'destino' && pub && pub.cliente_jid && datos.cita_id){
   // ---------- el banco responde a UNA publicacion nuestra ----------
   // (solo existe si el bot publico de verdad; si el modo volvio a 'ensayo', no se manda nada)

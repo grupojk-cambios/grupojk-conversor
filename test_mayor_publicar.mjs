@@ -1633,6 +1633,11 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
   q = correr('A cómo tienen los bolívares?', CON());
   chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Venezuela/.test(q.envios[0].texto) && /RST:/.test(q.envios[0].texto) && /Por cuenta:/.test(q.envios[0].texto),
       '"A cómo tienen los bolívares?": responde RST y Por cuenta de Venezuela (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  // 6) Foto RST en grupo de banco (01/12): origen debe ser 'manual' (no 'foto_ia') para que Supabase no rechace el INSERT
+  const G_GYE = { grupo_jid: '120363000000000111@g.us', nombre: 'GUAYAQUIL', tipo: 'destino', activo: true, publicar: true };
+  q = correr('', { modo: 'real', grupo: G_GYE, extra: { imagen: true }, foto: { tipo: 'comprobante', monto: 120, moneda: 'USD', banco: 'Guayaquil' } });
+  chk(q.envios.length === 1 && q.envios[0].vigila && q.envios[0].vigila.origen === 'manual' && /120\$ \(foto\)/.test(q.envios[0].vigila.resumen),
+      'foto RST en grupo de banco: se anota en vigilancia con origen="manual" y resumen "120$ (foto)"', '-> ' + JSON.stringify(q.envios[0] && q.envios[0].vigila));
 }
 
 console.log('');
