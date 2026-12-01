@@ -1282,7 +1282,7 @@ function depurarCuentas(msgs, conservarRepetidas){
       const monto = (monedaDep && monedaDep !== 'USD' && enMoneda !== null) ? enMoneda : (montoDelBloque(texto) !== null ? montoDelBloque(texto) : enMoneda);
       const clave = datosDe(texto).sort().join('|') || normal(texto);
       const g = gana[clave], con = monto !== null;
-      const item = { i, con, largo: texto.length, monto, enMoneda, vip: /\bvip\b/i.test(texto) };
+      const item = { i, con, largo: texto.length, monto, enMoneda, vip: /\bvip\b/i.test(texto), clave };
       if (conservarRepetidas && g && con && g.con) {
         extras.push(item);
         continue;
@@ -1341,11 +1341,31 @@ let depuradas = depurarCuentas(cuentaGuardada.concat(cuentasAhora));
 let cuadre = cuadreDe(depuradas.cuentas);
 // Dos o mas envios distintos a la MISMA cuenta (ej. $35 VIP + $60 con depositos $36 + $60 = $96):
 // si al depurar por numero de cuenta no cuadra, probamos conservando todos los envios con monto.
+// Si mando 1 solo deposito y pego la MISMA cuenta con el MISMO monto 2 veces sin aclarar, le preguntamos primero.
+let pedirConfirmarRepetida = null;
 if (cuadre && !cuadre.cuadra){
   const todas = depurarCuentas(cuentaGuardada.concat(cuentasAhora), true);
   if (todas.cuentas.length > depuradas.cuentas.length){
     const cTodas = cuadreDe(todas.cuentas);
-    if (cTodas && cTodas.cuadra){ depuradas = todas; cuadre = cTodas; }
+    if (cTodas && cTodas.cuadra){
+      let montoRep = null;
+      const porClave = {};
+      for (const c of todas.cuentas){
+        if (!c.clave || c.monto === null) continue;
+        const prev = porClave[c.clave];
+        if (prev && prev.some(m => Math.abs(m - c.monto) < 0.01)) { montoRep = c.monto; break; }
+        (porClave[c.clave] = prev || []).push(c.monto);
+      }
+      const textoNormRep = String(textoAhora || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ');
+      const aclaroMisma = /\b(misma\s+cuenta|dos\s+(envios|depositos|transferencias)|ambos\s+a\s+la\s+misma|los\s+dos\s+a\s+la\s+misma)\b/.test(textoNormRep);
+      const yaPreguntoRep = !!(op.confirmarRepetida && vigente(op.confirmarRepetida));
+      const confirmoRep = aclaroMisma || (yaPreguntoRep && !cuentasAhora.length && (esAfirmacion(textoAhora) || /\b(si|sip|correcto|exacto|confirmo|afirmativo|claro|asi\s+es|van\s+los\s+dos)\b/.test(textoNormRep)));
+      if (capturasOp.length === 1 && montoRep !== null && !confirmoRep){
+        pedirConfirmarRepetida = { monto: montoRep, mensajes: todas.mensajes, moneda: cTodas.moneda };
+      } else {
+        depuradas = todas; cuadre = cTodas;
+      }
+    }
   }
 }
 // Ya se le dijo que no cuadraba y ahora manda las cuentas de nuevo: si las que manda AHORA, solas,
@@ -1370,6 +1390,7 @@ let estado = 'nada';
 if (todasRepetidas) estado = 'repetido';
 // Los datos corregidos que pidio la operadora: sin captura de por medio (si manda otra captura, es otra operacion).
 else if (corregir && cuentasAhora.length && !capturasOp.length) estado = 'correccion';
+else if (capturasOp.length && pedirConfirmarRepetida) estado = 'confirmar_repetida';
 else if (capturasOp.length && cuentasOp.length) estado = faltaMonto ? 'falta_monto' : ((cuadre && !cuadre.cuadra) ? 'no_cuadra' : 'completo');
 else if (capturasOp.length && propuestaNueva) estado = 'confirmar_cuenta';
 else if (capturasOp.length) estado = 'falta_cuenta';
@@ -1419,6 +1440,12 @@ function confirmaMontos(t){
   return /(^| )(esta bien|estan bien|asi esta bien|asi es|es asi|son correctos|es correcto|esta correcto|estan correctos|todo bien|son esos|ese es|esos son)( |$)/.test(w.join(' '));
 }
 let pasoNoCuadra = '', escalarAhora = false;
+if (estado === 'confirmar_repetida' && pedirConfirmarRepetida){
+  const montoRepTxt = montoTexto(pedirConfirmarRepetida.monto, pedirConfirmarRepetida.moneda);
+  NOTA.confirmar_repetida = 'el cliente mando un deposito pero pego la misma cuenta dos veces por ' + montoRepTxt
+    + '. NO se procesa todavia. Responde SOLO: "Veo que mandaste la misma cuenta dos veces por ' + montoRepTxt
+    + ' 🙏 ¿Van los dos envíos a esa misma cuenta o te faltó pasar la otra?"';
+}
 if (estado === 'no_cuadra'){
   const mon = cuadre.moneda;
   const dep = montoTexto(cuadre.deposito, mon), suma = montoTexto(cuadre.suma, mon);
@@ -1496,13 +1523,17 @@ if (estado === 'completo'){
   // reconocerlas si las vuelve a mandar.
   const recordar = capturasGuardadas.concat(capturas.filter(c => c.clase !== 'repetida'));
   nueva.hechos = hechos.concat(recordar.map(huellaDeposito));
-} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra'){
+} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida'){
   nueva.capturas = capturasOp.map(c => ({ id: c.id, texto: c.texto, ts: c.ts, ref: c.ref, monto: c.monto, huella: c.huella,
                                          banco: c.banco || '', destino: c.destino || '',
                                          hasta: (typeof c.hasta === 'number') ? c.hasta : venceEn(c.ts || ahora) }));
   if (propuestaNueva) nueva.cuentaPropuesta = propuestaNueva;
-  // Falta el monto, o no cuadra: las cuentas quedan guardadas; cuando las corrija, reemplazan a estas.
+  // Falta el monto, no cuadra, o cuenta repetida por confirmar: las cuentas quedan guardadas.
   if (estado === 'falta_monto' || estado === 'no_cuadra') nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
+  if (estado === 'confirmar_repetida' && pedirConfirmarRepetida) {
+    nueva.cuenta = { mensajes: pedirConfirmarRepetida.mensajes, ts: ahora, hasta: venceEn(ahora) };
+    nueva.confirmarRepetida = { ts: ahora, hasta: venceEn(ahora) };
+  }
 } else if (estado === 'falta_captura'){
   nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
 } else if (estado === 'correccion'){
