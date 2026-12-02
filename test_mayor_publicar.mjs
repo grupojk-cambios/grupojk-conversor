@@ -1711,5 +1711,49 @@ console.log('=== 34) RECARGA DE CELULAR (Kelvin, 30/11): es un pedido a ECUADOR 
 }
 
 console.log('');
+console.log('=== 34) REVISION DEL 01/12: la cuenta con espacios ("744 5011 8731") y el celular de Venezuela con espacios ===');
+{
+  const r = t => reg0(entender(t));
+  let x = r(['744 5011 8731', 'AHORROS', 'MONICA PRUEBA', 'CC 1000000001', 'PESOS: 79.290,62', '$24,01'].join(SALTO));
+  chk(x && x.tipo === 'beneficiario' && JSON.stringify(x.datos.cuentas) === '["74450118731"]' && x.monto_usd === 24.01 && x.pais === 'Colombia' && x.datos.destino_sugerido === 'COLOMBIA',
+      'una cuenta de Colombia en bloques con espacios ("744 5011 8731") + "CC" + "PESOS": UNA cuenta, pedido a COLOMBIA (antes no se leía)', '-> ' + JSON.stringify(x && { tipo: x.tipo, cuentas: x.datos.cuentas, usd: x.monto_usd, pais: x.pais }));
+  x = r(['Banco Pichincha', '2200000001 Ana Prueba', 'CI 1700000001', 'monto: 21$'].join(SALTO));
+  chk(x && x.pais !== 'Colombia', '"CI" (cédula de Ecuador/Venezuela) no es "CC": no se vuelve Colombia');
+  x = r(['Pichincha', 'Código: 5478', '099 123 4567', 'Monto: $200'].join(SALTO));
+  chk(x && x.tipo === 'rst' && x.datos.telefono === '0991234567', 'un RST con el teléfono "099 123 4567" sigue siendo RST (el teléfono no se vuelve cuenta)');
+  x = r(['Guayaquil', '0990000031', '2345 6543', '500'].join(SALTO));
+  chk(x && x.tipo === 'rst' && x.datos.codigos.length === 2, 'Guayaquil con los 2 códigos en un renglón ("2345 6543", 8 dígitos): siguen siendo 2 códigos', '-> ' + JSON.stringify(x && x.datos.codigos));
+  x = r(['Pago movil', '0102', '0414 123 4567', 'V-20000005', '1500 bs'].join(SALTO));
+  chk(x && x.pais === 'Venezuela' && x.datos.pago_movil === true && !(x.datos.cuentas || []).includes('04141234567'), 'pago móvil con el celular "0414 123 4567": es el teléfono, no una cuenta', '-> ' + JSON.stringify(x && { pais: x.pais, pm: x.datos.pago_movil, cuentas: x.datos.cuentas }));
+  // José García (01/12): alguien de su lado escribe SIN telefono (WhatsApp solo manda su LID "123@lid"; el de prueba es 123)
+  {
+    const SIN_TEL = { numero: '' };
+    const G_LID = Object.assign({}, GRUPO, { operador_extra_whatsapp: '593990000009,123' });
+    let f = entender('hola', SIN_TEL, G_LID);
+    chk(f && f.autor_rol === 'operador_extra', 'autor SIN teléfono cuyo LID está en operador_extra_whatsapp (con coma): es su operador extra', '-> ' + JSON.stringify(f && [f.autor_rol, f.autor_numero]));
+    f = entender('hola', SIN_TEL);
+    chk(f && f.autor_rol === 'otro', '...y si el LID no está anotado: sigue siendo "otro"');
+    f = entender('hola', { numero: '593990000009' }, G_LID);
+    chk(f && f.autor_rol === 'operador_extra', 'el operador extra de antes (el 1ro de la lista) se sigue reconociendo');
+    f = entender('hola', { numero: '593990000002' }, Object.assign({}, GRUPO, { cliente_whatsapp: '593990000001, 593990000002' }));
+    chk(f && f.autor_rol === 'cliente', 'cliente_whatsapp con 2 números: el 2do también es el cliente');
+    const q = correr(['Banco Pichincha', '2200000001 Ana Prueba', 'CI 1700000001', 'monto: 21$'].join(SALTO), { extra: SIN_TEL, grupo: G_LID });
+    chk(q.pasa && q.envios.some(e => /📦 PEDIDO/.test(e.texto || '')), '...y su pedido ya sale en la vista previa (antes no, por ser "otro")');
+  }
+  // 2da linea por COMO PAGO HOY (Kelvin, 01/12: Nubia "paga por zelle" = CUENTA)
+  const PAISES = [{ grupo_jid: '120363000000000950@g.us', nombre: 'VENEZUELA', tipo: 'destino', activo: true }];
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const HOY = pagos => ({ destinos: DESTINOS.concat(PAISES), saldo: { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0,
+    hoy: pagos.map(([forma, monto], i) => ({ id: 1400 + i, fecha: new Date((1795000000 + n + 1) * 1000 - (60 - i) * 60000).toISOString(), tipo: 'pago', forma, monto_usd: monto, detalle: forma === 'rst' ? 'RST Pichincha' : 'foto de pago', mensaje_id: 'Q' + i })) } }.saldo });
+  const VE = ['Banco de Venezuela', '01020000000000000001', 'Maria Prueba', 'CI 10000001', '100$'].join(SALTO);
+  let t = previa(correr(VE, HOY([['cuenta', 300]])));
+  chk(/MARIA|CLIENTE PRUEBA\nCUENTA\n/.test(t) && /así pagó hoy \(1 de 1 pagos por cuenta\/Zelle\)/.test(t), 'pagó hoy por Zelle (foto): la 2da línea es CUENTA', '-> ' + JSON.stringify(t));
+  t = previa(correr(VE, HOY([['rst', 300]])));
+  chk(/CLIENTE PRUEBA\nRST\n/.test(t), 'pagó hoy con RST: RST');
+  t = previa(correr(VE, HOY([['rst', 100], ['cuenta', 200], ['cuenta', 50]])));
+  chk(/CLIENTE PRUEBA\nCUENTA\n/.test(t), 'pagó de las dos formas: la que más usó (2 por cuenta de 3)');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

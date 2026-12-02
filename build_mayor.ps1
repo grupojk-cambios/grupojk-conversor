@@ -117,14 +117,19 @@ const PISTA = (function(){
 })();
 
 // ---------- quien escribio ----------
+// A veces WhatsApp manda al autor SOLO con su "LID" (un numero interno "...@lid"), sin su telefono (01/12: en el grupo de José García,
+// José o su operadora salen asi, con el nombre "."). Por eso cliente_whatsapp / operador_extra_whatsapp / operadora_whatsapp de
+// grupos_mayor pueden traer VARIOS numeros separados por coma, y tambien ese LID (los numeros van en sql/privado, nunca aqui).
 function quienEscribio(){
   if (llave.fromMe === true) return { rol: 'kelvin', numero: '' };       // Kelvin (el bot no escribe en la Fase 1)
-  const candidato = [llave.participantAlt, llave.participant, llave.remoteJidAlt].map(x => String(x || '')).find(x => /@s\.whatsapp\.net$/.test(x)) || '';
-  const numero = digitos(candidato);
+  const ids = [llave.participantAlt, llave.participant, llave.remoteJidAlt].map(x => String(x || ''));
+  const numero = digitos(ids.find(x => /@s\.whatsapp\.net$/.test(x)) || '');
+  const lid = digitos(ids.find(x => /@lid$/.test(x)) || '');
+  const es = campo => String(campo || '').split(/[,;\s]+/).filter(Boolean).some(n => (numero && mismoNumero(numero, n)) || (lid && mismoNumero(lid, n)));
   let rol = 'otro';
-  if (numero && mismoNumero(numero, grupo.operadora_whatsapp)) rol = 'operadora';
-  else if (numero && mismoNumero(numero, grupo.cliente_whatsapp)) rol = 'cliente';
-  else if (numero && mismoNumero(numero, grupo.operador_extra_whatsapp)) rol = 'operador_extra';
+  if (es(grupo.operadora_whatsapp)) rol = 'operadora';
+  else if (es(grupo.cliente_whatsapp)) rol = 'cliente';
+  else if (es(grupo.operador_extra_whatsapp)) rol = 'operador_extra';
   return { rol, numero };
 }
 const autor = quienEscribio();
@@ -223,7 +228,14 @@ function numerosLargos(b){
   const out = [];
   // Una cuenta de Venezuela sola en su renglon con espacios o guiones donde caigan ("0102 05182300 0007 2054", protocolo de
   // pedidos 27/11): si el renglon es solo numeros y al quitar los separadores quedan 20 digitos que empiezan por 01, es UNA cuenta.
-  b = String(b).split('\n').map(l => { const d = l.replace(/[\s.\-]/g, ''); return (/^[\d\s.\-]+$/.test(l.trim()) && /^01\d{18}$/.test(d)) ? d : l; }).join('\n');
+  b = String(b).split('\n').map(l => {
+    const t = l.trim(), d = l.replace(/[\s.\-]/g, '');
+    if (/^[\d\s.\-]+$/.test(t) && /^01\d{18}$/.test(d)) return d;
+    // Una cuenta de 10 a 13 digitos SOLA en su renglon, en bloques de 3 o 4 con espacios ("744 5011 8731", Bancolombia de Oriana,
+    // 01/12): es UN numero. (Hasta 13: "9650 098 715 8373" son 14 = una clave y un telefono, y esos no se juntan.)
+    if (/^\d{3,4}(?: \d{3,4}){1,3}$/.test(t) && d.length >= 10 && d.length <= 13) return d;
+    return l;
+  }).join('\n');
   for (const m of b.matchAll(/(?<![\d.,])(\d{4}(?: \d{4}){3,})(?!\d)/g)) out.push(m[1].replace(/ /g, ''));
   // Celulares de Colombia (Nequi/Daviplata) con +57 o espacios ("+57 321 3813056", "321 381 3056") -> 10 digitos 3xxxxxxxxx (01/12)
   for (const m of b.matchAll(/(?<![\d.,])(?:\+?57[ \-]?)?(3\d{2})[ \-]?(\d{3})[ \-]?(\d{4})(?!\d)/g)) out.push(m[1] + m[2] + m[3]);
@@ -237,6 +249,8 @@ function telefonosDe(b){
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2]);
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{3})[ -](\d{3,4})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3] + m[4]);
   for (const m of b.matchAll(/(?<![\d.,])(04(?:12|14|16|24|26))[ -]?(\d{7})(?!\d)/g)) out.push(m[1] + m[2]);
+  // y "0414 123 4567", "+58 416-123-45-67" (los de RX_TEL_VE, 01/12: si no, con espacios parecian un numero de cuenta)
+  for (const m of b.matchAll(RX_TEL_VE)) out.push('0' + m[1] + m[2] + m[3] + m[4]);
   // "099 1234567" (3 + 7): asi lo escriben varios clientes y no se leia (revision del 27/11: "falta el teléfono" sin faltar).
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{7})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3]);
   return [...new Set(out)];
@@ -370,6 +384,8 @@ function paisDe(b, ctx){
   const senales = [];
   if (ctx.cuentaVE || ctx.pagoMovil || ctx.cuentaVEmala || /banesco|bicentenario|bancamiga|\bbnc\b|banco de venezuela|\bbdv\b|provincial/.test(b)) senales.push('Venezuela');
   if (/nequi|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos/.test(b)) senales.push('Colombia');
+  // "CC" (cedula de ciudadania, el documento de Colombia) + el monto en "pesos" = Colombia (Oriana, 01/12: "CC ... / PESOS: 79.290,62")
+  else if (/(?:^|\n|\s)c\.?\s?c\.?\s*[:.]?\s*\d/.test(b) && /\bpesos\b/.test(b)) senales.push('Colombia');
   if (/\bpix\b|\bbrl\b|reais|\bcpf\b/.test(b)) senales.push('Brasil');
   // (Scotiabank, DNI, Falabella y Mercado Pago estan en varios paises: son SENALES_DEBILES, 28/11)
   if (/\byape\b|\bplin\b|\bbcp\b|interbank|\bcci\b|\bsoles\b/.test(b)) senales.push('Perú');
@@ -1321,6 +1337,17 @@ function cajaDeHabito(){
   const h = loDeSiempre('caja', ['BINANCE', 'ZELLE']);
   return h ? { caja: h.valor, veces: h.veces, de: h.de, clara: h.clara } : null;
 }
+// ---------- COMO PAGO HOY (Kelvin, 01/12: "ella casi siempre es por cuenta, porque paga por zelle") ----------
+// Si el cliente pago HOY con RST, la 2da linea es RST; si pago por Zelle / transferencia (la foto de su pago), es CUENTA. Manda sobre
+// el habito de la operadora (que a veces se equivoca). Si pago de las dos formas, la que mas uso (empate: la del ultimo pago).
+function formaPorPago(){
+  const pagos = SALDO.hoy.concat(nuevos).filter(m => m && m.tipo === 'pago' && (m.forma === 'rst' || m.forma === 'cuenta'))
+    .sort((a, b) => (Date.parse(a.fecha) || 0) - (Date.parse(b.fecha) || 0));
+  if (!pagos.length) return null;
+  const rst = pagos.filter(m => m.forma === 'rst').length, cta = pagos.length - rst;
+  const forma = rst > cta ? 'RST' : cta > rst ? 'CUENTA' : (pagos[pagos.length - 1].forma === 'rst' ? 'RST' : 'CUENTA');
+  return { forma, veces: forma === 'RST' ? rst : cta, de: pagos.length };
+}
 function comoPaga(ped, texto, caja){
   const notas = [];
   const t = formaPorTasa(ped, texto, caja);
@@ -1335,6 +1362,7 @@ function comoPaga(ped, texto, caja){
   if (soloCuenta){ forma = 'CUENTA'; por = 'en la hoja ' + filaH.nombre.trim() + ' solo tiene precio por cuenta (regla 1.5)'; }
   else if (t && t.forma){ forma = t.forma; por = 'por la tasa que usó: ' + t.usada + (t.volumen ? ' (la de $1,000+)' : ''); }
   else if (manual === 'RST' || manual === 'CUENTA'){ forma = manual; por = 'lo anotó Kelvin en grupos_mayor'; }
+  else if (formaPorPago()){ const fp = formaPorPago(); forma = fp.forma; por = 'así pagó hoy (' + fp.veces + ' de ' + fp.de + ' pagos ' + (fp.forma === 'RST' ? 'con RST' : 'por cuenta/Zelle') + ')'; }
   else if (habito && habito.clara){ forma = habito.forma; por = 'así lo pasa siempre la operadora (' + habito.veces + ' de ' + habito.de + ')'; }
   if (t && t.noCuadra) notas.push('⚠️ Calculó a ' + t.usada + ': no cuadra con la tasa RST (' + t.rst + ') ni con la de cuenta (' + t.cuenta + ') de la hoja.');
   if (t && t.forma && esperado && esperado !== t.forma) notas.push('⚠️ Calculó con el precio ' + t.forma + ', pero normalmente paga ' + esperado + '.');

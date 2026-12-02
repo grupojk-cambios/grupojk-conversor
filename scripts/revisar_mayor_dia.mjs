@@ -67,7 +67,8 @@ function leerGrupos() {
   const carpeta = path.join(raiz, 'sql', 'privado');
   const grupos = new Map();
   if (!fs.existsSync(carpeta)) return grupos;
-  const rx = /\(\s*'([^']+@g\.us)'\s*,\s*'((?:[^']|'')*)'\s*,\s*'(cliente|tasas|destino)'\s*,\s*(?:null|'(\d*)')\s*,\s*(?:null|'(\d*)')\s*,\s*(?:null|'(\d*)')\s*\)/g;
+  // (los numeros pueden ser varios separados por coma, y un LID: grupo de José García, 01/12)
+  const rx = /\(\s*'([^']+@g\.us)'\s*,\s*'((?:[^']|'')*)'\s*,\s*'(cliente|tasas|destino)'\s*,\s*(?:null|'([\d,]*)')\s*,\s*(?:null|'([\d,]*)')\s*,\s*(?:null|'([\d,]*)')\s*\)/g;
   for (const f of fs.readdirSync(carpeta).filter(x => /^mayor_.*\.sql$/.test(x)).sort()) {
     const txt = fs.readFileSync(path.join(carpeta, f), 'utf8');
     for (const m of txt.matchAll(rx)) grupos.set(m[1], { grupo_jid: m[1], nombre: m[2].replace(/''/g, "'"), tipo: m[3], cliente_whatsapp: m[4] || null, operador_extra_whatsapp: m[5] || null, operadora_whatsapp: m[6] || null, activo: true, publicar: true });
