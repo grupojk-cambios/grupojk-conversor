@@ -22,8 +22,8 @@
 # ============================================================================
 $ErrorActionPreference = 'Stop'
 
-$MINUTOS_RECORDAR = 5                            # cuanto espera antes de recordarle al cliente
-$MINUTOS_AVISAR = 5                              # y despues cuanto mas, antes de avisar al grupo
+$MINUTOS_RECORDAR = 10                           # cuanto espera antes de recordarle al cliente
+$MINUTOS_AVISAR = 20                             # y despues cuanto mas, antes de avisar al grupo (total 30 min)
 $GRUPO_AVISOS = '120363413942097019@g.us'        # grupo "Notificaciones Clientes"
 $GRUPO_OPERACIONES = '593961230380-1601657528@g.us'   # grupo de TRANSFERIR
 
@@ -78,14 +78,22 @@ $avisoTransferirCode = $avisoTransferirCode.Replace('__COMUN__', $comunJs)
 
 # ===================== CODIGO: DECIDIR RECORDATORIO (a los 5 minutos) =====================
 $decidirRecordatorioCode = @'
-// A los 5 minutos: si todavia no lo arreglo (y no paso a un asesor), se le recuerda al cliente.
-// Si ya se le pidio la captura del otro deposito, se le recuerda eso.
+// A los 10 minutos: si todavia no lo arreglo (y no paso a un asesor), se le recuerda al cliente.
+// Si deposito > suma (esta pasando varias cuentas por partes), le recuerda cuanto falta por asignar.
 __COMUN__
 const nc = marcaVigente('Redis Leer Operacion');
 if (!nc || nc.paso === 'escalado' || !ent.jid) return [];
-const texto = (nc.paso === 'pidio_captura')
-  ? 'Por favor envíame la captura del otro depósito para poder procesar tu operación 🙏'
-  : 'Por favor confírmame los montos de las cuentas para poder procesar tu operación 🙏';
+let texto = '';
+if (nc.paso === 'pidio_captura') {
+  texto = 'Por favor envíame la captura del otro depósito para poder procesar tu operación 🙏';
+} else if (typeof nc.deposito === 'number' && typeof nc.suma === 'number' && nc.deposito > nc.suma) {
+  const mon = nc.moneda || ent.moneda || 'USD';
+  const falta = montoTexto(Math.round((nc.deposito - nc.suma) * 100) / 100, mon);
+  const dep = montoTexto(nc.deposito, mon);
+  texto = 'Te faltan ' + falta + ' por asignar del depósito de ' + dep + ', pásame la(s) cuenta(s) que falte(n) porfa 🙏';
+} else {
+  texto = 'Por favor confírmame los montos de las cuentas para poder procesar tu operación 🙏';
+}
 return [{ json: { jid: String(ent.jid), texto } }];
 '@
 $decidirRecordatorioCode = $decidirRecordatorioCode.Replace('__COMUN__', $comunJs)

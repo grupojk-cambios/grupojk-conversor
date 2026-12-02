@@ -1461,10 +1461,10 @@ if (estado === 'no_cuadra'){
       NOTA.no_cuadra = varias
         ? ('el cliente esta pasando varias cuentas para su deposito de ' + dep + ': ya lleva ' + suma + ' y le faltan ' + faltaAsignar
            + ' por asignar. NO se procesa hasta completar. Responde SOLO: "Recibida 👍 Llevas ' + suma + ' de ' + dep
-           + ', te faltan ' + faltaAsignar + '. Pásame la(s) que falte(n) porfa."')
+           + ', te faltan ' + faltaAsignar + '."')
         : ('el cliente mando una cuenta por ' + suma + ' para su deposito de ' + dep + ': le faltan ' + faltaAsignar
-           + ' por asignar (puede estar pasando varias cuentas por partes). NO se procesa hasta completar. Responde SOLO: "Recibí esa cuenta por '
-           + suma + ' 👍 Te faltan ' + faltaAsignar + ' del depósito de ' + dep + '. Pásame las demás cuentas porfa (o dime si el monto era otro)."');
+           + ' por asignar (puede estar pasando varias cuentas por partes). NO se procesa hasta completar. Responde SOLO: "Recibida ('
+           + suma + ') 👍 Te faltan ' + faltaAsignar + ' de ' + dep + ', pásame las demás porfa."');
     } else {
       NOTA.no_cuadra = 'el deposito es de ' + dep + ' pero ' + dicen + ': NO cuadra y NO se procesa todavia. Responde SOLO: "Disculpa, tu depósito es de '
         + dep + ' pero ' + dicen + ' 🙏 ¿Me confirmas los montos? Si alguno está mal, envíame ' + lasCuentas + ' con el monto correcto."';
@@ -1691,6 +1691,42 @@ if (ultima && msUltima && (ahora - msUltima) <= DIAS_ULTIMA_OPERACION * 86400000
     txt += 'EN PROCESO (ya esta con la operadora; falta que mande el comprobante).';
   }
   contextoOperaciones = txt;
+}
+
+// ===== PERFIL AUTOMATICO DE HABITOS DEL CLIENTE (DETAL) =====
+// Se calcula solo desde su historial real en Supabase (transacciones_detal_por_whatsapp) para que el bot
+// sepa como suele enviar cada cliente (varias cuentas por deposito, VIP, banco de pago, destino) y conteste mas corto.
+if ((!base.modo || base.modo === 'detal') && historial.length){
+  const validas = historial.filter(r => r.estado !== 'cancelada' && r.estado !== 'repetida');
+  if (validas.length){
+    const porOp = {};
+    const bancos = {};
+    let nVipOps = 0, nBs = 0, nCol = 0;
+    for (const r of validas){
+      const k = r.id_msg_captura || String(r.id);
+      porOp[k] = (porOp[k] || 0) + 1;
+      const bo = String(r.banco_origen || '').trim();
+      if (bo && !/no visible/i.test(bo)) bancos[bo] = (bancos[bo] || 0) + 1;
+      const txtCtas = listaDe(r.cuentas).map(c => String((c && c.texto) || '')).join(' ');
+      if (/\bvip\b/i.test(txtCtas)) nVipOps++;
+      if (/\b(ves|bolivares|pago\s*movil|mercantil|banesco|bdv|venezuela|provincial|bnc|0102|0105|0134|0108|0191)\b/i.test(txtCtas)) nBs++;
+      if (/\b(bancolombia|nequi|daviplata|davivienda|cop)\b/i.test(txtCtas)) nCol++;
+    }
+    const conteos = Object.values(porOp);
+    const maxCtas = Math.max.apply(null, conteos);
+    const opsVarias = conteos.filter(c => c > 1).length;
+    const bancoTop = Object.entries(bancos).sort((a, b) => b[1] - a[1])[0];
+    const rasgos = [];
+    if (opsVarias > 0) rasgos.push('suele dividir 1 deposito en varias cuentas (hasta ' + maxCtas + ' cuentas por envio; ten paciencia si las pasa de a poco)');
+    if (nVipOps > 0) rasgos.push('suele usar Tasa VIP');
+    if (bancoTop) rasgos.push('suele pagar por ' + bancoTop[0]);
+    if (nBs >= nCol && nBs > 0) rasgos.push('suele enviar a Venezuela (Bs)');
+    else if (nCol > 0) rasgos.push('suele enviar a Colombia');
+    if (rasgos.length){
+      const perfilTxt = 'HABITOS DE ESTE CLIENTE (usalo para entenderlo mejor y responder mas corto y al grano, sin mencionarle que lees su historial): ' + rasgos.join('; ') + '.';
+      contextoOperaciones = contextoOperaciones ? (contextoOperaciones + '\n' + perfilTxt) : perfilTxt;
+    }
+  }
 }
 
 // ===== FUERA DE HORARIO: LO QUE EL AGENTE TIENE QUE SABER =====
@@ -2252,7 +2288,7 @@ return [{ json: { modoPublicar: 'correccion', jid, nombre, publicacion: c.public
       promptType = 'define'
       options = [ordered]@{
         systemMessage = @'
-=Eres asistente de *Cambios JK🚛* por WhatsApp. RESPONDE EN MAXIMO 2-3 LINEAS, directo y humano. 1 emoji maximo (nunca 😊). NO repitas frases de cortesia.
+=Eres asistente de *Cambios JK🚛* por WhatsApp. RESPONDE EN MAXIMO 1-2 LINEAS, super corto, directo y al grano (si arriba ves HABITOS DE ESTE CLIENTE, usalos para entenderlo rapido y no preguntar cosas obvias). 1 emoji maximo (nunca 😊). NO repitas frases de cortesia.
 
 El cliente puede enviarte VARIOS mensajes juntos (separados por saltos de linea). Leelos todos y responde UNA sola vez, corto.
 
