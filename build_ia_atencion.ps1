@@ -1453,11 +1453,22 @@ if (estado === 'no_cuadra'){
   const dicen = varias ? ('las cuentas suman ' + suma) : ('la cuenta dice ' + suma);
   const lasCuentas = varias ? 'las cuentas' : 'la cuenta';
   const faltaPlata = cuadre.deposito < cuadre.suma;
+  const faltaAsignar = !faltaPlata ? montoTexto(Math.round((cuadre.deposito - cuadre.suma) * 100) / 100, mon) : '';
   const antes = noCuadraViejo ? (noCuadraViejo.paso || 'preguntado') : '';
   if (nuevas.length || cuentasAhora.length){
     pasoNoCuadra = (antes === 'escalado') ? 'escalado' : 'preguntado';
-    NOTA.no_cuadra = 'el deposito es de ' + dep + ' pero ' + dicen + ': NO cuadra y NO se procesa todavia. Responde SOLO: "Disculpa, tu depósito es de '
-      + dep + ' pero ' + dicen + ' 🙏 ¿Me confirmas los montos? Si alguno está mal, envíame ' + lasCuentas + ' con el monto correcto."';
+    if (!faltaPlata){
+      NOTA.no_cuadra = varias
+        ? ('el cliente esta pasando varias cuentas para su deposito de ' + dep + ': ya lleva ' + suma + ' y le faltan ' + faltaAsignar
+           + ' por asignar. NO se procesa hasta completar. Responde SOLO: "Recibida 👍 Llevas ' + suma + ' de ' + dep
+           + ', te faltan ' + faltaAsignar + '. Pásame la(s) que falte(n) porfa."')
+        : ('el cliente mando una cuenta por ' + suma + ' para su deposito de ' + dep + ': le faltan ' + faltaAsignar
+           + ' por asignar (puede estar pasando varias cuentas por partes). NO se procesa hasta completar. Responde SOLO: "Recibí esa cuenta por '
+           + suma + ' 👍 Te faltan ' + faltaAsignar + ' del depósito de ' + dep + '. Pásame las demás cuentas porfa (o dime si el monto era otro)."');
+    } else {
+      NOTA.no_cuadra = 'el deposito es de ' + dep + ' pero ' + dicen + ': NO cuadra y NO se procesa todavia. Responde SOLO: "Disculpa, tu depósito es de '
+        + dep + ' pero ' + dicen + ' 🙏 ¿Me confirmas los montos? Si alguno está mal, envíame ' + lasCuentas + ' con el monto correcto."';
+    }
   } else if (antes !== 'escalado' && confirmaMontos(textoAhora)){
     if (faltaPlata && antes !== 'pidio_captura'){
       pasoNoCuadra = 'pidio_captura';
@@ -1478,8 +1489,11 @@ if (estado === 'no_cuadra'){
       + 'Si pregunto otra cosa, respondelo; y recuerdale corto que envie la captura del otro deposito para poder procesar.';
   } else {
     pasoNoCuadra = 'preguntado';
-    NOTA.no_cuadra = 'todavia NO cuadra: el deposito es de ' + dep + ' y ' + dicen + ', y NO se procesa hasta que cuadre. Si pregunto otra cosa, respondelo; '
-      + 'y recuerdale corto que confirme los montos de ' + lasCuentas + ' o le mande ' + lasCuentas + ' con el monto correcto.';
+    NOTA.no_cuadra = !faltaPlata
+      ? ('todavia faltan ' + faltaAsignar + ' por asignar del deposito de ' + dep + ' (lleva ' + suma + '), y NO se procesa hasta completar. Si pregunto otra cosa, respondelo; '
+         + 'y recuerdale corto que te pase la(s) cuenta(s) que falte(n) por ' + faltaAsignar + ' (o que te avise si el monto era otro).')
+      : ('todavia NO cuadra: el deposito es de ' + dep + ' y ' + dicen + ', y NO se procesa hasta que cuadre. Si pregunto otra cosa, respondelo; '
+         + 'y recuerdale corto que confirme los montos de ' + lasCuentas + ' o le mande ' + lasCuentas + ' con el monto correcto.');
   }
 }
 // Fuera de horario la operacion completa NO se pasa a transferir: queda 'en_espera' (ver "Armar
