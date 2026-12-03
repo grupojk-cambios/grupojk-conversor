@@ -1651,6 +1651,28 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
   // cliente (no equipo) escribiendo "anular" citando un mensaje -> ignorado
   q = correr('anular', CON({ extra: { cita: 'MSG_REBOTE1' }, saldo: saldoConRebote }));
   chk(!q.pasa, 'un cliente escribiendo "anular" NO puede anular movimientos', '-> pasa=' + q.pasa);
+  // 9) Grupo COBROS (02/12): foto y textos de efectivo/vales se anotan sin alerta de vencimiento; resumenes con ✅🚛 se ignoran
+  const G_COBROS = { grupo_jid: '120363000000000199@g.us', nombre: '🪪COBROS💳', tipo: 'destino', activo: true, publicar: true };
+  q = correr('', { modo: 'real', grupo: G_COBROS, extra: { imagen: true }, foto: { tipo: 'comprobante', monto: 250, moneda: 'USD', banco: 'Efectivo' } });
+  chk(q.envios.length === 1 && q.envios[0].vigila && q.envios[0].vigila.banco === 'cobros' && q.envios[0].vigila.sinAlerta === true && q.envios[0].vigila.origen === 'manual',
+      'foto en grupo COBROS: se anota en vigilancia (banco="cobros", sinAlerta=true, origen="manual")', '-> ' + JSON.stringify(q.envios[0] && q.envios[0].vigila));
+  const vigCobros = txt => {
+    const f = entender(txt, { grupo: G_COBROS });
+    f.fecha_mensaje = new Date().toISOString();
+    return new Function('$', code('Vigilar Vencimiento'))(n => {
+      if (n === 'Decidir') return { first: () => ({ json: f }) };
+      if (n === 'Cuando lo Llama el Bot') return { first: () => ({ json: { grupo: G_COBROS } }) };
+      if (n === 'Guardar en Supabase') return { first: () => ({ json: { id: 1 } }) };
+      throw new Error(n);
+    }).map(i => i.json);
+  };
+  let vc = vigCobros('60\nIngreso prueba');
+  chk(vc.length === 1 && vc[0].banco === 'cobros' && /COBROS 60\$/.test(vc[0].resumen) && vc[0].alerta_resultado === 'no_aplica_rct',
+      'COBROS texto "60 / Ingreso prueba": se anota 60$ sin alerta de vencimiento', '-> ' + JSON.stringify(vc));
+  vc = vigCobros('Recibir 8k donde Prueba');
+  chk(vc.length === 1 && /COBROS 8000\$/.test(vc[0].resumen), 'COBROS texto "Recibir 8k": se anota 8000$', '-> ' + JSON.stringify(vc));
+  vc = vigCobros('360$ ✅🚛');
+  chk(vc.length === 0, 'COBROS resumen "360$ ✅🚛": no se anota como movimiento nuevo', '-> ' + JSON.stringify(vc));
 }
 
 console.log('');

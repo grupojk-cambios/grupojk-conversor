@@ -966,7 +966,7 @@ if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{
 // Se lee con "Leer Pago" para sacar el monto y anotarlo en vigilancia_rst_mayor (asi suma en el corte/reporte al reaccionar ✅).
 if (grupo.tipo === 'destino' && fila.tipo === 'captura' && !esCorte(grupo, fila) && !esCierreDia(grupo, fila) && !esRecibido(grupo, fila)) {
   const gNom = quitar(grupo.nombre);
-  if (/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares)\b/.test(gNom)) {
+  if (/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares|cobros)\b/.test(gNom)) {
     return [{ json: { motivo: 'foto', cabecera: '' } }];
   }
 }
@@ -2428,7 +2428,7 @@ else if (grupo.tipo === 'cliente'){
   if (!FOTO || (tipoF !== 'rst' && tipoF !== 'comprobante') || !(montoF > 0) || (monF && monF !== 'USD' && monF !== 'USDT')) return [];
   const monto = Math.round(montoF * 100) / 100;
   const gNorm = quitar(grupo.nombre);
-  const bancoM = gNorm.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares)\b/);
+  const bancoM = gNorm.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|bolivares|cobros)\b/);
   const banco = bancoM ? bancoM[1] : gNorm.split(/\s+/)[0] || 'banco';
   const recibido = fila.fecha_mensaje || new Date().toISOString();
   const tieneVig = ['pichincha', 'pacifico', 'guayaquil', 'produbanco', 'bolivariano', 'jep'].indexOf(banco) !== -1;
@@ -2689,11 +2689,32 @@ const fila = $('Decidir').first().json;
 const grupo = (($('Cuando lo Llama el Bot').first().json) || {}).grupo || {};
 const guardada = $('Guardar en Supabase').first().json || {};
 if (!guardada.id || grupo.tipo !== 'destino') return [];
-// (RST con codigo o monto; y RCT con monto para que sume en el corte del banco sin disparar alerta de vencimiento, 30/11)
-const regs = ((fila.datos || {}).registros || []).filter(r => r && ((r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined))) || (r.tipo === 'rct' && r.monto_usd !== null && r.monto_usd !== undefined)));
-if (!regs.length) return [];
 const recibido = Date.parse(fila.fecha_mensaje || '');
 if (!(recibido > 0) || Date.now() - recibido > 30 * 60000) return [];      // un mensaje viejo que se vuelve a entregar no dispara nada
+// (RST con codigo o monto; y RCT con monto para que sume en el corte del banco sin disparar alerta de vencimiento, 30/11)
+const regs = ((fila.datos || {}).registros || []).filter(r => r && ((r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined))) || (r.tipo === 'rct' && r.monto_usd !== null && r.monto_usd !== undefined)));
+const gNomV = String(grupo.nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const iso = ms => new Date(ms).toISOString();
+// Grupo COBROS (efectivo, ingresos, gastos, vales, 02/12): anota mensajes con monto (ej. "60 / Ingreso kelvin", "Recibir 8k donde Yeison") sin alerta de vencimiento.
+if (!regs.length && /\bcobros\b/.test(gNomV)){
+  const txt = String(fila.texto || '').trim();
+  const tn = txt.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?)\b/.test(tn) || /[✅🚛]/u.test(txt)) return [];
+  let mVal = null;
+  const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
+  const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  const mIni = txt.match(/^\s*(\d+(?:[.,]\d{1,2})?)\s*(?:[\n\/\-]|$)/);
+  if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
+  else if (mUsd){ const s = (mUsd[1] || mUsd[2]).replace(/[.,]+$/, ''); mVal = parseFloat(s.replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.')); }
+  else if (mIni) mVal = parseFloat(mIni[1].replace(',', '.'));
+  if (!(mVal > 0)) return [];
+  const mFmt = Math.round(mVal * 100) / 100;
+  const nota = txt.replace(/\s+/g, ' ').slice(0, 45);
+  return [{ json: { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: 'COBROS ' + mFmt + '$ (' + nota + ')',
+                    recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
+                    alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' } }];
+}
+if (!regs.length) return [];
 const bancoGrupo = bancoDelGrupo(grupo.nombre);
 // El banco que dice el propio mensaje manda (en COOP JEP a veces se publicaba tambien Bolivariano); si no, el del grupo.
 let reg = regs.find(r => vigenciaDe(r.banco, recibido)) || regs[0];
@@ -2702,7 +2723,6 @@ const banco = (reg && reg.banco) ? String(reg.banco).normalize('NFD').replace(/[
 const v = (banco ? vigenciaDe(banco, recibido) : null) || (esRct ? { venceMs: recibido + 24 * 3600000, alertaMs: recibido + 24 * 3600000 } : null);
 if (!v || !banco) return [];
 const monto = (reg.monto_usd === null || reg.monto_usd === undefined) ? '' : ' ' + (Math.round(Number(reg.monto_usd) * 100) / 100) + '$';
-const iso = ms => new Date(ms).toISOString();
 const salida = { banco, grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: (String(reg.banco || banco)).toUpperCase() + (esRct ? ' RCT' : '') + monto,
                  recibido_en: iso(recibido), vence_en: iso(v.venceMs), alerta_en: iso(v.alertaMs), origen: 'manual' };
 if (esRct){ salida.alerta_enviada_en = iso(recibido); salida.alerta_resultado = 'no_aplica_rct'; }
