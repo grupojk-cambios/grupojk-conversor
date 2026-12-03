@@ -598,7 +598,7 @@ return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbi
 // Este nodo no manda nada: decide. Al agente le deja una nota con lo que tiene que contestar
 // (asi lo que se le dice al cliente y lo que se pasa al grupo no se pueden contradecir), y a
 // "Detectar Aprobacion" el texto con la captura y la cuenta ya juntas.
-const MINUTOS_PENDIENTE = 480;
+const MINUTOS_PENDIENTE = 720;
 const MINUTOS_MISMO_DEPOSITO = 15;
 const HORAS_RECORDAR = 48;
 const MINUTOS_ENTRE_STICKERS = 10;
