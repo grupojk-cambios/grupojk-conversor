@@ -328,23 +328,20 @@ export function calcularConversionInversa(paisOrigen, paisDestino, montoRecibir,
 }
 
 /**
- * Conversión VIP hacia adelante (solo Detal, Modalidad A: comisión fija descontada del monto enviado).
+ * Conversión VIP hacia adelante (solo Detal: cotiza sobre el monto completo; la comisión fija VIP se suma aparte al depositar).
  */
 export function calcularConversionVIP(paisOrigen, paisDestino, monto, paises) {
-  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares, destino } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, 'vip')
-  const comisionUSD = obtenerComisionVIP(destino)
+  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, 'vip')
   const montoEnDolares = monto / tasaOrigenParaDolares
-  const montoNetoUSD = Math.max(montoEnDolares - comisionUSD, 0)
-  return montoNetoUSD * tasaDestinoDesdeDolares
+  return montoEnDolares * tasaDestinoDesdeDolares
 }
 
 /**
- * Conversión VIP a la inversa (solo Detal, Modalidad A: suma la comisión fija al total requerido).
+ * Conversión VIP a la inversa (solo Detal: devuelve el monto a cambiar; la comisión fija VIP se suma aparte al depositar).
  */
 export function calcularConversionInversaVIP(paisOrigen, paisDestino, montoRecibir, paises) {
-  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares, destino } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, 'vip')
+  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, 'vip')
   if (tasaDestinoDesdeDolares === 0) return 0;
-  const comisionUSD = obtenerComisionVIP(destino)
   const montoNetoUSD = montoRecibir / tasaDestinoDesdeDolares
-  return (montoNetoUSD + comisionUSD) * tasaOrigenParaDolares
+  return montoNetoUSD * tasaOrigenParaDolares
 }

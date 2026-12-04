@@ -504,7 +504,11 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
     const labelMayor = esMayor && mayorExtrasDisponibles
       ? (tipoTasaMayor === 'mayor_rst' ? ' (⚡ Tasa RST)' : tipoTasaMayor === 'mayor_volumen' ? ' (🚀 Tasa $1,000+)' : ' (🏦 Tasa x Cuenta)')
       : ''
-    const notaVIP = vipActivo ? ` (⭐ Tasa VIP • Comisión -$${formatearMonto(comisionVIPUSD)} USD descontada)` : ''
+    const numMontoVIP = parsearMonto(monto)
+    const totalDepVIP = (vipActivo && isCajaDolar(origen) && numMontoVIP > 0)
+      ? ` • Total a depositar: $${formatearMonto(numMontoVIP + comisionVIPUSD)} USD`
+      : ''
+    const notaVIP = vipActivo ? ` (⭐ Tasa VIP • +$${formatearMonto(comisionVIPUSD)} USD comisión${totalDepVIP})` : ''
     
     return `Estás enviando ${montoEnvFormateado} ${codOrigen} (${origen.nombre}) → ${resFormateado} ${codDestino} (${destino.nombre})${notaVIP}${labelMayor}`
   }
@@ -554,7 +558,11 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
     const montEnv = formatearMonto(parsearMonto(monto), origen.codigo);
     const montRec = formatearMonto(parsearMonto(montoRecibir), destino.codigo);
     const msjTasa = `${tasaDisplay.base} = ${formatearMonto(tasaDisplay.valor, tasaDisplay.unidad)} ${tasaDisplay.unidad}`;
-    const lineaVIP = vipActivo ? `\n🔹 Modalidad: ⭐ Tasa VIP (Comisión -$${formatearMonto(comisionVIPUSD)} USD)` : '';
+    const numMontoVIPMsg = parsearMonto(monto);
+    const totalDepMsg = (vipActivo && isCajaDolar(origen) && numMontoVIPMsg > 0)
+      ? ` • Total a depositar: $${formatearMonto(numMontoVIPMsg + comisionVIPUSD)} USD`
+      : '';
+    const lineaVIP = vipActivo ? `\n🔹 Modalidad: ⭐ Tasa VIP (+$${formatearMonto(comisionVIPUSD)} USD comisión${totalDepMsg})` : '';
     const lineaMayor = esMayor && mayorExtrasDisponibles
       ? `\n🔹 Modalidad Mayor: ${tipoTasaMayor === 'mayor_rst' ? '⚡ RST' : tipoTasaMayor === 'mayor_volumen' ? '🚀 $1,000+ (Un solo pedido)' : '🏦 TASA 1 x CUENTA'}`
       : '';
@@ -898,7 +906,7 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
                 }}
               >
                 <span>⭐ Tasa VIP</span>
-                <span style={{ fontSize: '0.72rem', opacity: 0.9 }}>(-${comisionVIPUSD})</span>
+                <span style={{ fontSize: '0.72rem', opacity: 0.9 }}>(+${comisionVIPUSD})</span>
               </button>
             </div>
           </div>
