@@ -569,6 +569,12 @@ function entenderBloque(bloque){
     // tiene numeros de 3 cifras que tapaban el monto. Caso real del 26/11: "Pichincha 140 / 099 ... / Codigo ...": el 140 pegado
     // al banco es el monto, y el bot le iba a pedir el monto.
     let usdFinal = usd;
+    // El SMS del banco pegado tal cual: "Te hiciste un Efectivo Movil de 120.00. Ingresa primero esta clave: ..." (Guayaquil, 03/12):
+    // el monto viene sin "$" y quedaba en 0 en el corte. "Efectivo Movil de X" / "retiro sin tarjeta de/por X" / "por un monto de X".
+    if (usdFinal === null){
+      const sms = b.match(/(?:efectivo m[oó]vil|retiro(?: sin tarjeta)?|un monto)\s+(?:de|por)\s+(?:usd\s*)?\$?\s*(\d{1,5}(?:[.,]\d{1,2})?)(?![\d,])/);
+      if (sms) usdFinal = aNumero(sms[1]);
+    }
     if (usdFinal === null){
       const sinTel = b.replace(/(?<![\d.,])(\+?593[ -]?)?0?9\d[ -]?\d{3}[ -]?\d{3,4}(?!\d)/g, ' ').replace(/(?<![\d.,])04(?:12|14|16|24|26)[ -]?\d{7}(?!\d)/g, ' ');
       const sueltos = [...sinTel.matchAll(/(?<![\d.,:$])(\d{2,3})(?![\d.,:])/g)].map(m => m[1]).filter(x => cods.indexOf(x) === -1);
@@ -1060,10 +1066,15 @@ const nombre = String(fila.cliente_nombre || 'Cliente');
 // ("Retiros Recientes"), NO se publica otra vez y se avisa en avisos para que una persona lo revise.
 // No cuentan los que el banco devolvio con "Verificar" o "se dañó": ahi el cliente lo reenvia corregido a proposito.
 const codigosDeReg = r => ((r && r.datos && Array.isArray(r.datos.codigos)) ? r.datos.codigos : []).map(String).filter(Boolean).sort().join(',');
+// "Retiros Recientes" trae 2 HORAS desde el 03/12 (para saber si el cliente ya dijo "Zelle" o "Binance"). Lo que antes miraba 30
+// minutos (RST repetido, la respuesta "si/no" al banco dudoso, la edicion) sigue mirando 30 minutos.
+// (contra la hora de AHORA, como lo hacia el filtro del nodo: "fecha_mensaje >= ahora - 30 min")
+const dentroDe30 = r => { const t = Date.parse(r && r.fecha_mensaje) || 0; return Date.now() - t <= 30 * 60000; };
 const recientes = [];
 try {
   for (const it of $('Retiros Recientes').all()){
     const r = it.json || {};
+    if (!dentroDe30(r)) continue;
     // 'confirmar_banco': esperando que el cliente diga si el banco mal escrito es el que creemos; todavia no se publico.
     if (!r.mensaje_id || r.mensaje_id === fila.mensaje_id || r.estado === 'verificar' || r.estado === 'danado' || r.estado === 'confirmar_banco') continue;
     let d = r.datos;
@@ -1088,7 +1099,7 @@ let pendiente = null;
 if (respuesta){
   try {
     const delCliente = r => r.autor_rol === 'cliente' || r.autor_rol === 'operador_extra';
-    const ult = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && ['rst', 'rct', 'mixto'].indexOf(r.tipo) !== -1 && delCliente(r))
+    const ult = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && ['rst', 'rct', 'mixto'].indexOf(r.tipo) !== -1 && delCliente(r) && dentroDe30(r))
       .sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0))[0];
     if (ult && ult.estado === 'confirmar_banco'){
       let d = ult.datos;
@@ -1333,6 +1344,20 @@ function formaDeHabito(){
   return h ? { forma: h.valor, veces: h.veces, de: h.de, clara: h.clara } : null;
 }
 // ¿Binance o Zelle? (un correo sirve para los dos): lo que pasa siempre el equipo en esos grupos para este cliente (28/11).
+// ¿El cliente (o su operador extra) dijo en su grupo, en las ultimas 2 horas, "zelle" o "binance/usdt"? El mas reciente que diga
+// SOLO uno de los dos (03/12). "Retiros Recientes" trae 2 horas de mensajes, preguntas incluidas.
+function cajaDicha(){
+  const ahora = Date.parse(fila.fecha_mensaje) || Date.now();
+  let filas = [];
+  try { filas = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id && (r.autor_rol === 'cliente' || r.autor_rol === 'operador_extra')); } catch(e){ filas = []; }
+  const lista = filas.map(r => ({ r, ts: Date.parse(r.fecha_mensaje) || 0 })).filter(x => x.ts <= ahora + 1000 && ahora - x.ts <= 120 * 60000).sort((a, b) => b.ts - a.ts);
+  for (const x of lista){
+    const t = quitar(x.r.texto);
+    const z = /\bzelle\b/.test(t), bi = /\bbinance\b|\busdt\b|\bbep ?20\b|\btrc ?20\b/.test(t);
+    if (z !== bi) return { caja: z ? 'ZELLE' : 'BINANCE', hora: horaEcu(x.r.fecha_mensaje), frase: String(x.r.texto || '').trim().replace(/\s+/g, ' ').slice(0, 40) };
+  }
+  return null;
+}
 function cajaDeHabito(){
   const h = loDeSiempre('caja', ['BINANCE', 'ZELLE']);
   return h ? { caja: h.valor, veces: h.veces, de: h.de, clara: h.clara } : null;
@@ -1348,6 +1373,18 @@ function formaPorPago(){
   const forma = rst > cta ? 'RST' : cta > rst ? 'CUENTA' : (pagos[pagos.length - 1].forma === 'rst' ? 'RST' : 'CUENTA');
   return { forma, veces: forma === 'RST' ? rst : cta, de: pagos.length };
 }
+// ---------- EL CLIENTE DICE COMO PAGA (Kelvin, 03/12; Fermín: "[correo] / Monto 2.200 usdt" y al lado "Pago por retiro") ----------
+// "Pago por retiro" / "pago con RST" / "con ese RTS pago..." = RST; "pago por cuenta / transferencia / deposito / zelle" = CUENTA.
+// En este pedido o en un mensaje suyo de los 3 minutos anteriores (como ya se juntan la cuenta y el monto).
+function formaDicha(texto){
+  const textos = [String(texto || '')].concat(recientesDelCliente(3).map(r => String(r.texto || '')));
+  for (const s of textos){
+    const t = quitar(s);
+    if (/\b(?:pago|pagare|pagando|pague|cancelo)\s+(?:por|con)\s+(?:un |el |ese |este |mi )?(?:retiro|rst|rts)\b|\bcon (?:ese|este|el|un|mi) (?:rst|rts|retiro) (?:te |le )?pag/.test(t)) return { forma: 'RST', frase: s.trim().replace(/\s+/g, ' ').slice(0, 40) };
+    if (/\b(?:pago|pagare|pagando|pague|cancelo)\s+(?:por|con)\s+(?:la |una |el |un )?(?:cuenta|transferencia|deposito|zelle)\b/.test(t)) return { forma: 'CUENTA', frase: s.trim().replace(/\s+/g, ' ').slice(0, 40) };
+  }
+  return null;
+}
 function comoPaga(ped, texto, caja){
   const notas = [];
   const t = formaPorTasa(ped, texto, caja);
@@ -1359,7 +1396,9 @@ function comoPaga(ped, texto, caja){
   // ni "Margen Mayor 1000"), el precio es POR CUENTA y no se pregunta. Si tiene esas columnas, se averigua como siempre.
   const filaH = caja ? paisDeLaHoja(caja) : filaDeLaHoja(ped && ped.pais);
   const soloCuenta = !!filaH && !tieneTasaMayorRST(filaH) && !tieneTasaMayorVolumen(filaH);
+  const dicha = soloCuenta ? null : formaDicha(texto);
   if (soloCuenta){ forma = 'CUENTA'; por = 'en la hoja ' + filaH.nombre.trim() + ' solo tiene precio por cuenta (regla 1.5)'; }
+  else if (dicha){ forma = dicha.forma; por = 'el cliente lo dice: "' + dicha.frase + '"'; }
   else if (t && t.forma){ forma = t.forma; por = 'por la tasa que usó: ' + t.usada + (t.volumen ? ' (la de $1,000+)' : ''); }
   else if (manual === 'RST' || manual === 'CUENTA'){ forma = manual; por = 'lo anotó Kelvin en grupos_mayor'; }
   else if (formaPorPago()){ const fp = formaPorPago(); forma = fp.forma; por = 'así pagó hoy (' + fp.veces + ' de ' + fp.de + ' pagos ' + (fp.forma === 'RST' ? 'con RST' : 'por cuenta/Zelle') + ')'; }
@@ -1697,7 +1736,7 @@ if (fila.tipo === 'edicion'){
   const idEditado = String(datos.editado_id || '');
   let orig = null;
   // (desde el 27/11 "Retiros Recientes" tambien trae las filas 'otro' de los pedazos de pedido: editar un saludo no cuenta)
-  try { orig = $('Retiros Recientes').all().map(i => i.json).find(r => r && r.id && String(r.mensaje_id) === idEditado && ['rst', 'rct', 'mixto', 'beneficiario'].indexOf(r.tipo) !== -1) || null; } catch(e){}
+  try { orig = $('Retiros Recientes').all().map(i => i.json).find(r => r && r.id && String(r.mensaje_id) === idEditado && ['rst', 'rct', 'mixto', 'beneficiario'].indexOf(r.tipo) !== -1 && dentroDe30(r)) || null; } catch(e){}
   if (!orig) return [];                      // edito un saludo, una foto o algo viejo: no hay nada que corregir
   real = (MODO === 'real') && grupo.publicar === true;
   filaEditada = orig.id;
@@ -2097,11 +2136,18 @@ else if (grupo.tipo === 'cliente'){
   // ---------- un CORREO y el monto, sin decir si es Zelle o Binance (revision del 27/11; Kelvin: "aprenderá a reconocerlo") ----------
   // Un correo sirve para los dos. Si el equipo le pasa SIEMPRE a este cliente por BINANCE o por ZELLE ("150 / NOMBRE / 145.5" en
   // esos grupos), se usa ese; si no se sabe, en la vista previa se le pregunta al cliente.
-  let preguntarCaja = false, cajaPorHabito = null;
+  let preguntarCaja = false, cajaPorHabito = null, cajaPorDicho = null;
   pedidos = pedidos.map(p => {
     const d = p.datos || {};
     const soloCorreo = !p.pais && (d.correos || []).length > 0 && !(d.cuentas || []).length && !d.billetera && !d.pago_movil;
     if (!soloCorreo) return p;
+    // si el cliente YA dijo en su grupo, en las ultimas 2 horas, si es Zelle o Binance ("tienen zelle para 800$?", "Para el zelle"),
+    // se usa eso y no se le pregunta otra vez (Danny, 03/12: el bot le habria preguntado 2 veces lo que ya habia dicho)
+    const dc = cajaDicha();
+    if (dc){
+      cajaPorDicho = dc;
+      return Object.assign({}, p, { pais: dc.caja === 'BINANCE' ? 'USDT' : 'Zelle', datos: Object.assign({}, d, { destino_sugerido: dc.caja, candidatos: [] }) });
+    }
     const h = cajaDeHabito();
     if (h && h.clara){
       cajaPorHabito = h;
@@ -2116,6 +2162,7 @@ else if (grupo.tipo === 'cliente'){
     const notas = [];
     if (porPago) notas.push('ℹ️ ' + (porPago.completa ? 'Su cuenta de las ' + porPago.completa + ' llegó sin monto: ' : 'No dice el monto: ') + 'tomé los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + ' de las ' + porPago.hora + '.'
       + '\n➡️ al cliente (para confirmar): "¿Este pedido es por los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + '?"');
+    if (cajaPorDicho) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorDicho.caja + ' porque el cliente lo dijo a las ' + cajaPorDicho.hora + ' ("' + cajaPorDicho.frase + '").');
     if (cajaPorHabito) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorHabito.caja + ' porque así lo pasa siempre el equipo (' + cajaPorHabito.veces + ' de ' + cajaPorHabito.de + ').');
     if (preguntarCaja) notas.push('⚠️ Solo trae un correo y no sé si es Zelle o Binance.\n➡️ al cliente: "' + TEXTO_ZELLE_O_BINANCE + '"');
     const sinPais = pedidos.filter(p => !p.pais && !(preguntarCaja && (p.datos && (p.datos.correos || []).length)));
@@ -2383,8 +2430,11 @@ else if (grupo.tipo === 'cliente'){
     } else {
       texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ': ' + fmt2(total) + '$ (' + n + ' RST).';
     }
+    // (los GASTOS ya vienen restados: van en negativo, 03/12) Si en este corte solo hay gastos (total en 0 o menos), NO se cierra: el
+    // gasto pasa al proximo corte, como lo hace el cobrador ("-11$" a las 2:51 pm lo resto en su reporte de la noche: 1.140 - 11 = 1.129).
+    if (n > 0 && total <= 0) texto += '\n(Solo gastos: ' + fmt2(total) + '$. Se restan en el próximo corte.)';
     envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ a ' + quien + ' en ' + bancoNom + ' (citando su mensaje):\n' + texto });
-    if (n > 0){
+    if (n > 0 && total > 0){
       cortes.push({ hasta, cobrador: fila.autor_numero || 'desconocido', cobrador_nombre: String(datos.autor_nombre || '').slice(0, 60) || null, grupo_jid: grupo.grupo_jid,
                     n_rst: n, total_usd: total, mensaje_id: fila.mensaje_id });
     }
@@ -2703,16 +2753,23 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   let mVal = null;
   const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
   const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
-  const mIni = txt.match(/^\s*(\d+(?:[.,]\d{1,2})?)\s*(?:[\n\/\-]|$)/);
+  // el numero al principio, con o sin el "-" y el "$" de un gasto (Kelvin, 04/12: "-11", "-11$", "-$11", "-11 GASTO", "11 GASTO",
+  // "11" y en la 2da linea "GASTO"). Despues del numero: nada, "$", "/", un salto de linea o la palabra "gasto" ("23 de Julio" no es un monto).
+  const mIni = txt.match(/^\s*[-–−]?\s*\$?\s*(\d+(?:[.,]\d{1,2})?)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
   else if (mUsd){ const s = (mUsd[1] || mUsd[2]).replace(/[.,]+$/, ''); mVal = parseFloat(s.replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.')); }
   else if (mIni) mVal = parseFloat(mIni[1].replace(',', '.'));
   if (!(mVal > 0)) return [];
-  const mFmt = Math.round(mVal * 100) / 100;
+  // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
+  // Se anota en NEGATIVO y ya como cobrado (nadie le pone reaccion a un gasto): el corte lo resta. (monto_de_resumen lee el "-": sql/mayor_gastos_corte.sql)
+  const esGasto = /(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn);
+  const mFmt = Math.round(mVal * 100) / 100 * (esGasto ? -1 : 1);
   const nota = txt.replace(/\s+/g, ' ').slice(0, 45);
-  return [{ json: { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: 'COBROS ' + mFmt + '$ (' + nota + ')',
-                    recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
-                    alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' } }];
+  const filaV = { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: 'COBROS ' + mFmt + '$ (' + nota + ')',
+                  recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
+                  alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' };
+  if (esGasto) Object.assign(filaV, { cobro: 'cobrado', cobro_en: iso(recibido), cobrado_por: fila.autor_numero || null, cobrado_por_nombre: String(((fila.datos || {}).autor_nombre) || '').slice(0, 60) || null });
+  return [{ json: filaV }];
 }
 if (!regs.length) return [];
 const bancoGrupo = bancoDelGrupo(grupo.nombre);
@@ -2836,8 +2893,8 @@ $nodes = @(
     # Desde el 27/11 tambien trae las filas 'otro' (ahi quedan los pedazos de pedido: un monto o un correo suelto) para juntar un
     # pedido mandado en varios mensajes; por eso van primero las mas nuevas (order) y el limite es 60. Y las 'captura' (la foto
     # del pago del cliente): con eso se sabe si un pedido se paga por CUENTA (con un RST reciente, se paga con RST).
-    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 60; filterType = 'string'
-                    filterString = '={{ "grupo_jid=eq." + $("Cuando lo Llama el Bot").first().json.grupo.grupo_jid + "&tipo=in.(rst,rct,mixto,beneficiario,otro,captura,pregunta)&fecha_mensaje=gte." + new Date(Date.now() - 30 * 60000).toISOString() + "&mensaje_id=neq." + $("Decidir").first().json.mensaje_id + "&order=fecha_mensaje.desc" }}' }
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 100; filterType = 'string'
+                    filterString = '={{ "grupo_jid=eq." + $("Cuando lo Llama el Bot").first().json.grupo.grupo_jid + "&tipo=in.(rst,rct,mixto,beneficiario,otro,captura,pregunta)&fecha_mensaje=gte." + new Date(Date.now() - 120 * 60000).toISOString() + "&mensaje_id=neq." + $("Decidir").first().json.mensaje_id + "&order=fecha_mensaje.desc" }}' }
     id = 'c1d2e3f4-0027-4b00-8b00-mayor0000027'; name = 'Retiros Recientes'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1496,480)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },

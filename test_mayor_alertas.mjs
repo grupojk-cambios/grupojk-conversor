@@ -146,6 +146,24 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   // caso real del 28/11: la alerta pegada a mano en el grupo y el "Código 🚨" del cobrador se vigilaban como RST nuevos
   chk(vigilar(PICH, '⚠️ ¡Pendiente! Este código está por vencerse, le queda poco tiempo. Favor proceder con el retiro en cajero.').length === 0, 'la alerta "¡Pendiente! Este código..." pegada en el grupo: NO es un RST nuevo');
   chk(vigilar(PICH, 'Código 🚨').length === 0, '"Código 🚨" del cobrador: NO es un RST nuevo');
+  // GASTOS en el grupo COBROS (Kelvin, 03/12: "en gastos que reste los gastos")
+  const COB = { tipo: 'destino', nombre: '🪪COBROS💳', grupo_jid: '120363000000000990@g.us', operadora_whatsapp: '593990000003' };
+  let g = vigilar(COB, ['-11$', '', 'Monedas carro y Parqueo'].join(SALTO));
+  chk(g.length === 1 && /^COBROS -11\$/.test(g[0].resumen) && g[0].cobro === 'cobrado' && g[0].cobro_en, 'un gasto "-11$ / Monedas carro y Parqueo": se anota en NEGATIVO y ya como cobrado (el corte lo resta)', '-> ' + JSON.stringify(g[0] && { resumen: g[0].resumen, cobro: g[0].cobro }));
+  g = vigilar(COB, ['300$', '', 'Eduardo s'].join(SALTO));
+  chk(g.length === 1 && /^COBROS 300\$/.test(g[0].resumen) && !g[0].cobro, 'un cobro normal "300$ / Eduardo s": positivo, como antes (espera su reacción)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  g = vigilar(COB, 'Gasto 5$ gasolina');
+  chk(g.length === 1 && /^COBROS -5\$/.test(g[0].resumen), '"Gasto 5$ gasolina" (dice gasto): también negativo');
+  // las formas de escribir un gasto que dijo Kelvin (04/12)
+  for (const [txt, nom] of [['-11', '"-11"'], ['-11$', '"-11$"'], ['-$11', '"-$11"'], ['-11 GASTO', '"-11 GASTO"'], ['11 GASTO', '"11 GASTO"'], [['11', 'GASTO'].join(SALTO), '"11" y en la 2da línea "GASTO"']]){
+    g = vigilar(COB, txt);
+    chk(g.length === 1 && /^COBROS -11\$/.test(g[0].resumen) && g[0].cobro === 'cobrado', 'gasto ' + nom + ': -11$', '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  }
+  chk(vigilar(COB, '23 de Julio Glendys').length === 0, '"23 de Julio Glendys" (un lugar, sin $): NO es un monto');
+  g = vigilar(COB, ['23 de Julio', '', '$140', 'Glendys'].join(SALTO));
+  chk(g.length === 1 && /^COBROS 140\$/.test(g[0].resumen), '"23 de Julio / $140 / Glendys": cobro de 140$ (no 23)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  g = vigilar(COB, ['60', 'Ingreso kelvin'].join(SALTO));
+  chk(g.length === 1 && /^COBROS 60\$/.test(g[0].resumen), '"60 / Ingreso kelvin": cobro de 60$ (como antes)');
   chk(vigilar(PICH, ['Corregido', '', 'Banco Pichincha', 'Código 1234', 'Tlf  +593 98 000 0001', 'Monto 500'].join(SALTO)).length === 1, '...pero el RST "Corregido" con sus datos SÍ se vigila');
   r = vigilar(PICH, ['Pichincha', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO));
   chk(r.length === 1 && r[0].banco === 'pichincha' && r[0].resumen === 'PICHINCHA RCT 500$' && r[0].alerta_resultado === 'no_aplica_rct' && !!r[0].alerta_enviada_en, 'un RCT (retiro con tarjeta) entra para sumar en el corte del banco pero con alerta_resultado=no_aplica_rct (sin alerta)', '-> ' + JSON.stringify(r[0]));

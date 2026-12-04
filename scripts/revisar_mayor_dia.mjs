@@ -190,8 +190,9 @@ const retiros = deClientes.filter(x => ((x.fila.datos || {}).registros || []).so
 // Lo que el bot leeria en "Retiros Recientes": las filas del mismo grupo de los 30 minutos anteriores.
 const filasDeGrupo = new Map();
 filas.forEach((x, i) => { x.rowId = i + 1; const l = filasDeGrupo.get(x.grupo.grupo_jid) || []; l.push(x); filasDeGrupo.set(x.grupo.grupo_jid, l); });
-const TIPOS_RECIENTES = ['rst', 'rct', 'mixto', 'beneficiario', 'otro', 'captura'];
-const recientesDe = x => (filasDeGrupo.get(x.grupo.grupo_jid) || []).filter(y => y !== x && y.ts <= x.ts && x.ts - y.ts <= 30 * 60000 && TIPOS_RECIENTES.includes(y.fila.tipo))
+// (como el nodo "Retiros Recientes" en vivo: 2 horas desde el 03/12, preguntas incluidas)
+const TIPOS_RECIENTES = ['rst', 'rct', 'mixto', 'beneficiario', 'otro', 'captura', 'pregunta'];
+const recientesDe = x => (filasDeGrupo.get(x.grupo.grupo_jid) || []).filter(y => y !== x && y.ts <= x.ts && x.ts - y.ts <= 120 * 60000 && TIPOS_RECIENTES.includes(y.fila.tipo))
   .map(y => Object.assign({}, y.fila, { id: y.rowId, estado: 'visto' }));
 const simularX = x => simular(x.grupo, x.fila, x.ts, recientesDe(x));
 const evaluados = retiros.map(x => ({ x, c: clasificar(simularX(x)) }));

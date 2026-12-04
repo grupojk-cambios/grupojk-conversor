@@ -1777,5 +1777,47 @@ console.log('=== 34) REVISION DEL 01/12: la cuenta con espacios ("744 5011 8731"
 }
 
 console.log('');
+console.log('=== 35) REVISION DEL 03/12: monto del SMS de Guayaquil, corte con solo gastos, "Pago por retiro" y "¿Zelle o Binance?" ya dicho ===');
+{
+  // 1) el SMS del banco pegado tal cual: el monto sin "$"
+  const G = DESTINOS.find(d => d.nombre === 'GUAYAQUIL');
+  const GUAYA = { tipo: 'destino', nombre: 'GUAYAQUIL', grupo_jid: G ? G.grupo_jid : '120363000000000105@g.us', operadora_whatsapp: '593990000003' };
+  const SMS = 'Guayaquil Te hiciste un Efectivo Movil de 120.00. Ingresa primero esta clave: 3096 y luego ingresa esta siguiente clave:2621\nTlf.0990000005';
+  let x = reg0(entender(SMS, { numero: '593990000003' }, GUAYA));
+  chk(x && x.tipo === 'rst' && x.monto_usd === 120 && x.datos.codigos.length === 2, 'el SMS "Efectivo Movil de 120.00" pegado en el grupo: RST de 120$ con sus 2 claves (antes el monto quedaba vacío)', '-> ' + JSON.stringify(x && { tipo: x.tipo, usd: x.monto_usd, cods: x.datos.codigos }));
+  x = reg0(entender('Guayaquil Te hiciste un Efectivo Movil de 400.00. Ingresa primero esta clave:9018 y luego ingresa esta siguiente clave: 2357'));
+  chk(x && x.tipo === 'rst' && x.monto_usd === 400, '...también en el grupo del cliente (400.00)');
+  // 2) el corte con SOLO gastos (total negativo): se dice y NO se cierra (pasa al proximo corte)
+  const COB = { tipo: 'destino', nombre: '🪪COBROS💳', grupo_jid: '120363000000000990@g.us', operadora_whatsapp: '593990000003', publicar: false };
+  let p = correr('Reporte hasta aquí', { grupo: COB, extra: { numero: '593990000077' }, corte: { cobrador: COB.grupo_jid, n_rst: 1, total_usd: -11, detalle: { cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 1, total_usd: -11 }] } } });
+  let t = (p.envios[0] || {}).texto || '';
+  chk(/Juan Carlos: -11\$/.test(t) && /Solo gastos: -11\$\. Se restan en el próximo corte\./.test(t) && !p.envios.flatMap(e => e.cortes || []).length,
+      'corte con solo un gasto (-11$): lo dice y NO guarda el corte (el gasto se resta en el próximo)', '-> ' + JSON.stringify(t));
+  p = correr('Reporte hasta aquí', { grupo: COB, extra: { numero: '593990000077' }, corte: { cobrador: COB.grupo_jid, n_rst: 4, total_usd: 1129, detalle: { cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 4, total_usd: 1129 }] } } });
+  chk(/Total corte: 1129\$/.test((p.envios[0] || {}).texto || '') && p.envios.flatMap(e => e.cortes || []).length === 1, '...y el próximo corte (1.140 - 11 = 1.129) sí se guarda');
+  // 3) "Pago por retiro" (en el pedido o en un mensaje suyo de los 3 min anteriores) = 2da linea RST
+  const PAISES = ['VENEZUELA', 'BINANCE', 'ZELLE'].map((nombre, i) => ({ grupo_jid: '12036300000000096' + i + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  const VE = ['Banco de Venezuela', '01020000000000000001', 'Maria Prueba', 'CI 10000001', '100$'].join(SALTO);
+  t = previa(correr(VE + SALTO + 'Pago por retiro', CON()));
+  chk(/\nRST\n/.test(t) && /el cliente lo dice: "/.test(t), '"Pago por retiro" en el pedido: la 2da línea es RST', '-> ' + JSON.stringify(t.split(SALTO).slice(2, 5)));
+  const fila = (texto, extra) => Object.assign({ id: 1500 + (++n), estado: 'visto' }, entender(texto, extra));
+  t = previa(correr(VE, CON({ recientes: [fila('Pago por retiro')] })));
+  chk(/\nRST\n/.test(t), '..."Pago por retiro" en un mensaje suyo de hace segundos: también RST');
+  t = previa(correr(VE + SALTO + 'pago por transferencia', CON()));
+  chk(/\nCUENTA\n/.test(t), '"pago por transferencia": CUENTA');
+  // 4) un correo solo, pero el cliente ya dijo "zelle" en las ultimas 2 horas: va a ZELLE sin preguntar
+  const CORREO = ['pagos.prueba@example.com', 'Ana Prueba', '800$'].join(SALTO);
+  t = previa(correr(CORREO, CON({ recientes: [fila('tienen zelle para 800$?')] })));
+  chk(/→ iría a ZELLE/.test(t) && /porque el cliente lo dijo a las \d\d:\d\d \("tienen zelle para 800\$\?"\)/.test(t) && !/¿Este pedido es para Zelle o para Binance\?/.test(t),
+      'correo solo + "tienen zelle para 800$?" antes: va a ZELLE y no le pregunta otra vez', '-> ' + JSON.stringify(t));
+  t = previa(correr(CORREO, CON({ recientes: [fila('Tienes usdt?')] })));
+  chk(/→ iría a BINANCE/.test(t), '...y si había preguntado por USDT: BINANCE');
+  t = previa(correr(CORREO, CON()));
+  chk(/¿Este pedido es para Zelle o para Binance\?/.test(t), '...sin nada dicho antes: sigue preguntando');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
