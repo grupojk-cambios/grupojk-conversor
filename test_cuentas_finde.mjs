@@ -1,4 +1,4 @@
-
+﻿
 const _strip = s => s ? String(s).replace(/^\d+[\w\.]*\s*/, '') : '';
 const _findNode = (nodes, n) => (nodes || []).find(x => x.name === n || _strip(x.name) === _strip(n));
 const _getConn = (conns, n) => {
@@ -45,7 +45,7 @@ function correrEnFecha(iso) {
       const uno = (j) => ({ first: () => ({ json: j }), all: () => [{ json: j }] });
       if (n === 'Consultar Tasas' || _strip(n) === 'Consultar Tasas')   return uno({ data: tasas });
       if (n === 'Consultar Cuentas' || _strip(n) === 'Consultar Cuentas') return uno({ data: cuentasCSV });
-      if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
+      if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ tarifaCargada: 'mayor', body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
       if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
       return { first: () => ({ json: {} }), all: () => [] };
     };
@@ -127,7 +127,7 @@ const r2 = (() => {
     const uno = (j) => ({ first: () => ({ json: j }), all: () => [{ json: j }] });
     if (n === 'Consultar Tasas' || _strip(n) === 'Consultar Tasas')   return uno({ data: tasas });
     if (n === 'Consultar Cuentas' || _strip(n) === 'Consultar Cuentas') return uno({ data: sinFinde });
-    if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
+    if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ tarifaCargada: 'mayor', body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
     if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
     return { first: () => ({ json: {} }), all: () => [] };
   };
