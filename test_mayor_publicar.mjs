@@ -253,7 +253,7 @@ console.log('=== 6) BANCO SIN GRUPO, FOTOS Y LO QUE NO DEBE HACER NADA ===');
   const fotoRst = real(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { extra: { imagen: true } });
   chk(fotoRst.fila.tipo === 'captura' && fotoRst.fila.datos.es_foto === true && bancos(fotoRst).length === 1, 'foto con el RST COMPLETO escrito en el pie: se publica el texto del pie', '-> ' + fotoRst.fila.tipo + ' ' + bancos(fotoRst).length);
   const fotoIncompleta = real('retiro sin tarjeta Pichincha', { extra: { imagen: true } });
-  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && /texto escrito/.test(clienteTxt(fotoIncompleta)[0].texto) && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el texto', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
+  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && /^Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y\/o cédula:\nMonto: \$$/.test(clienteTxt(fotoIncompleta)[0].texto) && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el RST solo en texto, con el banco (Kelvin, 04/12)', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
   // (desde el 27/11 la foto SI pasa el filtro: se lee con IA para el saldo; pero nunca publica nada ni le escribe al cliente)
   chk(!correr('', { modo: 'real', extra: { imagen: true } }).envios.length, 'una foto sin pie (captura de un pago): no publica ni contesta nada');
   chk(!correr('Pago de la cuenta 01020000000000012345 $50', { modo: 'real', extra: { imagen: true } }).envios.length, 'una captura de pago con pie normal: no publica ni contesta nada');
@@ -846,11 +846,11 @@ console.log('=== 20) BANCO MAL ESCRITO: "¿Su retiro es de Produbanco?" y el si 
   r = reg0(entender(SIN));
   chk(r && r.tipo === 'rst' && r.banco === null && r.datos.sin_banco === true, 'un RST sin banco se registra (sin_banco)', '-> ' + JSON.stringify(r && { tipo: r.tipo, banco: r.banco }));
   p = real(SIN);
-  chk(bancos(p).length === 0 && clienteTxt(p).length === 1 && /^¿Ese mensaje es un RST\? No reconocí de qué banco es/.test(clienteTxt(p)[0].texto), '...y se le pregunta: "¿Ese mensaje es un RST? No reconocí de qué banco es..."',
+  chk(bancos(p).length === 0 && clienteTxt(p).length === 1 && /^Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y\/o cédula:\nMonto: \$$/.test(clienteTxt(p)[0].texto), '...y se le pide el RST solo en texto, en orden y con el banco (Kelvin, 04/12)',
       '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
   chk(!real(['monto 200$', 'celular 0990000004'].join(SALTO)).envios.length, 'un celular y un monto sin codigo ni "RST": no se pregunta nada (puede ser cualquier cosa)');
   chk(reg0(entender(['Nequi 3000000001', 'Pedro Prueba', 'cc 1000000001', '150.000 cop'].join(SALTO))).tipo === 'beneficiario', 'una cuenta (Nequi) sigue siendo una cuenta');
-  chk(!real('Retiro de 200$ por favor, codigo 5478 mi correo es prueba@example.com 0990000004').envios.some(e => /No reconocí/.test(e.texto || '')), 'con un correo no se toma como RST sin banco');
+  chk(!real('Retiro de 200$ por favor, codigo 5478 mi correo es prueba@example.com 0990000004').envios.some(e => /envíe su RST solo en texto/.test(e.texto || '')), 'con un correo no se toma como RST sin banco');
 }
 
 console.log('');
@@ -918,9 +918,9 @@ console.log('=== 21) REVISION DEL 27/11: monto pegado al banco, Guayaquil sin ba
     datos: entender(['*produbaco*', 'monto 350$', 'cedula 1700000011', 'clave 167688', 'celular 0990000012'].join(SALTO)).datos });
   chk(!recordatorio(real('si', { recientes: [PEND2] })).length, 'el "sí" a un banco mal escrito ("produbaco") no lleva recordatorio');
   p = real(['RST', 'monto 200$', 'codigo 5478', 'celular 0990000004'].join(SALTO));
-  chk(clienteTxt(p).length === 1 && /^¿Ese mensaje es un RST\?/.test(clienteTxt(p)[0].texto), 'un solo código sin banco: sigue la pregunta general');
+  chk(clienteTxt(p).length === 1 && /^Por favor, envíe su RST solo en texto/.test(clienteTxt(p)[0].texto), 'un solo código sin banco: se le pide el RST solo en texto, con el banco');
   p = real(['RST', 'monto 200$', 'codigo 175588', 'codigo 175599', 'celular 0990000004'].join(SALTO));
-  chk(clienteTxt(p).length === 1 && /^¿Ese mensaje es un RST\?/.test(clienteTxt(p)[0].texto), 'dos códigos de 6 sin banco: no se adivina');
+  chk(clienteTxt(p).length === 1 && /^Por favor, envíe su RST solo en texto/.test(clienteTxt(p)[0].texto), 'dos códigos de 6 sin banco: no se adivina (se le pide en texto, con el banco)');
 
   // ---------- d) Brasil: la llave PIX es el mismo numero de la cedula (CPF) (caso real, 26/11) ----------
   const BRASIL = ['Cuenta: Inter ', '123.456.789.42', 'Nombre: Pedro Prueba Rivera', 'Cédula: 12345678942', 'Brasil 🇧🇷', '20$', 'Tasa 5.40', '108'].join(SALTO);
@@ -1816,6 +1816,39 @@ console.log('=== 35) REVISION DEL 03/12: monto del SMS de Guayaquil, corte con s
   chk(/→ iría a BINANCE/.test(t), '...y si había preguntado por USDT: BINANCE');
   t = previa(correr(CORREO, CON()));
   chk(/¿Este pedido es para Zelle o para Binance\?/.test(t), '...sin nada dicho antes: sigue preguntando');
+}
+
+console.log('');
+console.log('=== 36) REVISION DEL 04/12: "Monto:200" pegado, Colombia por "neki"/+57/tasa, Binance por ID y RST de otro banco ===');
+{
+  const r = t => reg0(entender(t));
+  let x = r(['Banco: Pichincha ', 'Tlf: 0990000004', 'Monto:200', 'Código:  2664'].join(SALTO));
+  chk(x && x.tipo === 'rst' && x.monto_usd === 200, '"Monto:200" pegado: el monto es 200 (antes le pedía el monto)', '-> ' + JSON.stringify(x && x.monto_usd));
+  x = r(['+57 318 0000001 el neki de ana', '', 'Ana Prueba...3180000001', '', '270,000 pesos ', '', '81.52 $'].join(SALTO));
+  chk(x && x.pais === 'Colombia' && x.datos.destino_sugerido === 'COLOMBIA' && x.monto_usd === 81.52 && x.monto_local === 270000,
+      '"el neki de..." + celular +57 + "270,000 pesos" + "81.52 $": COLOMBIA, 81.52$ / 270.000 pesos', '-> ' + JSON.stringify(x && { pais: x.pais, usd: x.monto_usd, local: x.monto_local }));
+  // pais por la tasa (con la hoja de prueba: Colombia mayor = 3.273,6)
+  const PAISES = ['COLOMBIA', 'BINANCE', 'VENEZUELA'].map((nombre, i) => ({ grupo_jid: '12036300000000097' + i + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const CON = extra => Object.assign({ destinos: DESTINOS.concat(PAISES) }, extra || {});
+  const previa = q => (q.envios.find(e => /📦 PEDIDO/.test(e.texto || '')) || {}).texto || '';
+  let t = previa(correr(['Cuenta 12345678901', 'Ana Prueba', '318,35$', '1.054.400 pesos'].join(SALTO), CON()));
+  chk(/→ iría a COLOMBIA/.test(t) && /No dice el país: por la tasa \(3312(,\d)? por \$\) es Colombia/.test(t), 'sin país pero "318,35$ / 1.054.400 pesos" (3.312 por $): por la tasa es COLOMBIA', '-> ' + JSON.stringify(t));
+  t = previa(correr(['Cuenta 12345678901', 'Ana Prueba', '100$', '50.000'].join(SALTO), CON()));
+  chk(/➡️ al cliente: "¿A qué país va ese pedido\?"/.test(t), 'si la tasa no cuadra con ningún país: "¿A qué país va ese pedido?"', '-> ' + JSON.stringify(t));
+  // Binance por "ID:" + correo, juntado con el "para 300$ en Usdt" de al lado
+  x = r(['ID: 123456789', 'pagos.prueba@example.com'].join(SALTO));
+  chk(x && x.tipo === 'beneficiario' && x.pais === 'USDT' && x.datos.destino_sugerido === 'BINANCE', '"ID: 123456789 / correo": cuenta de BINANCE (antes no se leía)', '-> ' + JSON.stringify(x && { tipo: x.tipo, pais: x.pais }));
+  chk(!r('ID: 123456789'), '...pero un "ID: 123456789" solo (sin correo ni Binance) no se toma');
+  const fila = (texto, extra) => Object.assign({ id: 1600 + (++n), estado: 'visto' }, entender(texto, extra));
+  t = previa(correr(['ID: 123456789', 'pagos.prueba@example.com'].join(SALTO), CON({ recientes: [fila('Buenas tardes para 300$ en Usdt')] })));
+  chk(/junté 2 mensajes/.test(t) && /→ iría a BINANCE/.test(t) && t.indexOf('300' + SALTO + 'CLIENTE PRUEBA' + SALTO + '291') !== -1, '..."para 300$ en Usdt" + "ID / correo": pedido a BINANCE de 300 (300 / NOMBRE / 291)', '-> ' + JSON.stringify(t));
+  // un RST de OTRO banco pegado en el grupo de un banco: aviso en el momento
+  const PRODU = Object.assign({ tipo: 'destino', operadora_whatsapp: '593990000003' }, DESTINOS.find(d => d.nombre === 'PRODUBANCO'));
+  const q = correr('Guayaquil Te hiciste un Efectivo Movil de 120.00. Ingresa primero esta clave: 3096 y luego ingresa esta siguiente clave:2621', { grupo: PRODU, extra: { numero: '593990000003' } });
+  t = q.envios.map(e => e.texto || '').join(SALTO);
+  chk(q.pasa && /En PRODUBANCO .* pegó un RST de Guayaquil \(120\$\) a las \d\d:\d\d\. ¿Va en ese grupo\? Debería ir en GUAYAQUIL\./.test(t), 'un RST de Guayaquil pegado en PRODUBANCO: aviso en el momento ("¿Va en ese grupo? Debería ir en GUAYAQUIL")', '-> ' + JSON.stringify(t));
+  const q2 = correr(['Produbanco', 'C.i 1700000001', 'Código: 172762', 'Monto: 50$'].join(SALTO), { grupo: PRODU, extra: { numero: '593990000003' } });
+  chk(!q2.envios.some(e => /pegó un RST de/.test(e.texto || '')), '...y un RST de Produbanco en PRODUBANCO no avisa nada');
 }
 
 console.log('');

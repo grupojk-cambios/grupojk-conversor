@@ -166,6 +166,8 @@ function monedaDe(t){
 // son moneda local. Los numeros sin marca (telefonos, cedulas, claves, fechas) no se toman por monto.
 // "100 $ 102,900bs": el $ es del 100. "bs 112.955 $100": ese $ es del 100 que sigue, no del 112.955.
 function extraerMontos(b){
+  // "Monto:200" pegado (Andreina, 04/12): los ":" pegados al numero lo hacian parecer una hora. Se separa: "monto: 200".
+  b = String(b || '').replace(/\b(monto|valor|cantidad|total)\s*:\s*(?=[\d$])/g, '$1: ');
   const toks = [];
   const rx = /\d[\d.,]*\d|\d/g; let m;
   while ((m = rx.exec(b))){
@@ -176,7 +178,8 @@ function extraerMontos(b){
     if (/[a-z]/.test(pAntes) || /[\/:%@]/.test(pAntes) || /[\/:%@]/.test(pDespues)) t.ruido = true;   // wallet, fecha, hora, porcentaje, correo
     const identificador = /^\d+$/.test(m[0]) && m[0].length >= 7;                                        // telefono, cedula, cuenta
     if (identificador) t.ruido = true;
-    const lb = antes.match(new RegExp('(?:^|[^a-z])(' + RX_MONEDA + ')\\s*[:.]?\\s*$'));
+    // (la moneda de ANTES no salta de renglon: "270,000 pesos" y abajo "81.52 $" -> el 81.52 es en $, no en pesos; José, 04/12)
+    const lb = antes.match(new RegExp('(?:^|[^a-z])(' + RX_MONEDA + ')[ \\t]*[:.]?[ \\t]*$'));
     // La moneda DESPUES del numero nunca salta de linea ("$ 100\nBs 102185" -> el Bs es del 102185, no del 100; Adrian Prudente, 30/11),
     // y si a esa moneda le sigue otro numero ("$ 100 Bs 102185"), pertenece al numero que sigue, no al anterior.
     const la = despues.match(new RegExp('^[ \\t.]*(' + RX_MONEDA + ')(?![a-z])(?![ \\t.:]*\\d)'));
@@ -383,7 +386,8 @@ function paisDe(b, ctx){
   const explicitos = PAISES_EXPLICITOS.filter(([n, rx]) => rx.test(b)).map(([n]) => n);
   const senales = [];
   if (ctx.cuentaVE || ctx.pagoMovil || ctx.cuentaVEmala || /banesco|bicentenario|bancamiga|\bbnc\b|banco de venezuela|\bbdv\b|provincial/.test(b)) senales.push('Venezuela');
-  if (/nequi|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos/.test(b)) senales.push('Colombia');
+  // (04/12: "neki", "nequii", "nequy"... la gente escribe mal; y un celular de Colombia con +57: "+57 318 ...")
+  if (/nequi|\bne(?:k|qu?)i+\b|\bnequy\b|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos|\+\s?57[ \-]?3\d{2}/.test(b)) senales.push('Colombia');
   // "CC" (cedula de ciudadania, el documento de Colombia) + el monto en "pesos" = Colombia (Oriana, 01/12: "CC ... / PESOS: 79.290,62")
   else if (/(?:^|\n|\s)c\.?\s?c\.?\s*[:.]?\s*\d/.test(b) && /\bpesos\b/.test(b)) senales.push('Colombia');
   if (/\bpix\b|\bbrl\b|reais|\bcpf\b/.test(b)) senales.push('Brasil');
@@ -406,7 +410,7 @@ function paisDe(b, ctx){
   // EURO (28/11): un IBAN de España ("ES82 1583 ...", "ES 4821...") o el monto en euros ("€500", "200€")
   // (el IBAN de España tiene "ES" + 22 digitos; con menos, "es" es la palabra: "Mi cuenta BCP es 191000...")
   if (/\biban\b|€|\bes ?\d{2}(?: ?\d){20}(?!\d)/.test(b)) senales.push('España');
-  if (/trc20|erc20|bep20|binance|usdt|billetera|\bwallet\b/.test(b) || ctx.billetera) senales.push('USDT');
+  if (/trc20|erc20|bep20|binance|usdt|billetera|\bwallet\b/.test(b) || ctx.billetera || ctx.idBinance) senales.push('USDT');
   const todos = [...new Set(explicitos.concat(senales))];
   let pais = null, candidatos = [];
   if (explicitos.length === 1 && !(explicitos[0] === 'Venezuela' && senales.some(s => s !== 'Venezuela'))) pais = explicitos[0];
@@ -585,8 +589,13 @@ function entenderBloque(bloque){
     // como RST nuevos y daban alertas falsas 3 horas después).
     if (PISTA.bancoEC && !cods.length && usdFinal === null && !telsRst.length && !ced) return null;
     const hora = (b.match(/\b(\d{1,2}:\d{2})\b/) || [])[1] || null;
+    // Un RST de OTRO banco pegado en el grupo de un banco ("Guayaquil Te hiciste un Efectivo Movil..." en PRODUBANCO, 03/12): se marca
+    // para avisar en el momento (si no, nadie lo cobra y solo se ve con la alerta de 23 h). Solo en los 4 grupos de un solo banco.
+    const bancoTexto = bancoEcuadorDe(b);
+    const otroBanco = (['pichincha', 'guayaquil', 'produbanco', 'pacifico'].indexOf(PISTA.bancoEC) !== -1 && bancoTexto && bancoTexto !== PISTA.bancoEC) ? PISTA.bancoEC : undefined;
     return { tipo: 'rst', pais: 'Ecuador', banco: BANCOS_EC[bancoRst], monto_usd: usdFinal, monto_local: null, moneda: 'USD',
-             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: telsRst[0] || null, codigos: cods, cedula: ced, clave, hora, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
+             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: telsRst[0] || null, codigos: cods, cedula: ced, clave, hora, monto_inferido: montoInferido || undefined,
+                                    otro_banco: otroBanco }, marcaDudoso), bloque };
   }
   // ---------- parece un RST, pero no dice de que banco (o se parece a dos bancos a la vez) (26/11) ----------
   // Un celular de Ecuador + un codigo o la palabra "RST/retiro" + un monto, sin ninguna cuenta, correo ni billetera: es un
@@ -627,6 +636,10 @@ function entenderBloque(bloque){
   if (ef) return ef;
   // BENEFICIARIO: tiene con que identificar una cuenta (numero, correo, billetera) y pais o monto
   const correos = correosDe(b), billetera = billeteraDe(b);
+  // El ID de Binance ("ID: 123456789") con su correo, o diciendo Binance/USDT: es una cuenta de BINANCE (Angélica, 04/12: "para 300$ en
+  // Usdt" y al lado "ID: ... / correo"). Solo, un "ID" podria ser otra cosa: necesita el correo o que diga Binance/USDT.
+  const idNum = (b.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:.#]?\s*(\d{6,12})(?!\d)/) || [])[1] || '';
+  const idBinance = (idNum && (correos.length || /binance|usdt|bep ?20|trc ?20/.test(b))) ? idNum : '';
   let cuentas = largos.filter(n => !cedulas.includes(n) && !tels.includes(n)).concat(ibans);
   // Peru: el Yape / Plin es un celular de 9 digitos que empieza por 9 ("900 000 000"), escrito con o sin espacios (28/11).
   if (/\byape\b|\bplin\b/.test(b)) for (const m of b.matchAll(/(?<![\d.,])9\d{2}[ ]?\d{3}[ ]?\d{3}(?![\d.,])/g)) cuentas.push(m[0].replace(/\s/g, ''));
@@ -636,7 +649,7 @@ function entenderBloque(bloque){
   // tomaba como una pregunta (por la "Tasa"). Paso el 26/11.
   const esBrasil = /\bbrasil\b|\bbrazil\b|🇧🇷|\bpix\b|\bcpf\b/.test(b);
   if (!cuentas.length && esBrasil && cedulas.length && !/[?¿]/.test(b)) cuentas = cedulas.slice(0, 1);
-  const hayIdentificador = cuentas.length > 0 || correos.length > 0 || !!billetera || pagoMovil
+  const hayIdentificador = cuentas.length > 0 || correos.length > 0 || !!billetera || pagoMovil || !!idBinance
     || (tels.length > 0 && /nequi|daviplata|yape|plin|pix/.test(b))
     || (cedulas.length > 0 && /\brut\b|cuenta vista|cuenta rut|cuentarut|\bdni\b/.test(b))        // en Chile la cuenta RUT es la cedula
     || ((b.match(RX_RUT) || []).length > 0 && /cuentarut|cuenta rut|banco ?estado|cuenta vista/.test(b))    // "24.000.000-K / Banco Estado CuentaRUT"
@@ -652,7 +665,7 @@ function entenderBloque(bloque){
     if (solos.length === 1) mon.sinMoneda = aNumero(solos[0]);
   }
   if (hayIdentificador){
-    const p = paisDe(b, { cuentaVE, pagoMovil, largos: cuentas, bancoEC, billetera, cuentaVEmala });
+    const p = paisDe(b, { cuentaVE, pagoMovil, largos: cuentas, bancoEC, billetera, cuentaVEmala, idBinance });
     const hayMonto = mon.usd !== null || mon.local !== null || mon.sinMoneda !== null;
     if (p.pais || hayMonto){
       const pais = p.pais;
@@ -985,6 +998,8 @@ if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' 
 // El cliente edito un mensaje suyo. Solo importa si lo que edito fue un RST/RCT o una cuenta: eso lo mira
 // "Decidir Publicacion" contra los mensajes recientes del grupo.
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'edicion' && d.editado_id) return [{ json: { motivo: 'edicion' } }];
+// Un RST de OTRO banco pegado en el grupo de un banco: se avisa en el momento en avisos (03/12).
+if (grupo.tipo === 'destino' && regs.some(r => r.tipo === 'rst' && r.datos && r.datos.otro_banco)) return [{ json: { motivo: 'otro_banco', cabecera: '' } }];
 if (grupo.tipo === 'destino' && d.cita_id && /verific|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(t)) return [{ json: { motivo: 'banco' } }];
 if (grupo.tipo === 'destino' && d.cita_id && /\bjep\b/.test(quitar(grupo.nombre)) && cobradorListo(fila.texto)) return [{ json: { motivo: 'jep' } }];
 if (grupo.tipo === 'destino' && d.cita_id && pideTemporal(fila.texto)) return [{ json: { motivo: 'temporal' } }];
@@ -1013,12 +1028,14 @@ const STICKER_RST = '__STICKER_BASE__sticker-rst-recibido.webp';
 __HORARIO_JK__
 __PUBLICAR_COMUN__
 __SI_NO__
-const TEXTO_FOTO ='Por favor envíe todos los datos en texto escrito para poder procesar su retiro.';
+// (Kelvin, 04/12: al cliente que manda el RST sin banco, o en una foto, se le pide SOLO en texto, en orden y con el nombre del banco)
+const TEXTO_RST_EN_TEXTO = 'Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y/o cédula:\nMonto: $';
+const TEXTO_FOTO = TEXTO_RST_EN_TEXTO;
 const TEXTO_BANCO_VERIFICAR = 'ok, procedo a mandar a verificar y corregir';
 const TEXTO_CLIENTE_VERIFICAR = 'Por favor verifique, corrija y envíe nuevamente todos los datos en un solo texto.';
 const TEXTO_CLIENTE_DANADO = 'Estimado cliente, su código se dañó / no pudo ser cobrado. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente.';
 const TEXTO_CLIENTE_EDITO = 'Vimos que editó su mensaje, pero WhatsApp no nos deja leer las ediciones. Por favor envíe los datos de nuevo, completos y en un solo texto.';
-const TEXTO_SIN_BANCO = '¿Ese mensaje es un RST? No reconocí de qué banco es. Si es un retiro, envíe todos los datos de nuevo en un solo texto, con el nombre del banco, por favor.';
+const TEXTO_SIN_BANCO = TEXTO_RST_EN_TEXTO;
 // Despues del "sí" a "¿Su retiro es de Guayaquil?" (no puso el banco), un recordatorio. Si en 7 dias ya van VECES_OBLIGATORIO
 // retiros suyos sin el nombre del banco (contando este), el recordatorio es mas firme (pedido de Kelvin, 27/11).
 const TEXTO_PONER_BANCO = 'Por favor, siempre colócale el nombre del banco.';
@@ -1523,6 +1540,9 @@ function recientesDelCliente(min){
   try { return $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id && mismo(r))
           .filter(r => { const t = Date.parse(r.fecha_mensaje) || 0; return t <= ahora + 1000 && ahora - t <= min * 60000; }); } catch(e){ return []; }
 }
+// Los paises con grupo propio (para el pais por la tasa, 04/12) y su moneda
+const GRUPO_PAIS_D = { 'Venezuela': 'VENEZUELA', 'Colombia': 'COLOMBIA', 'Brasil': 'BRASIL', 'Perú': 'PERÚ', 'Chile': 'CHILE', 'Argentina': 'ARGENTINA', 'México': 'MÉXICO' };
+const MONEDA_PAIS_D = { 'Venezuela': 'VES', 'Colombia': 'COP', 'Brasil': 'BRL', 'Perú': 'PEN', 'Chile': 'CLP', 'Argentina': 'ARS', 'México': 'MXN' };
 // ---------- EL MONTO DEL PEDIDO SALE DEL PAGO (Kelvin, 30/11) ----------
 // "Por lo general quieren el pedido con el monto del RST o de la captura": una cuenta SIN monto con un pago del cliente (RST o foto)
 // de hasta 30 minutos antes (o del mismo mensaje) es un pedido por ese monto, y se le confirma. Un pago de HORAS antes no ("a veces
@@ -2072,7 +2092,7 @@ else if (grupo.tipo === 'cliente'){
   if (sinBanco.length){
     const posibles = [...new Set(sinBanco.flatMap(r => (r.datos && r.datos.posibles) || []))];
     const texto = posibles.length > 1
-      ? '¿Su retiro es de ' + posibles.slice(0, -1).join(', ') + ' o de ' + posibles[posibles.length - 1] + '? Envíe todos los datos de nuevo en un solo texto, con el nombre del banco, por favor.'
+      ? '¿Su retiro es de ' + posibles.slice(0, -1).join(', ') + ' o de ' + posibles[posibles.length - 1] + '?\n' + TEXTO_RST_EN_TEXTO
       : TEXTO_SIN_BANCO;
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (citando su mensaje): "' + texto + '"' });
     if (!estadoFila) estadoFila = 'falta_datos';
@@ -2156,12 +2176,35 @@ else if (grupo.tipo === 'cliente'){
     preguntarCaja = true;
     return p;
   });
+  // ---------- SIN PAIS, PERO LA TASA LO DICE (Kelvin, 04/12: "si con la tasa cuadra y lo puedes pasar ok; si no, que pregunte el pais") ----------
+  // Danny: "318,35$ / 1.054.400 pesos" = 3.312 pesos por $: solo cuadra con Colombia. Se compara con las tasas de cada pais en la hoja
+  // (mayor RST, por cuenta y detal, ±8%). Si dice "pesos", solo los paises de pesos. Si cuadra con UNO solo, va ahi; si no, se pregunta.
+  let porTasa = null;
+  pedidos = pedidos.map(p => {
+    if (p.pais || !(p.monto_usd > 0) || !(p.monto_local > 0)) return p;
+    const r = p.monto_local / p.monto_usd;
+    const soloPesos = /\bpesos?\b/.test(quitar(textoPedido));
+    const cands = (p.datos && Array.isArray(p.datos.candidatos) && p.datos.candidatos.length) ? p.datos.candidatos.map(quitar) : null;
+    const hits = PAISES_HOJA.filter(f => f.tasaProveedorEnvio > 2 && !/efectivo|usdt|zelle|europa|ecuador|panama/i.test(quitar(f.nombre)))
+      .filter(f => !soloPesos || /colombia|chile|argentina|mexico/.test(quitar(f.nombre)))
+      .filter(f => !cands || cands.indexOf(quitar(f.nombre)) !== -1)
+      .filter(f => ['mayor_rst', 'mayor', 'detal'].map(m => calcularTasaEnvio(f, m)).filter(x => x > 0).some(x => Math.abs(r - x) / x <= 0.08));
+    const nombresHoja = [...new Set(hits.map(f => quitar(f.nombre)))];
+    if (nombresHoja.length !== 1) return p;
+    const pais = Object.keys(GRUPO_PAIS_D).find(k => quitar(k) === nombresHoja[0]);
+    if (!pais) return p;
+    const f = hits[0];
+    porTasa = { pais, r, hoja: calcularTasaEnvio(f, 'mayor_rst') || calcularTasaEnvio(f, 'mayor') };
+    const destino = (pais === 'Venezuela') ? (p.banco === 'Banesco' ? 'BANESCO' : 'VENEZUELA') : GRUPO_PAIS_D[pais];
+    return Object.assign({}, p, { pais, moneda: p.moneda || MONEDA_PAIS_D[pais] || null, datos: Object.assign({}, p.datos || {}, { destino_sugerido: destino, candidatos: [], pais_por_tasa: true }) });
+  });
   if (pedidos.length){
     const grupoDe = p => (p.datos && p.datos.destino_sugerido) || '';
     const nombres = [...new Set(pedidos.map(grupoDe).filter(Boolean))];
     const notas = [];
     if (porPago) notas.push('ℹ️ ' + (porPago.completa ? 'Su cuenta de las ' + porPago.completa + ' llegó sin monto: ' : 'No dice el monto: ') + 'tomé los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + ' de las ' + porPago.hora + '.'
       + '\n➡️ al cliente (para confirmar): "¿Este pedido es por los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + '?"');
+    if (porTasa) notas.push('ℹ️ No dice el país: por la tasa (' + fmtTasa(porTasa.r) + ' por $) es ' + porTasa.pais + (porTasa.hoja > 0 ? ' (en la hoja: ' + fmtTasa(porTasa.hoja) + ')' : '') + '.');
     if (cajaPorDicho) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorDicho.caja + ' porque el cliente lo dijo a las ' + cajaPorDicho.hora + ' ("' + cajaPorDicho.frase + '").');
     if (cajaPorHabito) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorHabito.caja + ' porque así lo pasa siempre el equipo (' + cajaPorHabito.veces + ' de ' + cajaPorHabito.de + ').');
     if (preguntarCaja) notas.push('⚠️ Solo trae un correo y no sé si es Zelle o Binance.\n➡️ al cliente: "' + TEXTO_ZELLE_O_BINANCE + '"');
@@ -2169,7 +2212,7 @@ else if (grupo.tipo === 'cliente'){
     if (sinPais.length){
       const cands = [...new Set(sinPais.flatMap(p => (p.datos && p.datos.candidatos) || []))];
       // (Kelvin, 28/11: si hay duda del pais, se le confirma al cliente)
-      const preg = (cands.length >= 2 && cands.length <= 3) ? '¿Ese envío es para ' + cands.join(' o para ') + '?' : (cands.length === 1 ? '¿Ese envío es para ' + cands[0] + '?' : '¿A qué país es ese envío?');
+      const preg = (cands.length >= 2 && cands.length <= 3) ? '¿Ese envío es para ' + cands.join(' o para ') + '?' : (cands.length === 1 ? '¿Ese envío es para ' + cands[0] + '?' : '¿A qué país va ese pedido?');
       notas.push('⚠️ ' + (pedidos.length > 1 ? sinPais.length + ' de las cuentas' : 'La cuenta') + ' sin país claro' + (cands.length ? ' (podría ser ' + unir(cands) + ')' : '') + ': no sabría a qué grupo pasarla.'
         + '\n➡️ al cliente: "' + preg + '"');
     }
@@ -2486,6 +2529,14 @@ else if (grupo.tipo === 'cliente'){
   const vista = '📷 Foto RST leída en ' + String(grupo.nombre || banco).toUpperCase() + ': *' + fmt2(monto) + '$* (anotada para el reporte/corte al marcar ✅).';
   envios.push({ etapa: 'foto_banco', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista,
                 vigila: { banco, recibido, resumen, mensaje_id_fijo: fila.mensaje_id, grupo_jid: grupo.grupo_jid, sinAlerta: !tieneVig, origen: 'manual' } });
+} else if (grupo.tipo === 'destino' && (Array.isArray(datos.registros) ? datos.registros : []).some(r => r.tipo === 'rst' && r.datos && r.datos.otro_banco)){
+  // ---------- un RST de OTRO banco pegado en el grupo de un banco (03/12) ----------
+  const r0 = datos.registros.find(r => r.tipo === 'rst' && r.datos && r.datos.otro_banco);
+  const quienPega = String(datos.autor_nombre || '').trim() || (fila.autor_rol === 'kelvin' ? 'Kelvin' : fila.autor_rol === 'operadora' ? 'la operadora' : 'alguien');
+  const debeIr = (r0.datos && r0.datos.destino_sugerido) || String(r0.banco || '').toUpperCase();
+  const aviso = '⚠️ En ' + String(grupo.nombre || '').toUpperCase() + ' ' + quienPega + ' pegó un RST de ' + (r0.banco || 'otro banco') + (r0.monto_usd > 0 ? ' (' + fmt2(r0.monto_usd) + '$)' : '')
+    + ' a las ' + horaEcu(fila.fecha_mensaje) + '. ¿Va en ese grupo? Debería ir en ' + debeIr + '.';
+  envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
 } else if (grupo.tipo === 'destino' && pub && pub.cliente_jid && datos.cita_id){
   // ---------- el banco responde a UNA publicacion nuestra ----------
   // (solo existe si el bot publico de verdad; si el modo volvio a 'ensayo', no se manda nada)
