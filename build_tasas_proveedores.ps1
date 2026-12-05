@@ -65,18 +65,26 @@ $CSV_TASAS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0
 # Prepara el buffer para agrupar varios mensajes seguidos (varios proveedores a la vez).
 # Las respuestas cortas (si/no) NO esperan: se atienden al instante.
 $prepDebounceCode = @'
-let texto = '', chatId = '';
+let texto = '', chatId = '', esFoto = false, fileId = '';
 try {
   const msg = $('Telegram Trigger').first().json.message || {};
-  texto = String(msg.text || '').trim();
+  // Una foto no trae "text": lo escrito debajo de la foto viene en "caption".
+  texto = String(msg.text || msg.caption || '').trim();
   chatId = String((msg.chat && msg.chat.id) || '');
+  // FOTO (03/12): Telegram manda la misma foto en varios tamanos; el ULTIMO es el mas grande
+  // (el mas facil de leer). Tambien se acepta una imagen mandada "como archivo".
+  if (Array.isArray(msg.photo) && msg.photo.length){
+    esFoto = true; fileId = msg.photo[msg.photo.length - 1].file_id;
+  } else if (msg.document && /^image\//.test(String(msg.document.mime_type || ''))){
+    esFoto = true; fileId = msg.document.file_id;
+  }
 } catch(e){}
 const t = String(texto).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 const CORTAS = ['si','sii','ok','oka','okey','dale','confirmo','confirmar','listo','ya','correcto','sipi',
                 'no','nop','cancelar','cancela','anular','nel','negativo'];
-const esRespuestaCorta = CORTAS.indexOf(t) !== -1;
+const esRespuestaCorta = !esFoto && CORTAS.indexOf(t) !== -1;
 const miTs = String(Date.now()) + '-' + Math.random().toString(36).slice(2,8);
-return [{ json: { chatId, texto, esRespuestaCorta, miTs, keyBuf: 'bufTasas:'+chatId, keyTok: 'tokTasas:'+chatId } }];
+return [{ json: { chatId, texto, esFoto, fileId, esRespuestaCorta, miTs, keyBuf: 'bufTasas:'+chatId, keyTok: 'tokTasas:'+chatId } }];
 '@
 
 # ===================== CODIGO: FILTRAR ULTIMO =====================
@@ -94,6 +102,26 @@ $combinarMsgsCode = @'
 let arr = [];
 try { arr = $('Redis Leer Mensajes').first().json.mensajes; } catch(e){}
 if (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];
+// NOMBRE SUELTO (03/12): Kelvin a veces manda el nombre del proveedor en un mensaje aparte
+// ("Miguelacho") y despues la foto o el texto de las tasas. Ese nombre solo, sin numeros, se
+// perdia. Ahora se pega arriba del mensaje que le sigue, como si lo hubiera escrito ahi mismo.
+const esNombreSolo = s => {
+  const x = String(s || '').trim();
+  return x.length >= 2 && x.length <= 30 && /^[a-zA-ZÀ-ɏ.\s]+$/.test(x) && x.split(/\s+/).length <= 3;
+};
+const unidos = [];
+for (let i = 0; i < arr.length; i++){
+  const actual = String(arr[i] || '').trim();
+  if (esNombreSolo(actual) && i + 1 < arr.length){
+    const sig = String(arr[i + 1] || '').trim();
+    // La marca [FOTO] tiene que seguir en la primera linea (Interpretar la busca ahi).
+    unidos.push(/^\[FOTO\]/.test(sig) ? '[FOTO]\n' + actual + '\n' + sig.replace(/^\[FOTO\]\s*/, '') : actual + '\n' + sig);
+    i++;
+    continue;
+  }
+  unidos.push(actual);
+}
+arr = unidos;
 const textoFinal = arr.join('\n\n').trim();
 // Se conserva la lista SIN juntar: la IA lee UN mensaje por vez (juntarlos le baja mucho la
 // precision; con 3 mensajes de golpe se salteo una seccion entera y se invento un pais).
@@ -474,6 +502,16 @@ function agregarFila(pais, envio, recibo){
 }
 
 for (const mensaje of mensajesSueltos){
+// FOTO (03/12): lo que se leyo de una foto va SIEMPRE a la IA, nunca al parser de texto.
+// Las fotos de proveedores traen cosas como "MEXICO / 21.60 MXN = 1 USDT": el parser vería
+// "Mexico" como pais y tomaria 21.60 como envio y el "1" de "1 USDT" como recibo. La IA, en
+// cambio, sabe leer la frase ("recibimos/damos USDT") y pasa por todos los controles.
+if (/^\[FOTO\]/.test(String(mensaje || ''))){
+  const deFoto = String(mensaje).replace(/^\[FOTO\]\s*/, '').trim();
+  if (/\d/.test(deFoto)) noEntendidos.push(deFoto);
+  else errores.push('No pude leer ninguna tasa en la foto. Prueba con una foto mas nitida o mandame el texto.');
+  continue;
+}
 // De quien es este mensaje: primero como lo escribio Kelvin arriba, si no por el formato
 // que ya se aprendio. Cualquiera de los dos pasa por nombreOficial().
 provActual = nombreOficial(nombrePuestoAMano(mensaje) || reconocerProveedor(mensaje));
@@ -636,6 +674,14 @@ if (noEntendidos.length){
       '  "🇨🇴COP /USDT 🌐 DOLAR BCP 3193"     -> Colombia, recibo 3193',
       '  "RETIROS SIN TARJETA 16.30"          -> envio 16.30',
       '  "RECIBIENDO MEXICO DEPOSITOS 18.20"  -> recibo 18.20',
+      '',
+      'FORMATO "X MONEDA = 1 USDT" (viene de fotos/imagenes de proveedores): el "= 1 USDT" solo dice el precio,',
+      'NO dice la direccion. La direccion la da la FRASE que esta junto a ese pais:',
+      '  "Recibimos Mexico y damos USDT"  + "21.60 MXN = 1 USDT"  -> Mexico,   recibo 21.60 (el proveedor DA usdt)',
+      '  "Doy por PIX y recibimos USDT"   + "5.42 BRL = 1 USDT"   -> Brasil,   envio 5.42   (el proveedor RECIBE usdt)',
+      '  "Pago por corresponsal y recibimos USDT" + "3.450 COP = 1 USDT" -> Colombia, envio 3450 (el proveedor RECIBE usdt)',
+      '  "ECUADOR ... 1 a 1 (USD / USDT)" -> IGNORALO: Ecuador usa dolares, no es una tasa de cambio.',
+      'El texto de una foto puede venir con tabla ("|") o con lineas cortadas: lee cada pais con SU frase y SU numero.',
       'Fijate que en "USDT RECIBO" y "USDT DOY" la palabra habla del USDT, NO de la moneda local:',
       'si el proveedor RECIBE usdt es ENVIO nuestro; si el proveedor DA usdt es RECIBO nuestro.',
       '',
@@ -1136,7 +1182,7 @@ const ayuda = 'No pude leer las tasas.' + detalle
   + '\n   OJO: en Colombia y Venezuela, si mandas solo el envio el recibo se calcula solo\n'
   + '   (Colombia envio +25, Venezuela envio +20). Si queres otro recibo, mandalo escrito.\n'
   + '\n4) Largo (como antes):\nColombia\nenvio: 3100\nrecibo: 3130\n'
-  + '\nTambien podes pegarme el mensaje tal cual te lo manda un proveedor y lo interpreto.';
+  + '\nTambien podes pegarme el mensaje tal cual te lo manda un proveedor, o mandarme la FOTO de sus tasas, y lo interpreto.';
 return [{ json: { texto: ayuda } }];
 '@
 
@@ -1145,6 +1191,48 @@ $txtCancelado = @'
 Cancelado, no toque nada en la hoja 👍
 '@
 $txtCancelado = $txtCancelado.Trim()
+
+# ===================== CODIGO: FOTOS DE TASAS (03/12) =====================
+# Kelvin manda a veces la FOTO de las tasas de un proveedor (ej. la tarjeta "TASAS DEL DIA" de
+# Miguelacho). La foto se TRANSCRIBE a texto con gpt-4o (solo copiar, sin interpretar) y ese texto
+# entra a la pausa de 45s como un mensaje mas, marcado con [FOTO] en la primera linea. De ahi en
+# adelante sigue el camino de siempre (IA de tasas, comparacion, controles de >5% y confirmacion).
+$prepararFotoCode = @'
+const item = $input.first();
+const bin = item.binary || {};
+const clave = Object.keys(bin)[0];
+if (!clave) return [{ json: { sinFoto: true, cuerpo: {} } }];
+const buf = await this.helpers.getBinaryDataBuffer(0, clave);
+// Telegram a veces la entrega como "application/octet-stream": OpenAI exige un tipo de imagen.
+let tipo = String(bin[clave].mimeType || '');
+if (!/^image\//.test(tipo)) tipo = /\.png$/i.test(String(bin[clave].fileName || '')) ? 'image/png' : 'image/jpeg';
+const PROMPT = [
+  'Transcribe TODO el texto de esta imagen, tal cual, de arriba a abajo, una linea por renglon.',
+  'Copia los numeros EXACTAMENTE como aparecen, con sus puntos y comas (ej. "3.450", "21.60").',
+  'Respeta que frase va con que numero: cada recuadro o seccion en su propio grupo de lineas.',
+  'NO interpretes, NO calcules, NO traduzcas, NO resumas y NO agregues nada tuyo.',
+  'Si la imagen no tiene texto, responde solo: SIN TEXTO'
+].join('\n');
+const cuerpo = {
+  model: 'gpt-4o', temperature: 0, max_tokens: 1500,
+  messages: [{ role: 'user', content: [
+    { type: 'text', text: PROMPT },
+    { type: 'image_url', image_url: { url: 'data:' + tipo + ';base64,' + buf.toString('base64'), detail: 'high' } }
+  ] }]
+};
+return [{ json: { cuerpo } }];
+'@
+
+$textoFotoCode = @'
+let leido = '';
+try { leido = String($json.choices[0].message.content || '').trim(); } catch(e){}
+if (/^SIN TEXTO\.?$/i.test(leido)) leido = '';
+// Lo que Kelvin escribio debajo de la foto (ej. el nombre del proveedor) va arriba de todo.
+let pie = '';
+try { pie = String($('Prep Debounce').first().json.texto || '').trim(); } catch(e){}
+const texto = '[FOTO]\n' + (pie ? pie + '\n' : '') + leido;
+return [{ json: { texto } }];
+'@
 
 # ===================== NODOS =====================
 # Credencial de Telegram: creada via API con token PLACEHOLDER. El usuario le pone el token real en la UI de n8n.
@@ -1171,13 +1259,48 @@ $nodes = @(
     parameters = @{ jsCode = $prepDebounceCode }
     id = 'g1000000-0000-4000-9000-prepdebounce1'; name = 'Prep Debounce'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-60,300)
   },
+  # ---------- FOTOS: se transcriben a texto y entran a la pausa como un mensaje mas ----------
+  [ordered]@{
+    parameters = @{ conditions = @{ options = @{ caseSensitive = $true; leftValue = ''; typeValidation = 'loose' }; conditions = @( [ordered]@{ id = 'foto-1'; leftValue = '={{ $json.esFoto }}'; rightValue = $true; operator = @{ type = 'boolean'; operation = 'equals' } } ); combinator = 'and' } }
+    id = 'h1000000-0000-4000-9000-esfototasas01'; name = '¿Es Foto?'; type = 'n8n-nodes-base.if'; typeVersion = 2.2; position = @(-60,140)
+  },
+  [ordered]@{
+    parameters = @{ resource = 'file'; operation = 'get'; fileId = '={{ $json.fileId }}'; download = $true; additionalFields = @{} }
+    id = 'h2000000-0000-4000-9000-bajarfoto0001'; name = 'Bajar Foto'; type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = @(100,-20)
+    retryOnFail = $true; maxTries = 3; waitBetweenTries = 2000
+    credentials = $telegramCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $prepararFotoCode }
+    id = 'h3000000-0000-4000-9000-prepfoto00001'; name = 'Preparar Foto'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(260,-20)
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      method = 'POST'
+      url = 'https://api.openai.com/v1/chat/completions'
+      authentication = 'predefinedCredentialType'
+      nodeCredentialType = 'openAiApi'
+      sendBody = $true
+      specifyBody = 'json'
+      jsonBody = '={{ JSON.stringify($json.cuerpo) }}'
+      options = @{}
+    }
+    id = 'h4000000-0000-4000-9000-leerfotoia001'; name = 'Leer Foto con IA'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(420,-20)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true
+    credentials = @{ openAiApi = @{ id = '44lRGIyEnSk1lMc5'; name = 'cambios jk para n8n' } }
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $textoFotoCode }
+    id = 'h5000000-0000-4000-9000-textofoto0001'; name = 'Texto de la Foto'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(580,-20)
+  },
   [ordered]@{
     # si/no NO esperan (salida true = atajo); cualquier otra cosa entra al buffer de 20s.
     parameters = @{ conditions = @{ options = @{ caseSensitive = $true; leftValue = ''; typeValidation = 'loose' }; conditions = @( [ordered]@{ id = 'corta-1'; leftValue = '={{ $json.esRespuestaCorta }}'; rightValue = $true; operator = @{ type = 'boolean'; operation = 'equals' } } ); combinator = 'and' } }
     id = 'g2000000-0000-4000-9000-escorta000001'; name = '¿Respuesta Corta?'; type = 'n8n-nodes-base.if'; typeVersion = 2.2; position = @(60,300)
   },
   [ordered]@{
-    parameters = @{ operation = 'push'; list = "={{ `$('Prep Debounce').first().json.keyBuf }}"; messageData = "={{ `$('Prep Debounce').first().json.texto }}"; tail = $true }
+    # $json.texto: viene de Prep Debounce (texto) o de "Texto de la Foto" (lo leido de la foto).
+    parameters = @{ operation = 'push'; list = "={{ `$('Prep Debounce').first().json.keyBuf }}"; messageData = '={{ $json.texto }}'; tail = $true }
     id = 'g3000000-0000-4000-9000-rpushtasas001'; name = 'Redis Guardar Msg'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(60,460); credentials = $redisCred
   },
   [ordered]@{
@@ -1381,7 +1504,16 @@ $nodes = @(
 $connections = [ordered]@{
   'Telegram Trigger'     = @{ main = @( ,@( @{ node='¿Chat Autorizado?'; type='main'; index=0 } ) ) }
   '¿Chat Autorizado?'    = @{ main = @( ,@( @{ node='Prep Debounce'; type='main'; index=0 } ) ) }
-  'Prep Debounce'        = @{ main = @( ,@( @{ node='¿Respuesta Corta?'; type='main'; index=0 } ) ) }
+  'Prep Debounce'        = @{ main = @( ,@( @{ node='¿Es Foto?'; type='main'; index=0 } ) ) }
+  # true (foto) -> se baja, se transcribe y entra al buffer. false -> texto normal, como siempre.
+  '¿Es Foto?'            = @{ main = (
+      @( ,@( @{ node='Bajar Foto'; type='main'; index=0 } ) ) +
+      @( ,@( @{ node='¿Respuesta Corta?'; type='main'; index=0 } ) )
+    ) }
+  'Bajar Foto'           = @{ main = @( ,@( @{ node='Preparar Foto'; type='main'; index=0 } ) ) }
+  'Preparar Foto'        = @{ main = @( ,@( @{ node='Leer Foto con IA'; type='main'; index=0 } ) ) }
+  'Leer Foto con IA'     = @{ main = @( ,@( @{ node='Texto de la Foto'; type='main'; index=0 } ) ) }
+  'Texto de la Foto'     = @{ main = @( ,@( @{ node='Redis Guardar Msg'; type='main'; index=0 } ) ) }
   # true (si/no) -> directo, sin esperar. false -> buffer de 20s para juntar varios mensajes.
   '¿Respuesta Corta?'    = @{ main = (
       @( ,@( @{ node='Leer Paises'; type='main'; index=0 } ) ) +
