@@ -638,8 +638,16 @@ const COMUNES = new Set(['banco', 'bank', 'cuenta', 'cta', 'ahorro', 'ahorros', 
   'con', 'por', 'que', 'una', 'uno', 'mas', 'favor', 'porfa', 'gracias', 'hola', 'buenas', 'enviar', 'envio', 'recibe']);
 const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const palabras = x => norm(x).replace(/[^a-z]+/g, ' ').split(' ').filter(w => w.length >= 3 && !COMUNES.has(w));
-const juntar = x => String(x || '').replace(/([0-9])[ .\-]+(?=[0-9])/g, '$1');
-const numerosCliente = t => (juntar(t).match(/[0-9]{6,}/g) || []);           // cuenta, telefono, cedula
+const sinMontos = x => String(x || '')
+  .replace(/\$[ \t]*[0-9]+(?:[.,][0-9]{1,2})?/g, ' ')
+  .replace(/[0-9]+(?:[.,][0-9]{1,2})?[ \t]*(?:\$|usd|dolares|dolar|bs\b|ves\b|cop\b|pen\b)/gi, ' ');
+const juntar = x => String(x || '').replace(/([0-9])[ .\-](?=[0-9])/g, '$1');
+const numerosCliente = t => {
+  const limpio = sinMontos(t);
+  const crudos = limpio.match(/[0-9]{6,}/g) || [];
+  const unidos = juntar(limpio).match(/[0-9]{6,}/g) || [];
+  return [...new Set(crudos.concat(unidos))];
+};                                                                            // cuenta, telefono, cedula
 const gruposComprobante = t => (juntar(t).match(/[0-9]{4,}/g) || []);         // lo que se ve (puede venir con ****)
 function coinciden(visto, delCliente){
   const k = Math.min(6, visto.length, delCliente.length);
