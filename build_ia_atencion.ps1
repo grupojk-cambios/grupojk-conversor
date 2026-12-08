@@ -1399,7 +1399,9 @@ else if (cuentasAhora.length) estado = 'falta_captura';
 
 const NOTA = {
   completo:      'ya tengo la captura del deposito y la cuenta destino de este cliente; se pasaron a operaciones. Responde SOLO: "Listo, recibido! Procesamos tu remesa enseguida ✅"',
-  falta_cuenta:  'ya tengo la captura del deposito pero todavia NO tengo la cuenta destino. Responde SOLO: "Recibi tu comprobante! 🙌 Pasame la cuenta destino (banco, numero y titular)"',
+  falta_cuenta:  nuevas.length
+    ? 'ya tengo la captura del deposito pero todavia NO tengo la cuenta destino. Si el cliente ademas pregunto otra cosa (cuenta para depositar, tasa, etc.), respondelo primero y al final confirma corto que recibiste el comprobante y pides la cuenta destino. Si NO pregunto otra cosa, responde SOLO: "Recibi tu comprobante! 🙌 Pasame la cuenta destino (banco, numero y titular)"'
+    : 'ya tengo una captura de deposito guardada de antes pero todavia NO tengo la cuenta destino. Si el cliente pregunto otra cosa (cuenta para depositar, tasa, etc.), responde su pregunta normalmente (NO digas "Recibi tu comprobante" ni ignores su pregunta). Solo si viene siguiendo esa operacion o no pregunto nada aparte, recuerdale corto pasar la cuenta destino (banco, numero y titular).',
   falta_captura: 'el cliente ya paso la cuenta destino pero todavia NO mando la captura del deposito. Si pregunto algo, respondelo; y pidele corto: "Recibi los datos de la cuenta 👍 Cuando hagas el deposito, enviame la captura"',
   repetido:      'esa captura es de un deposito que YA se habia recibido y pasado a operaciones: esta repetida. NO la proceses de nuevo. Responde SOLO: "Ese deposito ya lo recibi, esta repetido 👍 Si es un deposito distinto, avisame"'
 };
@@ -1511,7 +1513,9 @@ const tieneRemitenteZelle = () => {
 };
 if (capturasOp.some(esCapturaZelle) && !tieneRemitenteZelle()){
   if (estado === 'falta_cuenta' && !(pideMisma && !propuestaNueva)) {
-    NOTA.falta_cuenta = 'ya tengo la captura del deposito de Zelle pero todavia NO tengo la cuenta destino ni el nombre del titular que envia el Zelle. Responde SOLO: "Recibí tu comprobante de Zelle! 🙌 Pásame el nombre y apellido del titular de la cuenta desde donde enviaste y la cuenta destino (banco, número y titular)"';
+    NOTA.falta_cuenta = nuevas.length
+      ? 'ya tengo la captura del deposito de Zelle pero todavia NO tengo la cuenta destino ni el nombre del titular que envia el Zelle. Si el cliente ademas pregunto otra cosa, respondelo primero y al final pidele esos datos. Si NO pregunto otra cosa, responde SOLO: "Recibí tu comprobante de Zelle! 🙌 Pásame el nombre y apellido del titular de la cuenta desde donde enviaste y la cuenta destino (banco, número y titular)"'
+      : 'ya tengo una captura de deposito de Zelle guardada de antes pero todavia NO tengo la cuenta destino ni el nombre del titular que envia el Zelle. Si el cliente pregunto otra cosa, responde su pregunta normalmente (NO digas "Recibí tu comprobante" ni ignores su pregunta). Solo si viene siguiendo esa operacion, recuerdale corto pasar el nombre del titular y la cuenta destino.';
   } else if (estado === 'completo') {
     NOTA.completo = enEspera
       ? 'ya tengo la captura del deposito de Zelle y la cuenta destino, pero estamos CERRADOS y falta el nombre del titular que envia el Zelle. Responde SOLO: "Recibido ✅ Se procesa ' + hor.cuandoAbre + '. Pásame porfa el nombre y apellido del titular de la cuenta desde donde enviaste el Zelle."'
