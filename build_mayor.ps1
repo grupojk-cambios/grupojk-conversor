@@ -86,7 +86,9 @@ if (!textoCrudo && !esImagen && !esAudio && !editado) return [];
 // Guayaquil: se vuelve "C1: 2403". Antes se volvia "1 2403" y ese 1 se tomaba como el monto ("$1", 25/11).
 // Los emojis de plata (bolsa, signo de dolar, billete) se vuelven "$": "1️⃣4️⃣8️⃣💰" es 148$. Antes el monto
 // quedaba vacio porque el 💰 no contaba como moneda (Elvis Martinez, 26/11). El euro, la libra y el yen no.
-const limpio = textoCrudo.normalize('NFKC').replace(/(^|\n)[ \t]*([12])️?⃣[ \t]+(?=\d)/g, '$1C$2: ')
+// (08/12: tambien PEGADO al codigo, "1️⃣1727" / "2️⃣1329" de Julio: se leia "11727", un codigo de 5. Pegado solo si lo que sigue es un
+// digito normal y no otro emoji de numero: "1️⃣5️⃣0️⃣$" sigue siendo 150$.)
+const limpio = textoCrudo.normalize('NFKC').replace(/(^|\n)[ \t]*([12])️?⃣[ \t]*(?=\d(?!️?⃣))/g, '$1C$2: ')
   .replace(/([0-9])️?⃣/g, '$1').replace(/[\u{1F4B0}\u{1F4B2}\u{1F4B5}]️?/gu, () => '$').replace(/[​-‏‪-‮]/g, '');
 const minus = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const digitos = x => String(x || '').replace(/\D/g, '');
@@ -541,7 +543,10 @@ function entenderBloque(bloque){
   // Un telefono y un monto bastan para un RST, salvo que el mensaje hable de una CUENTA ("Banco Pichincha cuenta ahorro ...").
   const hablaDeCuenta = /\bcuenta\b|\bcta\b|ahorros?\b|corriente/.test(b);
   // Sin etiquetas ("Guayaquil / tlf / 2345 / 6543 / 500"): el banco + un telefono + numeros de codigo sueltos bastan.
-  const hayCodigoSuelto = !!tels.length && !hablaDeCuenta && codigosSueltosDe(b, tels).some(c => !cedulas.includes(c));
+  // (o con la CEDULA sin etiqueta en vez del telefono: "Produbanco / 158331 / 1712345678 / 500$" de Javier, 08/12, se leia como una
+  // cuenta de Ecuador. La cedula se reconoce por su digito verificador; el codigo es el numero suelto de 4 a 6 digitos.)
+  const cedulaSuelta = numerosLargos(b).some(n => n.length === 10 && cedulaValida(n) && !/^09/.test(n));
+  const hayCodigoSuelto = (!!tels.length || cedulaSuelta) && !hablaDeCuenta && codigosSueltosDe(b, tels).some(c => !cedulas.includes(c));
   if (bancoRst && !cuentaVE && (RX_ES_RST.test(b) || hayCodigoSuelto || (tels.length && !hablaDeCuenta && (mon.usd !== null || mon.sinMoneda !== null)))){
     const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
     let ced = cedulasDe(b)[0] || null;

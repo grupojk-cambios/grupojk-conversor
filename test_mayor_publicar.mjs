@@ -1852,5 +1852,25 @@ console.log('=== 36) REVISION DEL 04/12: "Monto:200" pegado, Colombia por "neki"
 }
 
 console.log('');
+console.log('=== 37) REVISION DEL 08/12: RST de Produbanco con la cedula y el codigo SIN etiquetas (Javier) ===');
+{
+  const cedula = nueve => { let s = 0; for (let i = 0; i < 9; i++){ let v = Number(nueve[i]) * (i % 2 === 0 ? 2 : 1); if (v > 9) v -= 9; s += v; } return nueve + ((10 - (s % 10)) % 10); };
+  const CED = cedula('171234567');
+  let x = reg0(entender(['Produbanco ', '158331', CED, '500$'].join(SALTO)));
+  chk(x && x.tipo === 'rst' && x.banco === 'Produbanco' && x.datos.cedula === CED && JSON.stringify(x.datos.codigos) === '["158331"]' && x.monto_usd === 500,
+      '"Produbanco / 158331 / cédula / 500$" sin etiquetas: es un RST de Produbanco completo (antes salía como pedido a una cuenta de Ecuador)', '-> ' + JSON.stringify(x && { tipo: x.tipo, ced: x.datos.cedula, cods: x.datos.codigos, usd: x.monto_usd }));
+  const p = real(['Produbanco ', '158331', CED, '500$'].join(SALTO));
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'PRODUBANCO', '...y se publicaría en PRODUBANCO', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  x = reg0(entender(['Banco Pichincha', '2200000001', 'Ana Prueba', 'CI 1700000001', '50$'].join(SALTO)));
+  chk(x && x.tipo === 'beneficiario', 'una cuenta de Ecuador (número de cuenta + CI + monto, sin código suelto) sigue siendo un pedido');
+  // Julio (sábado 05/12): los codigos con el emoji de numero PEGADO ("1️⃣1727"): son C1 y C2 de 4 digitos, no "11727"
+  x = reg0(entender(['guayaquil', 'marquez', '', 'monto 300$', '1️⃣1727', '2️⃣1329', '098 000 0033'].join(SALTO)));
+  chk(x && x.tipo === 'rst' && x.banco === 'Guayaquil' && JSON.stringify(x.datos.codigos) === '["1727","1329"]' && x.monto_usd === 300,
+      '"1️⃣1727 / 2️⃣1329" pegados: C1 1727 y C2 1329 (antes "11727" y "21329", códigos de 5)', '-> ' + JSON.stringify(x && { cods: x.datos.codigos, usd: x.monto_usd }));
+  x = reg0(entender(['guayaquil', '1️⃣ 2403', '2️⃣ 2790', '098 000 0033', '1️⃣5️⃣0️⃣$'].join(SALTO)));
+  chk(x && JSON.stringify(x.datos.codigos) === '["2403","2790"]' && x.monto_usd === 150, '...con espacio sigue igual, y "1️⃣5️⃣0️⃣$" (todo en emojis) sigue siendo 150$', '-> ' + JSON.stringify(x && { cods: x.datos.codigos, usd: x.monto_usd }));
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
