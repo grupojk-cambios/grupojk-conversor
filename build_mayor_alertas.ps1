@@ -30,7 +30,8 @@ $supaCred = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambio
 $hayAlgoCode = @'
 // Casi todas las veces no hay nada por avisar: se corta aqui y no se lee nada mas.
 let filas = [];
-try { filas = $('Leer RST por Vencer').all().map(i => i.json).filter(r => r && r.id && !r.error); } catch(e){ filas = []; }
+// (solo lo que sigue SIN marca: un RST con la ❌ ya esta marcado y deja de vigilarse, Kelvin 08/12)
+try { filas = $('Leer RST por Vencer').all().map(i => i.json).filter(r => r && r.id && !r.error && (!r.cobro || r.cobro === 'pendiente')); } catch(e){ filas = []; }
 return filas.length ? [{ json: { cuantas: filas.length } }] : [];
 '@
 
@@ -46,7 +47,8 @@ __VIGENCIA_COMUN__
 const ahora = Date.now();
 const hr = horarioDe(ahora);
 let filas = [];
-try { filas = $('Leer RST por Vencer').all().map(i => i.json).filter(r => r && r.id && !r.error); } catch(e){ filas = []; }
+// (solo lo que sigue SIN marca: un RST con la ❌ ya esta marcado y deja de vigilarse, Kelvin 08/12)
+try { filas = $('Leer RST por Vencer').all().map(i => i.json).filter(r => r && r.id && !r.error && (!r.cobro || r.cobro === 'pendiente')); } catch(e){ filas = []; }
 const destinos = {};          // id del grupo -> su nombre, solo los de la tabla (lista blanca)
 try { for (const it of $('Leer Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[g.grupo_jid] = g.nombre; } } catch(e){}
 const hhmm = ms => new Date(ms - 5 * 3600000).toISOString().slice(11, 16);
@@ -144,9 +146,9 @@ $nodes = @(
     id = 'e3f4a5b6-0001-4d00-8d00-mayoralert001'; name = 'Cada 2 Minutos'; type = 'n8n-nodes-base.scheduleTrigger'; typeVersion = 1.1; position = @(0,300)
   },
   [ordered]@{
-    # Los RST vigilados que ya llegaron a su hora de alerta, sin marca de cobrado y sin aviso enviado.
+    # Los RST vigilados que ya llegaron a su hora de alerta, SIN NINGUNA marca (ni cobrado ni la ❌: Kelvin, 08/12) y sin aviso enviado.
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $true; filterType = 'string'
-                    filterString = "={{ 'alerta_enviada_en=is.null&cobro=in.(pendiente,no_cobrado)&alerta_en=lte.' + new Date().toISOString() + '&order=alerta_en.asc' }}" }
+                    filterString = "={{ 'alerta_enviada_en=is.null&cobro=eq.pendiente&alerta_en=lte.' + new Date().toISOString() + '&order=alerta_en.asc' }}" }
     id = 'e3f4a5b6-0002-4d00-8d00-mayoralert002'; name = 'Leer RST por Vencer'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(176,300)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
@@ -201,7 +203,7 @@ $nodes = @(
   [ordered]@{
     # Anota el resultado. Solo toca filas que siguen pendientes: si alguien la marco cobrada en este instante, no se pisa.
     parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'string'
-                    filterString = '={{ "id=eq." + $json.fila_id + "&cobro=in.(pendiente,no_cobrado)" }}'; dataToSend = 'defineBelow'
+                    filterString = '={{ "id=eq." + $json.fila_id + "&cobro=eq.pendiente" }}'; dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @(
                       @{ fieldId = 'alerta_enviada_en'; fieldValue = '={{ new Date().toISOString() }}' },
                       @{ fieldId = 'alerta_resultado'; fieldValue = '={{ $json.alerta_resultado }}' },

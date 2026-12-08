@@ -202,7 +202,7 @@ console.log('=== 4) EL WORKFLOW DE ALERTAS: a quien se le avisa y cuando ===');
   chk(x.length === 1 && x[0].jid === ID('PICHINCHA') && x[0].citar === 'MSGRST1' && x[0].texto === TEXTO_ALERTA && x[0].resultado === 'enviada' && x[0].fila_id === 1 && !x[0].sinEnvio, 'REAL: cita el RST en el grupo del banco y dice el texto del manual', '-> ' + JSON.stringify(x[0]));
   chk(/^\(PICHINCHA 200\$\)\n⚠️ ¡Pendiente!/.test(x[0].texto_sin_cita), '   ...y si la cita falla, el aviso sin cita lleva el resumen del RST', '-> ' + JSON.stringify(x[0].texto_sin_cita));
   x = armar([fila({ cobro: 'no_cobrado' })], MARTES_1PM, { modo: 'real' });
-  chk(x.length === 1 && x[0].jid === ID('PICHINCHA'), 'un RST marcado con ❌ (no cobrado) tambien se avisa (asi lo dice el manual)');
+  chk(x.length === 0, 'un RST marcado con ❌ (no cobrado) ya esta marcado: NO se avisa (Kelvin, 08/12)', '-> ' + JSON.stringify(x));
   chk(armar([fila({ vence_en: ISO('2026-11-24T13:00') })], MARTES_1PM, { modo: 'real' }).every(e => e.sinEnvio && e.resultado === 'vencido' && e.cobro === 'vencido'), 'ya se vencio: no se avisa, se anota "vencido"');
   chk(armar([fila()], '2026-11-24T20:00', { modo: 'real' }).every(e => e.sinEnvio), 'a las 8 pm (cerrado) con el codigo ya vencido: nada que enviar');
   // fuera de horario
@@ -239,7 +239,7 @@ console.log('');
 console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
 {
   const filtro = nodo(alertas, 'Leer RST por Vencer').parameters.filterString;
-  chk(/alerta_enviada_en=is\.null/.test(filtro) && /cobro=in\.\(pendiente,no_cobrado\)/.test(filtro) && /alerta_en=lte\./.test(filtro), 'solo lee lo pendiente, sin aviso enviado y con la hora de alerta ya cumplida', '-> ' + filtro);
+  chk(/alerta_enviada_en=is\.null/.test(filtro) && /cobro=eq\.pendiente/.test(filtro) && /alerta_en=lte\./.test(filtro), 'solo lee lo pendiente SIN marca (ni ✅ ni ❌), sin aviso enviado y con la hora de alerta ya cumplida', '-> ' + filtro);
   const cron = nodo(alertas, 'Cada 2 Minutos').parameters.rule.interval.map(i => i.expression);
   chk(cron.length === 1 && cron[0] === '0 */2 * * * *', 'corre cada 2 minutos (asi el aviso de JEP llega entre los 5 y los 7 min)', '-> ' + cron);
   const envia = alertas.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name).sort();
@@ -247,7 +247,7 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   chk(!/@g\.us/.test(JSON.stringify(nodo(alertas, 'Enviar Alerta').parameters) + JSON.stringify(nodo(alertas, 'Reenviar sin Cita').parameters)), 'y su destino sale de "Armar Alertas", sin ids escritos');
   chk(nodo(alertas, 'Enviar Alerta').credentials.httpHeaderAuth.name === 'Evolution apikey Kelvin 0380' && !/apikey/i.test(JSON.stringify(nodo(alertas, 'Enviar Alerta').parameters.headerParameters)), 'la llave de Evolution va en la credencial');
   const marca = nodo(alertas, 'Marcar Alerta').parameters;
-  chk(/cobro=in\.\(pendiente,no_cobrado\)/.test(marca.filterString), 'al anotar el resultado no pisa una fila que alguien marco cobrada en ese instante', '-> ' + marca.filterString);
+  chk(/cobro=eq\.pendiente/.test(marca.filterString), 'al anotar el resultado no pisa una fila que alguien marco (✅ o ❌) en ese instante', '-> ' + marca.filterString);
   chk(!/@g\.us/.test(code(alertas, 'Armar Alertas').replace(/\/\/.*$/gm, '').replace("'120363413942097019@g.us'", '')), 'ningun id de grupo escrito en el codigo (solo el de avisos)');
   const tipos = [...new Set(alertas.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tipos.every(t => ['stickyNote', 'scheduleTrigger', 'code', 'supabase', 'if', 'httpRequest'].includes(t)), 'y ningun otro tipo de nodo', '-> ' + tipos);
