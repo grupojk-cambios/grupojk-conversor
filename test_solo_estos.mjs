@@ -454,5 +454,36 @@ console.log('=== 17) Como quedo desplegado AHORA MISMO ===');
 }
 
 console.log('');
+console.log('');
+console.log('=== MENSAJES BORRADOS (08/12): solo un borrado en un grupo del mayor pasa, y al mayor ===');
+{
+  const GM = '120363000000000077@g.us';
+  const evento = (event, data) => {
+    const items = [{ json: { body: { event, data } } }];
+    const $ = n => {
+      if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return { all: () => items, first: () => items[0] };
+      if (n === 'Grupos Mayor') return { all: () => [{ json: { grupo_jid: GM, nombre: 'Cliente PEDIDOS JK', tipo: 'cliente', activo: true } }] };
+      return { all: () => [{ json: {} }], first: () => ({ json: {} }) };
+    };
+    return new Function('$', '$input', nodo.parameters.jsCode)($, { all: () => items });
+  };
+  let r = evento('messages.delete', { remoteJid: GM, fromMe: false, id: 'ABC123', participant: '123@lid' });
+  chk(r.length === 1 && r[0].json.accionPausa === 'mayor' && r[0].json.data.borrado === true && r[0].json.data.key.id === 'ABC123' && r[0].json.grupo.grupo_jid === GM, 'MESSAGES_DELETE en un grupo del mayor -> al mayor', '-> ' + JSON.stringify(r[0] && r[0].json.data));
+  r = evento('messages.delete', { key: { remoteJid: GM, fromMe: false, id: 'ABC124' } });
+  chk(r.length === 1 && r[0].json.data.key.id === 'ABC124', '...tambien si trae la llave dentro de "key"');
+  r = evento('messages.edited', { key: { remoteJid: GM, fromMe: false, id: 'ABC125' }, type: 'MESSAGE_EDIT', editedMessage: {} });
+  chk(r.length === 1 && r[0].json.data.key.id === 'ABC125', 'una "edicion" VACIA (asi llega el borrado en Evolution 2.3.7) -> borrado');
+  r = evento('messages.edited', { key: { remoteJid: GM, id: 'ABC126' }, type: 0 });
+  chk(r.length === 1, 'un REVOKE -> borrado');
+  r = evento('messages.edited', { key: { remoteJid: GM, id: 'ABC127' }, type: 14, editedMessage: { conversation: 'texto nuevo' } });
+  chk(r.length === 0, 'una edicion de verdad (con texto) -> nada');
+  chk(evento('messages.delete', { remoteJid: '120363000000000099@g.us', id: 'X1' }).length === 0, 'un borrado en un grupo que NO es del mayor -> nada');
+  chk(evento('messages.delete', { remoteJid: '593990000001@s.whatsapp.net', id: 'X2' }).length === 0, 'un borrado en un chat privado -> nada (el bot no contesta)');
+  chk(evento('messages.update', { keyId: 'X3', remoteJid: GM, status: 'READ' }).length === 0, 'un "leido" -> nada');
+  r = evento('messages.update', { keyId: 'X4', remoteJid: GM, status: 'DELETED' });
+  chk(r.length === 1 && r[0].json.data.key.id === 'X4', 'un update con estado DELETED -> borrado');
+  chk(evento('contacts.update', { id: 'x' }).length === 0, 'cualquier otro evento -> nada');
+}
+
 console.log(fallos ? (fallos + ' fallaron') : 'Todas las pruebas pasaron');
 process.exit(fallos ? 1 : 0);

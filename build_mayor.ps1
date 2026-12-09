@@ -79,7 +79,7 @@ const esImagen = !!msg.imageMessage, esAudio = !!msg.audioMessage;
 // la Fase 2 le pida que lo mande de nuevo.
 const editado = (msg.secretEncryptedMessage && msg.secretEncryptedMessage.targetMessageKey && msg.secretEncryptedMessage.targetMessageKey.id)
   ? String(msg.secretEncryptedMessage.targetMessageKey.id) : '';
-if (!textoCrudo && !esImagen && !esAudio && !editado) return [];
+if (!textoCrudo && !esImagen && !esAudio && !editado && !ev.borrado) return [];
 
 // Los numeros escritos con emojis ("6️⃣6️⃣5️⃣") se vuelven digitos. PERO un emoji de numero SOLO al inicio de una linea y
 // separado por un espacio ("1️⃣ 2403" / "2️⃣ 2790", como los manda Julio) es el ROTULO del codigo 1 y el codigo 2 de
@@ -135,6 +135,18 @@ function quienEscribio(){
   return { rol, numero };
 }
 const autor = quienEscribio();
+
+// ---------- UN MENSAJE BORRADO (08/12) ----------
+// Caso real: Fermin borro un pedido de Binance 500 y igual se le conto en el saldo. El bot principal manda aqui el aviso de
+// borrado de Evolution ({ key, borrado: true }). Se anota como una fila aparte (BORRADO-<id>); "Decidir Publicacion" busca que
+// era lo borrado y, si era un pedido o un RST del cliente, le pregunta si lo anulamos.
+if (ev.borrado){
+  const nombreG = String(grupo.nombre || '');
+  return [{ json: { mensaje_id: 'BORRADO-' + String(llave.id), fecha_mensaje: new Date().toISOString(), grupo_jid: String(grupo.grupo_jid || llave.remoteJid || ''),
+    cliente_nombre: nombreG.replace(/[^\p{L}\p{N} .'-]/gu, ' ').replace(/\b(pedidos?|jk|kelvin)\b/gi, ' ').replace(/[-/]+/g, ' ').replace(/\s+/g, ' ').trim() || nombreG,
+    autor_rol: autor.rol, autor_numero: autor.numero || null, tipo: 'otro', pais: null, banco: null, monto_usd: null, monto_local: null, moneda: null,
+    datos: { borrado_id: String(llave.id) }, texto: '', estado: 'visto' } }];
+}
 
 // ---------- numeros y montos ----------
 // Formato latino: 1.026,76 | 300.00 | 112.955 (tres decimales = miles) | 7
@@ -536,9 +548,17 @@ function entenderBloque(bloque){
 
   // RCT / RST: retiros de los bancos de Ecuador
   if (bancoRst && rct && !cuentaVE){
-    const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
+    let usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
+    // "Retiro con tarjeta banco solidario 500" (Fermin, 08/12): el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el
+    // monto. En un RCT no hay codigos: el UNICO numero suelto que queda al quitar el telefono es el monto ("1.500" = 1500).
+    let montoInferido = false;
+    if (usd === null){
+      const sinTel = b.replace(/(?<![\d.,])(\+?593[ -]?)?0?9\d[ -]?\d{3}[ -]?\d{3,4}(?!\d)/g, ' ');
+      const sueltos = [...sinTel.matchAll(/(?<![\d.,:$\/])(\d{1,3}(?:\.\d{3})+|\d{2,5})(?:,\d{1,2})?(?![\d.,:\/%])/g)].map(m => m[0]);
+      if (sueltos.length === 1){ usd = aNumero(sueltos[0]); montoInferido = usd !== null; }
+    }
     return { tipo: 'rct', pais: 'Ecuador', banco: BANCOS_EC[bancoRst], monto_usd: usd, monto_local: null, moneda: 'USD',
-             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: tels[0] || null }, marcaDudoso), bloque };
+             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: tels[0] || null, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
   }
   // Un telefono y un monto bastan para un RST, salvo que el mensaje hable de una CUENTA ("Banco Pichincha cuenta ahorro ...").
   const hablaDeCuenta = /\bcuenta\b|\bcta\b|ahorros?\b|corriente/.test(b);
@@ -757,6 +777,9 @@ const fila = {
   autor_rol: autor.rol, autor_numero: autor.numero || null, tipo: 'otro', pais: null, banco: null, monto_usd: null, monto_local: null,
   moneda: null, datos: {}, texto: limpio.slice(0, 3000), estado: 'visto'
 };
+// AUDIO (08/12): "Poner Texto del Audio" ya cambio la nota de voz por lo que dijo (Whisper). Se entiende como un texto mas,
+// pero queda marcado: un numero mal oido en un codigo es peligroso, asi que nada que venga por audio se publica solo.
+if (ev.audio_transcrito) fila.datos.audio = { segundos: ev.audio_transcrito.segundos || null };
 const ts = Number(ev.messageTimestamp);
 if (ts) fila.fecha_mensaje = new Date((ts > 1e12 ? ts : ts * 1000)).toISOString();
 
@@ -837,8 +860,10 @@ if (esDestino && PISTA.pais && !PISTA.bancoEC && textoCrudo){
     fila.datos.caja = caja;
   }
 }
-// Una edicion manda sobre el tipo: el mensaje no trae texto, asi que arriba habria quedado en "otro".
-if (editado){ fila.tipo = 'edicion'; fila.datos.editado_id = editado; }
+// Una EDICION se guarda como tipo 'otro' con datos.editado_id (y datos.evento = 'edicion'). Hasta el 08/12 se guardaba con tipo
+// 'edicion', que la tabla NO acepta (transacciones_mayor_por_whatsapp_tipo_check): Supabase la rechazaba y el aviso "edito su
+// mensaje, envielo de nuevo" nunca salio (6 ediciones perdidas solo el 08/12). Lo que la reconoce ahora es datos.editado_id.
+if (editado){ fila.tipo = 'otro'; fila.datos.editado_id = editado; fila.datos.evento = 'edicion'; }
 // A que mensaje responde (la cita): sirve para reconocer cuando un banco responde a UNA publicacion nuestra.
 try {
   const ctx = ev.contextInfo || (msg.extendedTextMessage && msg.extendedTextMessage.contextInfo) || (msg.imageMessage && msg.imageMessage.contextInfo) || {};
@@ -1006,10 +1031,13 @@ if (esCorte(grupo, fila)) return [{ json: { motivo: 'corte', cabecera: '' } }];
 if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' } }];
 // El cliente edito un mensaje suyo. Solo importa si lo que edito fue un RST/RCT o una cuenta: eso lo mira
 // "Decidir Publicacion" contra los mensajes recientes del grupo.
-if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'edicion' && d.editado_id) return [{ json: { motivo: 'edicion' } }];
+if (grupo.tipo === 'cliente' && delCliente && d.editado_id) return [{ json: { motivo: 'edicion' } }];
+// Alguien BORRO un mensaje en el grupo de un cliente (08/12): "Decidir Publicacion" mira si era un pedido o un RST del cliente.
+// (el aviso de borrado no siempre dice quien borro: eso lo dice la fila original)
+if (grupo.tipo === 'cliente' && d.borrado_id) return [{ json: { motivo: 'borrado', cabecera: cabeceraCliente } }];
 // Un RST de OTRO banco pegado en el grupo de un banco: se avisa en el momento en avisos (03/12).
 if (grupo.tipo === 'destino' && regs.some(r => r.tipo === 'rst' && r.datos && r.datos.otro_banco)) return [{ json: { motivo: 'otro_banco', cabecera: '' } }];
-if (grupo.tipo === 'destino' && d.cita_id && /verific|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(t)) return [{ json: { motivo: 'banco' } }];
+if (grupo.tipo === 'destino' && d.cita_id && /verific|verifiq|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(t)) return [{ json: { motivo: 'banco' } }];
 if (grupo.tipo === 'destino' && d.cita_id && /\bjep\b/.test(quitar(grupo.nombre)) && cobradorListo(fila.texto)) return [{ json: { motivo: 'jep' } }];
 if (grupo.tipo === 'destino' && d.cita_id && pideTemporal(fila.texto)) return [{ json: { motivo: 'temporal' } }];
 return [];
@@ -1047,6 +1075,17 @@ const TEXTO_CLIENTE_VERIFICAR = 'Por favor verifique, corrija y envíe nuevament
 const TEXTO_CLIENTE_DANADO = 'Estimado cliente, su código se dañó / no pudo ser cobrado. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente.';
 const TEXTO_CLIENTE_EDITO = 'Vimos que editó su mensaje, pero WhatsApp no nos deja leer las ediciones. Por favor envíe los datos de nuevo, completos y en un solo texto.';
 const TEXTO_SIN_BANCO = TEXTO_RST_EN_TEXTO;
+// Pedido / RST BORRADO (Kelvin, 08/12): se le pregunta si lo anulamos; si dice si y ya fue procesado, no se puede.
+const TEXTO_BORRADO_PEDIDO = 'Vimos que borraste este pedido: {resumen}\nEse pedido que borraste ya fue anotado para despacharte. ¿Lo anulamos? Responde *sí* o *no*.';
+const TEXTO_BORRADO_RST = 'Vimos que borraste este retiro: {resumen}\nEse retiro que borraste ya fue anotado para cobrarlo. ¿Lo anulamos? Responde *sí* o *no*.';
+const TEXTO_BORRADO_NO = 'Perfecto 👍 Lo dejamos anotado como estaba.';
+const TEXTO_BORRADO_ANULADO_PEDIDO = 'Listo ✅ Ese pedido quedó anulado, no se va a despachar.';
+const TEXTO_BORRADO_ANULADO_RST = 'Listo ✅ Ese retiro quedó anulado, no se va a cobrar.';
+const TEXTO_BORRADO_REGISTRO_PEDIDO = '📝 Este es el pedido que borraste:';
+const TEXTO_BORRADO_REGISTRO_RST = '📝 Este es el retiro que borraste:';
+const TEXTO_BORRADO_YA_PEDIDO = 'Ese pedido ya fue procesado, por eso no se puede anular.';
+const TEXTO_BORRADO_YA_RST = 'Ese retiro ya fue pasado al banco, por eso no se puede anular.';
+const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
 // Despues del "sí" a "¿Su retiro es de Guayaquil?" (no puso el banco), un recordatorio. Si en 7 dias ya van VECES_OBLIGATORIO
 // retiros suyos sin el nombre del banco (contando este), el recordatorio es mas firme (pedido de Kelvin, 27/11).
 const TEXTO_PONER_BANCO = 'Por favor, siempre colócale el nombre del banco.';
@@ -1797,7 +1836,69 @@ let filaPendiente = 0;
 // mande de nuevo y la fila vieja pasa a 'verificar': asi no cuenta como repetida cuando llegue el reenvio
 // (mismo banco y mismo codigo) ni se le avisa de vencimiento a un codigo que va a ser reemplazado.
 let filaEditada = 0;
-if (fila.tipo === 'edicion'){
+// ---------- PEDIDO / RST BORRADO (08/12): lo que junto "Revisar Borrado" ----------
+let RB = {};
+try { RB = $('Revisar Borrado').first().json || {}; } catch(e){ RB = {}; }
+let motivoHF = '';
+try { motivoHF = String($('Hace Falta Publicar?').first().json.motivo || ''); } catch(e){ motivoHF = ''; }
+const hhmmB = iso => { const t = Date.parse(iso || ''); return t ? new Date(t - 5 * 3600000).toISOString().slice(11, 16) : ''; };
+const fotoComprobante = () => (RB.comprobante_id && FOTO_B64) ? FOTO_B64 : null;
+const movsDe = mid => SALDO.hoy.filter(m => m && String(m.mensaje_id || '') === String(mid || ''));
+const descMovs = ms => ms.map(m => (m.tipo === 'pago' ? 'pago' : 'pedido') + ' ' + fmt2(Number(m.monto_usd)) + '$').join(', ');
+if (motivoHF === 'borrado'){
+  // ---------- EL CLIENTE BORRO UN PEDIDO O UN RST: se le pregunta si lo anulamos ----------
+  if (!RB.relevante || !RB.orig) return [];          // borro un saludo, una foto, algo del equipo o algo viejo: nada
+  const o = RB.orig, esPedido = !RB.esRetiro;
+  real = (MODO === 'real') && grupo.publicar === true;
+  const texto = (esPedido ? TEXTO_BORRADO_PEDIDO : TEXTO_BORRADO_RST).replace('{resumen}', RB.resumen || '');
+  // (como los demas pedidos, lo de un PEDIDO en REAL sigue siendo solo vista previa; el de un RST si sale)
+  const pend = { estado: 'pregunta', id: o.id, mensaje_id: o.mensaje_id, fecha_mensaje: o.fecha_mensaje, tipo: o.tipo, texto: String(o.texto || '').slice(0, 1500),
+                 banco: o.banco || null, monto_usd: o.monto_usd, autor_rol: o.autor_rol, estado_fila: o.estado || '', registros: o.registros || [] };
+  envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, soloEnsayo: esPedido, vista: '➡️ al cliente: "' + texto + '"',
+                redisSet: [{ clave: 'borrPend:' + grupo.grupo_jid, valor: JSON.stringify(pend), ttl: 6 * 3600 }] });
+  const movs = movsDe(o.mensaje_id);
+  const siDice = RB.pasado
+    ? 'ya está pasado en ' + RB.pasado.grupo_nombre + (RB.pasado.fecha_mensaje ? ' (' + hhmmB(RB.pasado.fecha_mensaje) + ')' : '') + ': NO se anula. Se le reescribe ' + (esPedido ? 'el pedido' : 'el retiro')
+      + (esPedido ? (RB.comprobante_id ? ', se le manda el comprobante' + (fotoComprobante() ? ' (la foto de abajo)' : ' (no pude bajar la foto)') : ' (no encontré comprobante citándolo)') + ', el sticker "Pedido pagado"' : '')
+      + ' y "' + (esPedido ? TEXTO_BORRADO_YA_PEDIDO : TEXTO_BORRADO_YA_RST) + '"'
+    : 'no lo encuentro pasado en ningún grupo de banco/país: se ANULA' + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + ' y se le dice "' + (esPedido ? TEXTO_BORRADO_ANULADO_PEDIDO : TEXTO_BORRADO_ANULADO_RST) + '"';
+  const aviso = '🗑️ ' + nombre + ' borró ' + (esPedido ? 'un pedido' : 'un retiro') + ' (' + hhmmB(o.fecha_mensaje) + '): ' + (RB.resumen || '') + '\nSi dice SÍ → ' + siDice + '\nSi dice NO → "' + TEXTO_BORRADO_NO + '"';
+  envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+  const f = fotoComprobante();
+  if (f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: '', soloEnsayo: true, vista: '' });
+}
+else if (!pendiente && respuesta && RB.caso === 'respuesta' && RB.relevante && RB.orig){
+  // ---------- EL CLIENTE CONTESTA "¿Lo anulamos?" ----------
+  const o = RB.orig, esPedido = !RB.esRetiro;
+  real = (MODO === 'real') && grupo.publicar === true;
+  const limpiar = [{ clave: 'borrPend:' + grupo.grupo_jid, valor: JSON.stringify({ estado: 'usado' }), ttl: 60 }];
+  const soloEnsayo = esPedido;
+  let aviso;
+  if (respuesta === 'no'){
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BORRADO_NO, citar: fila.mensaje_id, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + TEXTO_BORRADO_NO + '"' });
+    aviso = '🗑️ ' + nombre + ' dijo que NO anulemos ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '): queda como estaba.';
+  } else if (!RB.pasado){
+    anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: o.mensaje_id });
+    filaPendiente = o.id; estadoFila = 'anulado';
+    const t = esPedido ? TEXTO_BORRADO_ANULADO_PEDIDO : TEXTO_BORRADO_ANULADO_RST;
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: t, citar: fila.mensaje_id, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + t + '"' });
+    const movs = movsDe(o.mensaje_id);
+    aviso = '🗑️ ' + nombre + ' borró ' + (esPedido ? 'un pedido' : 'un retiro') + ' (' + (RB.resumen || '') + ') y dijo que SÍ lo anulemos. No estaba pasado en ningún grupo: quedó ANULADO'
+          + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + '. Fila ' + o.id + ' → anulado.';
+  } else {
+    const reg = (esPedido ? TEXTO_BORRADO_REGISTRO_PEDIDO : TEXTO_BORRADO_REGISTRO_RST) + '\n\n' + String(o.texto || '').trim();
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: reg, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + reg + '"' });
+    const f = fotoComprobante();
+    if (esPedido && f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: 'Comprobante', soloEnsayo, vista: '➡️ al cliente: la foto del comprobante (de ' + RB.pasado.grupo_nombre + ')' });
+    if (esPedido) envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_PAGADO, soloEnsayo, vista: '➡️ al cliente: sticker "Pedido pagado"' });
+    const t = esPedido ? TEXTO_BORRADO_YA_PEDIDO : TEXTO_BORRADO_YA_RST;
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: t, soloEnsayo, vista: '➡️ al cliente: "' + t + '"' });
+    aviso = '🗑️ ' + nombre + ' quería anular ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '), pero ya está pasado en ' + RB.pasado.grupo_nombre
+          + (RB.pasado.fecha_mensaje ? ' (' + hhmmB(RB.pasado.fecha_mensaje) + ')' : '') + ': NO se anuló.' + (esPedido && !f ? ' (no encontré la foto del comprobante: mándasela tú)' : '');
+  }
+  envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+}
+else if (datos.editado_id){
   const idEditado = String(datos.editado_id || '');
   let orig = null;
   // (desde el 27/11 "Retiros Recientes" tambien trae las filas 'otro' de los pedazos de pedido: editar un saludo no cuenta)
@@ -2621,6 +2722,27 @@ else if (grupo.tipo === 'cliente'){
   const aviso = '⚠️ En ' + String(grupo.nombre || '').toUpperCase() + ' ' + quienPega + ' pegó un RST de ' + (r0.banco || 'otro banco') + (r0.monto_usd > 0 ? ' (' + fmt2(r0.monto_usd) + '$)' : '')
     + ' a las ' + horaEcu(fila.fecha_mensaje) + '. ¿Va en ese grupo? Debería ir en ' + debeIr + '.';
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+} else if (grupo.tipo === 'destino' && !pub && datos.cita_id && MODO !== 'real'
+           && (pideTemporal(fila.texto) || /verific|verifiq|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(quitar(fila.texto)))){
+  // ---------- ENSAYO: el banco le contesta a un RST que paso el equipo (08/12) ----------
+  // En ensayo el bot no publico nada, asi que no sabe de que cliente es; pero se muestra en avisos lo que haria en REAL. Caso real:
+  // el cobrador de SOLIDARIO pidio el segundo codigo por AUDIO citando el RST de Fermin, y nadie lo vio en las vistas previas.
+  const t = quitar(fila.texto);
+  const temporal = pideTemporal(fila.texto);
+  const danado = !temporal && /\bdan(o|ado)\b|salio dan|se dano/.test(t);
+  const citado = (() => { try {
+    const m = (ent.data && ent.data.message) || {}, d = (m.ephemeralMessage && m.ephemeralMessage.message) || m;
+    const k = Object.keys(d).find(x => d[x] && d[x].contextInfo && d[x].contextInfo.quotedMessage);
+    const q = (k && d[k].contextInfo.quotedMessage) || (ent.data.contextInfo && ent.data.contextInfo.quotedMessage) || {};
+    return String(q.conversation || (q.extendedTextMessage && q.extendedTextMessage.text) || (q.imageMessage && q.imageMessage.caption) || '').trim();
+  } catch(e){ return ''; } })();
+  const quien = String(datos.autor_nombre || '').trim() || 'El cobrador';
+  const queHaria = temporal ? 'pide la clave temporal / el segundo código. En REAL el bot se la pediría al cliente, citando su RST: "' + TEXTO_TEMP_CLIENTE + '"'
+                 : danado ? 'dice que el código se dañó. En REAL el bot le diría al cliente: "' + TEXTO_CLIENTE_DANADO + '"'
+                 : 'pide verificar / corregir. En REAL el bot le diría al cliente: "' + TEXTO_CLIENTE_VERIFICAR + '"';
+  const vista = '🏦 ' + quien + ' respondió' + (citado ? ' a:\n(' + citado.split('\n').filter(l => l.trim()).slice(0, 4).join(' / ') + ')' : '')
+              + (datos.audio ? '\n🎤 por AUDIO: "' + String(fila.texto).slice(0, 200) + '"' : '') + '\n\n➡️ ' + queHaria;
+  envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
 } else if (grupo.tipo === 'destino' && pub && pub.cliente_jid && datos.cita_id){
   // ---------- el banco responde a UNA publicacion nuestra ----------
   // (solo existe si el bot publico de verdad; si el modo volvio a 'ensayo', no se manda nada)
@@ -2644,7 +2766,7 @@ else if (grupo.tipo === 'cliente'){
     estadoFila = 'temporal_pedido';
   } else {
     const danado = /\bdan(o|ado)\b|salio dan|se dano/.test(t);
-    const verificar = !danado && /verific|correg|corrij/.test(t);
+    const verificar = !danado && /verific|verifiq|correg|corrij/.test(t);
     if (!danado && !verificar) return [];
     if (verificar) envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BANCO_VERIFICAR, citar: fila.mensaje_id, vista: '' });
     const textoCliente = verificar ? TEXTO_CLIENTE_VERIFICAR : TEXTO_CLIENTE_DANADO;
@@ -2660,10 +2782,17 @@ if (!envios.length) return [];
 const filaDestino = filaEditada || filaPendiente || ((grupo.tipo === 'destino' && pub && pub.fila_id) ? pub.fila_id : filaId);
 // El encabezado de la vista previa: el cliente y su grupo; en un grupo de BANCO (un corte), solo el nombre del grupo.
 const cabeceraVista = (grupo.tipo === 'destino') ? String(grupo.nombre || 'grupo del banco') : nombre + (grupo.nombre ? ' (' + grupo.nombre + ')' : '');
+// AUDIO (08/12): lo que vino por nota de voz se marca en la vista previa con lo que entendio Whisper, para revisar los numeros.
+// (en la respuesta del banco ya va dentro del aviso)
+const esAudioFila = !!(datos && datos.audio);
+const notaAudio = (esAudioFila && !envios.some(e => /🎤/.test(String(e.vista || '')))) ? '🎤 Vino por AUDIO. Lo que entendió: "' + String(fila.texto || '').slice(0, 300) + '" (revisa los números)\n\n' : '';
+// En REAL, lo que un CLIENTE dicta por audio (un RST, un pedido) NO sale solo: un codigo mal oido se cobraria mal. Va como vista previa
+// y lo pasa el equipo, hasta que Kelvin diga otra cosa.
+if (real && esAudioFila && grupo.tipo === 'cliente') for (const e of envios) e.soloEnsayo = true;
 
 if (!real){
   // ENSAYO: nada sale a bancos ni a clientes. Una sola vista previa en el grupo de avisos.
-  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + envios.map(e => e.vista).filter(Boolean).join('\n\n');
+  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + notaAudio + envios.map(e => e.vista).filter(Boolean).join('\n\n');
   // En una edicion el estado SI se anota aunque sea ensayo: 'verificar' es lo que hace que el reenvio del
   // cliente no se rechace despues como "repetido" (mismo banco y mismo codigo). No se ve desde afuera.
   // Igual 'confirmar_banco' (la pregunta del banco mal escrito) y el 'verificar' de un "no": son los que dicen si el retiro
@@ -2683,7 +2812,7 @@ if (!real){
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
 const soloVista = envios.filter(e => e.soloEnsayo);
 if (soloVista.length){
-  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + soloVista.map(e => e.vista).join('\n\n');
+  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + notaAudio + soloVista.map(e => e.vista).join('\n\n');
   const vigSolo = (soloVista.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
   salida.push({ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: estadoFila || 'ensayo', grupo_destino: grupoDestinoFila, vigila: vigSolo || undefined } });
 }
@@ -2716,6 +2845,119 @@ foreach($obligatoria in @('calcularTasaEnvio','tieneTasaMayorVolumen','tieneTasa
 }
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__MOTOR_JK__', $motorJs)
 if($decidirPublicacionCode.Contains('__MOTOR_JK__')){ throw 'Quedo un __MOTOR_JK__ sin reemplazar en Decidir Publicacion.' }
+
+# ===================== PEDIDOS / RST BORRADOS (08/12) =====================
+# Caso real (Fermin, 08/12): borro un pedido de Binance 500 y se le siguio contando en el saldo. Kelvin: "decirle al cliente: ese
+# pedido que borraste ya fue anotado para despacharte, ¿lo anulamos? Si dice si, que el bot revise en el grupo correspondiente: si
+# no fue procesado que lo anule y si ya fue procesado que le envie el comprobante y el sticker de pedido pagado".
+# Este nodo junta lo que hace falta para decidir: QUE se borro ("Fila Borrada", o lo guardado en Redis cuando el cliente contesta)
+# y si ya aparece pasado en algun grupo de banco / pais ("Rastro en Bancos"), con su comprobante. Siempre sale UN item.
+$revisarBorradoCode = @'
+__PUBLICAR_COMUN__
+__SI_NO__
+const fila = $('Decidir').first().json || {};
+const grupo = (($('Cuando lo Llama el Bot').first().json) || {}).grupo || {};
+const d = fila.datos || {};
+const VACIO = [{ json: { caso: '' } }];
+if (grupo.tipo !== 'cliente') return VACIO;
+const leerJson = x => { if (!x) return null; if (typeof x === 'string'){ try { return JSON.parse(x); } catch(e){ return null; } } return x; };
+let caso = '', orig = null;
+if (d.borrado_id){
+  caso = 'borrado';
+  try { orig = $('Fila Borrada').all().map(i => i.json).find(r => r && r.id && String(r.mensaje_id) === String(d.borrado_id)) || null; } catch(e){ orig = null; }
+  if (orig) orig = { id: orig.id, mensaje_id: String(orig.mensaje_id), fecha_mensaje: orig.fecha_mensaje, tipo: orig.tipo, texto: String(orig.texto || ''), banco: orig.banco,
+                     monto_usd: orig.monto_usd, autor_rol: orig.autor_rol, estado: orig.estado, registros: ((leerJson(orig.datos) || {}).registros) || [] };
+} else {
+  let p = null;
+  try { p = leerJson($('Redis Leer Borrado').first().json.borrado); } catch(e){ p = null; }
+  if (!p || p.estado === 'usado' || !p.mensaje_id) return VACIO;
+  if (!respuestaSiNo(fila.texto)) return VACIO;
+  caso = 'respuesta'; orig = p;
+}
+if (!orig) return [{ json: { caso, relevante: false } }];
+// Solo importa si lo borrado era un PEDIDO o un RST del CLIENTE (o su operador), de los ultimos 2 dias.
+const delCliente = orig.autor_rol === 'cliente' || orig.autor_rol === 'operador_extra';
+const edad = Date.now() - (Date.parse(orig.fecha_mensaje) || 0);
+const relevante = ['rst', 'rct', 'mixto', 'beneficiario'].includes(orig.tipo) && delCliente && edad <= 2 * 86400000;
+if (!relevante) return [{ json: { caso, relevante: false, orig } }];
+
+// ---------- ¿YA SE PASO? ----------
+const regs = Array.isArray(orig.registros) ? orig.registros : [];
+const esRetiro = orig.tipo !== 'beneficiario';
+// Lo publico el PROPIO bot (modo real): eso ya esta en el banco.
+const yaPublicado = orig.estado === 'publicado';
+// Las "huellas" del pedido: los codigos del RST, o los numeros largos (cuenta, cedula, telefono, ID de Binance) y los correos.
+const juntar = s => String(s || '').replace(/(\d)[ .\-](?=\d)/g, '$1');
+const largos = s => [...juntar(s).matchAll(/\d{7,}/g)].map(m => m[0]);
+const correos = s => [...String(s || '').toLowerCase().matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)].map(m => m[0]);
+const codigos = [...new Set(regs.flatMap(r => ((r && r.datos && Array.isArray(r.datos.codigos)) ? r.datos.codigos : []).map(String)).filter(c => c.length >= 4))];
+const huellas = esRetiro ? [] : [...new Set(largos(orig.texto).concat(correos(orig.texto)))];
+const tieneCodigo = (txt, c) => new RegExp('(?<!\\d)' + c + '(?!\\d)').test(juntar(txt));
+const coincide = r => {
+  const txt = String(r.texto || '');
+  if (esRetiro){
+    if (codigos.length) return codigos.every(c => tieneCodigo(txt, c));
+    // RCT sin codigo: el telefono (los ultimos 9) y el mismo monto
+    const tel = (regs.map(x => x && x.datos && x.datos.telefono).find(Boolean) || '').replace(/\D/g, '').slice(-9);
+    return !!tel && juntar(txt).includes(tel) && orig.monto_usd !== null && Number(r.monto_usd) === Number(orig.monto_usd);
+  }
+  if (!huellas.length) return false;
+  const suyas = new Set(largos(txt).concat(correos(txt)));
+  return huellas.some(h => suyas.has(h));
+};
+const destinos = {};
+try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid) destinos[g.grupo_jid] = String(g.nombre || 'grupo'); } } catch(e){}
+let rastro = [];
+try { rastro = $('Rastro en Bancos').all().map(i => i.json).filter(r => r && r.id && destinos[r.grupo_jid]); } catch(e){ rastro = []; }
+rastro.sort((a, b) => (Date.parse(a.fecha_mensaje) || 0) - (Date.parse(b.fecha_mensaje) || 0));
+const encontrado = rastro.find(r => r.tipo !== 'captura' && String(r.mensaje_id) !== orig.mensaje_id && coincide(r)) || null;
+let pasado = null, comprobante_id = '';
+if (encontrado){
+  pasado = { grupo_jid: encontrado.grupo_jid, grupo_nombre: destinos[encontrado.grupo_jid], mensaje_id: String(encontrado.mensaje_id), fecha_mensaje: encontrado.fecha_mensaje };
+  // El comprobante: la foto que el equipo puso en ese grupo CITANDO esa publicacion.
+  const comp = rastro.find(r => r.tipo === 'captura' && r.grupo_jid === encontrado.grupo_jid && String(((leerJson(r.datos) || {}).cita_id) || '') === pasado.mensaje_id);
+  if (comp) comprobante_id = String(comp.mensaje_id);
+} else if (yaPublicado){
+  pasado = { grupo_jid: '', grupo_nombre: 'el grupo del banco (lo publicó el bot)', mensaje_id: '', fecha_mensaje: '' };
+}
+// La foto solo se baja cuando se va a usar: al avisar el borrado (vista previa) o cuando el cliente dijo "si".
+const usarFoto = caso === 'borrado' || respuestaSiNo(fila.texto) === 'si';
+// Un resumen corto de lo borrado, para que el cliente sepa de cual hablamos.
+const r0 = regs[0] || {};
+const monto = (orig.monto_usd !== null && orig.monto_usd !== undefined) ? orig.monto_usd : r0.monto_usd;
+const partes = esRetiro ? [String(r0.banco || orig.banco || 'RST'), (monto !== null && monto !== undefined) ? monto + '$' : ''] : [String(r0.pais || ''), (monto !== null && monto !== undefined) ? monto + '$' : ''];
+let resumen = partes.filter(Boolean).join(' ').trim();
+if (!resumen || resumen.split(' ').length < 2) resumen = String(orig.texto || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 80) || resumen;
+return [{ json: { caso, relevante: true, orig, esRetiro, pasado, comprobante_id: usarFoto ? comprobante_id : '', resumen } }];
+'@
+$revisarBorradoCode = $revisarBorradoCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
+
+# ===================== AUDIOS EN LOS GRUPOS (08/12) =====================
+# Caso real (Fermin, 08/12): el cobrador de SOLIDARIO contesto el RST con una nota de voz de 10 s (pedia el segundo codigo) y el
+# bot no la oyo. Kelvin: "a veces son audios y a veces texto... ponle algo que transcriba porque hay clientes que mandan audios".
+# La nota de voz se baja de Evolution, Whisper la pasa a texto y ese texto entra a "Entender Mensaje" como si lo hubieran
+# escrito (citando lo mismo que citaba el audio). Asi todo lo que ya entiende el bot por texto (el "segundo codigo" de Solidario,
+# "verificar", "se daño", un RST, un pedido) funciona igual por audio.
+$ponerTextoAudioCode = @'
+const base = $('Cuando lo Llama el Bot').first().json || {};
+const copia = JSON.parse(JSON.stringify(base));
+let texto = '';
+try { texto = String($json.text || '').trim(); } catch(e){}
+const m = (copia.data && copia.data.message) || {};
+const dentro = (m.ephemeralMessage && m.ephemeralMessage.message) || m;
+const audio = dentro.audioMessage || {};
+// Sin transcripcion (no se pudo bajar o Whisper fallo): sigue como audio, igual que antes.
+if (!texto) return [{ json: base }];
+copia.data.message = { extendedTextMessage: { text: texto, contextInfo: audio.contextInfo || undefined } };
+copia.data.audio_transcrito = { segundos: audio.seconds || null };
+return [{ json: copia }];
+'@
+$audioABinarioCode = @'
+// Convierte el base64 del audio (de Evolution) en un archivo para Whisper (igual que en "Bot JK - Procesar Media").
+const b64 = $json.base64;
+if (!b64) return [{ json: { sinAudio: true } }];
+return [{ json: { mimetype: $json.mimetype || '' }, binary: { data: { data: b64, mimeType: 'audio/ogg', fileName: 'audio.ogg' } } }];
+'@
 
 # ===================== PARTE B (27/11): LA FOTO DEL PAGO Y LOS MOVIMIENTOS DEL SALDO =====================
 $fotoABinarioCode = @'
@@ -2861,7 +3103,7 @@ else if (/\b(cobrad[oa]s?|cobre|pagad[oa]s?|retirad[oa]s?)\b/.test(t) && !/\bno\
 // En el grupo de JEP, el cobrador que contesta nuestro PEDIDO ("listo, ya estoy aca") lo deja atendido: ya no hay que avisar en 30 minutos.
 else if (enJep && cobradorListo(texto)) cobro = 'cobrado';
 else if (/\bdan(o|ado)\b|salio dan|se dano/.test(t)) cobro = 'danado';
-else if (/verific|correg|corrij/.test(t)) cobro = 'verificar';
+else if (/verific|verifiq|correg|corrij/.test(t)) cobro = 'verificar';
 if (!cobro) return [];
 return salida(cita, cobro, soloEmoji ? texto.slice(0, 16) : '');
 '@
@@ -2975,6 +3217,38 @@ $nodes = @(
     parameters = @{ inputSource = 'passthrough' }
     id = 'c1d2e3f4-0001-4b00-8b00-mayor0000001'; name = 'Cuando lo Llama el Bot'; type = 'n8n-nodes-base.executeWorkflowTrigger'; typeVersion = 1.1; position = @(0,300)
   },
+  # ---------- AUDIOS (08/12): la nota de voz se pasa a texto antes de entenderla ----------
+  [ordered]@{
+    # Solo notas de voz de hasta 3 minutos (un audio largo es charla, no un RST, y Whisper cobra por minuto).
+    parameters = [ordered]@{ conditions = [ordered]@{
+        options = [ordered]@{ version = 2; typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+        conditions = @( ,[ordered]@{ id = 'es-audio-1'; leftValue = '={{ (() => { const m = ($json.data && $json.data.message) || {}; const a = m.audioMessage || (m.ephemeralMessage && m.ephemeralMessage.message && m.ephemeralMessage.message.audioMessage); return !!a && (Number(a.seconds) || 0) <= 180; })() }}'; rightValue = $true; operator = [ordered]@{ operation = 'equals'; type = 'boolean' } } )
+        combinator = 'and' }; options = @{} }
+    id = 'c1d2e3f4-0050-4b00-8b00-mayor0000050'; name = '¿Es Audio?'; type = 'n8n-nodes-base.if'; typeVersion = 2.2; position = @(88,880)
+  },
+  [ordered]@{
+    parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ message: { key: { id: $("Cuando lo Llama el Bot").first().json.data.key.id } }, convertToMp4: false }) }}'; options = @{ timeout = 30000 } }
+    id = 'c1d2e3f4-0051-4b00-8b00-mayor0000051'; name = 'Descargar Audio'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(264,880)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $evoHeaderCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $audioABinarioCode }
+    id = 'c1d2e3f4-0052-4b00-8b00-mayor0000052'; name = 'Audio a Binario'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(440,880)
+  },
+  [ordered]@{
+    # Whisper, en espanol (el mismo nodo y la misma credencial que "Bot JK - Procesar Media" del detal).
+    parameters = [ordered]@{ resource = 'audio'; operation = 'transcribe'; binaryPropertyName = 'data'; options = @{ language = 'es' } }
+    id = 'c1d2e3f4-0053-4b00-8b00-mayor0000053'; name = 'Transcribir Audio'; type = '@n8n/n8n-nodes-langchain.openAi'; typeVersion = 1.8; position = @(616,880)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true
+    credentials = @{ openAiApi = @{ id = '44lRGIyEnSk1lMc5'; name = 'cambios jk para n8n' } }
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $ponerTextoAudioCode }
+    id = 'c1d2e3f4-0054-4b00-8b00-mayor0000054'; name = 'Poner Texto del Audio'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(792,880)
+  },
   [ordered]@{
     parameters = @{ jsCode = $entenderCode }
     id = 'c1d2e3f4-0002-4b00-8b00-mayor0000002'; name = 'Entender Mensaje'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(176,300)
@@ -3039,6 +3313,33 @@ $nodes = @(
     id = 'c1d2e3f4-0027-4b00-8b00-mayor0000027'; name = 'Retiros Recientes'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1496,480)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
+  # ---------- PEDIDOS / RST BORRADOS (08/12): una fila aparte, debajo, para no mover lo que ya estaba acomodado ----------
+  [ordered]@{
+    # ¿Se le pregunto a este cliente "¿Lo anulamos?" por algo que borro? (borrPend:<grupo>)
+    parameters = @{ operation = 'get'; key = "={{ (`$('Cuando lo Llama el Bot').first().json.grupo.tipo === 'cliente') ? ('borrPend:' + `$('Cuando lo Llama el Bot').first().json.grupo.grupo_jid) : 'borrPend:sin-cliente' }}"; keyType = 'string'; propertyName = 'borrado'; options = @{} }
+    id = 'c1d2e3f4-0055-4b00-8b00-mayor0000055'; name = 'Redis Leer Borrado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1584,660)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    # La fila del mensaje que borraron (solo cuando llega un borrado; si no, una consulta que no trae nada).
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 1; filterType = 'string'
+                    filterString = '={{ ($("Decidir").first().json.datos || {}).borrado_id ? ("grupo_jid=eq." + $("Cuando lo Llama el Bot").first().json.grupo.grupo_jid + "&mensaje_id=eq." + $("Decidir").first().json.datos.borrado_id) : "id=eq.-1" }}' }
+    id = 'c1d2e3f4-0056-4b00-8b00-mayor0000056'; name = 'Fila Borrada'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1760,660)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Lo que se publico en los grupos de BANCO / PAIS desde que el cliente mando lo que borro (hasta 3 dias despues): ahi se ve si
+    # ya se paso y con que comprobante. Solo se consulta con un borrado o con la respuesta corta a "¿Lo anulamos?"; si no, nada.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 1000; filterType = 'string'
+                    filterString = '={{ (() => { const d = $("Decidir").first().json || {}; const G = $("Cuando lo Llama el Bot").first().json.grupo || {}; let desde = null; if (G.tipo === "cliente") { if ((d.datos || {}).borrado_id) { const f = $("Fila Borrada").first().json || {}; if (f.fecha_mensaje) desde = f.fecha_mensaje; } else if (String(d.texto || "").length <= 40) { try { const raw = $("Redis Leer Borrado").first().json.borrado; const p = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : null; if (p && p.estado === "pregunta" && p.fecha_mensaje) desde = p.fecha_mensaje; } catch (e) {} } } const jids = $("Grupos Destino").all().map(i => i.json).filter(g => g && g.grupo_jid).map(g => String.fromCharCode(34) + g.grupo_jid + String.fromCharCode(34)); if (!desde || !jids.length) return "id=eq.-1"; const hasta = new Date(Date.parse(desde) + 3 * 86400000).toISOString(); return "grupo_jid=in.(" + jids.join(",") + ")&fecha_mensaje=gte." + desde + "&fecha_mensaje=lte." + hasta + "&tipo=in.(rst,rct,mixto,beneficiario,captura,otro)&order=fecha_mensaje.asc"; })() }}' }
+    id = 'c1d2e3f4-0057-4b00-8b00-mayor0000057'; name = 'Rastro en Bancos'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1936,660)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $revisarBorradoCode }
+    id = 'c1d2e3f4-0058-4b00-8b00-mayor0000058'; name = 'Revisar Borrado'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2112,660)
+    executeOnce = $true
+  },
   [ordered]@{
     # ¿Cuantas veces (7 dias) este cliente mando un RST SIN el nombre del banco? (sinBanco:<grupo>, 27/11). Decide si el
     # recordatorio despues del "sí" es "Por favor, siempre colócale el nombre del banco." o "Es obligatorio...".
@@ -3085,7 +3386,7 @@ $nodes = @(
     # Solo las FOTOS del cliente van a la IA (cuesta plata): lo demas sigue directo a "Decidir Publicacion".
     parameters = [ordered]@{ conditions = [ordered]@{
         options = [ordered]@{ version = 2; typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
-        conditions = @( ,[ordered]@{ id = 'foto-pago-1'; leftValue = '={{ $("Hace Falta Publicar?").first().json.motivo }}'; rightValue = 'foto'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } )
+        conditions = @( ,[ordered]@{ id = 'foto-pago-1'; leftValue = '={{ $("Hace Falta Publicar?").first().json.motivo === "foto" || !!$("Revisar Borrado").first().json.comprobante_id }}'; rightValue = $true; operator = [ordered]@{ operation = 'equals'; type = 'boolean' } } )
         combinator = 'and' }; options = @{} }
     id = 'c1d2e3f4-0032-4b00-8b00-mayor0000032'; name = '¿Foto de Pago?'; type = 'n8n-nodes-base.if'; typeVersion = 2.2; position = @(2552,480)
   },
@@ -3094,7 +3395,7 @@ $nodes = @(
     parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
-                    jsonBody = '={{ JSON.stringify({ message: { key: { id: $("Decidir").first().json.mensaje_id } }, convertToMp4: false }) }}'; options = @{ timeout = 30000 } }
+                    jsonBody = '={{ JSON.stringify({ message: { key: { id: $("Revisar Borrado").first().json.comprobante_id || $("Decidir").first().json.mensaje_id } }, convertToMp4: false }) }}'; options = @{ timeout = 30000 } }
     id = 'c1d2e3f4-0033-4b00-8b00-mayor0000033'; name = 'Descargar Foto'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2728,660)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $evoHeaderCred
   },
@@ -3254,7 +3555,13 @@ $nodes = @(
 
 $connections = [ordered]@{
   # Del disparador salen dos ramas: la de siempre (entender y registrar) y la de las reacciones de los cobradores.
-  'Cuando lo Llama el Bot' = @{ main = @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 }, @{ node='Entender Cobro'; type='main'; index=0 } ) ) }
+  'Cuando lo Llama el Bot' = @{ main = @( ,@( @{ node='¿Es Audio?'; type='main'; index=0 }, @{ node='Entender Cobro'; type='main'; index=0 } ) ) }
+  # true (nota de voz) -> se pasa a texto y despues se entiende. false -> directo, como siempre.
+  '¿Es Audio?'             = @{ main = ( @( ,@( @{ node='Descargar Audio'; type='main'; index=0 } ) ) + @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) ) }
+  'Descargar Audio'        = @{ main = @( ,@( @{ node='Audio a Binario'; type='main'; index=0 } ) ) }
+  'Audio a Binario'        = @{ main = @( ,@( @{ node='Transcribir Audio'; type='main'; index=0 } ) ) }
+  'Transcribir Audio'      = @{ main = @( ,@( @{ node='Poner Texto del Audio'; type='main'; index=0 } ) ) }
+  'Poner Texto del Audio'  = @{ main = @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) }
   'Entender Cobro'         = @{ main = @( ,@( @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
   'Vigilar Vencimiento'    = @{ main = @( ,@( @{ node='Anotar Vigilancia Manual'; type='main'; index=0 } ) ) }
   'Armar Vigilancia'       = @{ main = @( ,@( @{ node='Anotar Vigilancia Bot'; type='main'; index=0 } ) ) }
@@ -3268,7 +3575,11 @@ $connections = [ordered]@{
   'Redis Leer Publicacion' = @{ main = @( ,@( @{ node='Redis Leer Temporal'; type='main'; index=0 } ) ) }
   'Redis Leer Temporal'    = @{ main = @( ,@( @{ node='Grupos Destino'; type='main'; index=0 } ) ) }
   'Grupos Destino'         = @{ main = @( ,@( @{ node='Retiros Recientes'; type='main'; index=0 } ) ) }
-  'Retiros Recientes'      = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
+  'Retiros Recientes'      = @{ main = @( ,@( @{ node='Redis Leer Borrado'; type='main'; index=0 } ) ) }
+  'Redis Leer Borrado'     = @{ main = @( ,@( @{ node='Fila Borrada'; type='main'; index=0 } ) ) }
+  'Fila Borrada'           = @{ main = @( ,@( @{ node='Rastro en Bancos'; type='main'; index=0 } ) ) }
+  'Rastro en Bancos'       = @{ main = @( ,@( @{ node='Revisar Borrado'; type='main'; index=0 } ) ) }
+  'Revisar Borrado'        = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
   'Redis Leer Sin Banco'   = @{ main = @( ,@( @{ node='Leer Tasas'; type='main'; index=0 } ) ) }
   'Leer Tasas'             = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }

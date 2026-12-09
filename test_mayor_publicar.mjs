@@ -63,8 +63,10 @@ function evento(texto, extra) {
   extra = extra || {}; n++;
   const key = { remoteJid: extra.jid || GRUPO.grupo_jid, fromMe: !!extra.fromMe, id: extra.id || ('MSG' + n), participant: '123@lid',
                 participantAlt: (extra.numero === undefined ? '593990000001' : extra.numero) + '@s.whatsapp.net' };
+  if (extra.borrado) return { key, borrado: true };
   const message = extra.mensaje || (extra.imagen ? { imageMessage: { caption: texto || '' } } : { conversation: texto });
-  return { key, pushName: 'Alguien', message, contextInfo: extra.cita ? { stanzaId: extra.cita } : undefined, messageTimestamp: 1795000000 + n };
+  return { key, pushName: 'Alguien', message, contextInfo: extra.cita ? { stanzaId: extra.cita } : undefined, messageTimestamp: 1795000000 + n,
+           audio_transcrito: extra.audio ? { segundos: 10 } : undefined };
 }
 const entender = (texto, extra, grupo) => {
   const out = new Function('$input', code('Entender Mensaje'))({ first: () => ({ json: { grupo: grupo || GRUPO, data: evento(texto, extra) } }) });
@@ -79,6 +81,7 @@ function correr(texto, opciones) {
   const fila = entender(texto, o.extra, grupo);
   if (!fila) return { fila: null, pasa: false, envios: [] };
   const real = Date.now; Date.now = () => new Date(o.hora || ABIERTO).getTime();
+  let rbRes = null;
   try {
     const $ = nombre => {
       if (nombre === 'Decidir') return { first: () => ({ json: fila }) };
@@ -94,10 +97,17 @@ function correr(texto, opciones) {
       if (nombre === 'Saldo del Cliente') return { first: () => ({ json: o.saldo || {} }) };
       if (nombre === 'Corte del Cobrador') return { first: () => ({ json: o.corte || {} }) };
       if (nombre === 'Leer Pago') { if (!o.foto) throw new Error('el nodo Leer Pago no corrio'); return { first: () => ({ json: { content: JSON.stringify(o.foto) } }) }; }
+      if (nombre === 'Fila Borrada') return { all: () => (o.filaBorrada ? [o.filaBorrada] : [{}]).map(json => ({ json })) };
+      if (nombre === 'Rastro en Bancos') return { all: () => (o.rastro || [{}]).map(json => ({ json })) };
+      if (nombre === 'Redis Leer Borrado') return { first: () => ({ json: { borrado: o.borrPend ? JSON.stringify(o.borrPend) : null } }) };
+      if (nombre === 'Revisar Borrado') { if (!rbRes) rbRes = new Function('$', code('Revisar Borrado'))($); return { first: () => rbRes[0] }; }
+      if (nombre === 'Hace Falta Publicar?') return { first: () => hfRes[0] };
+      if (nombre === 'Descargar Foto' && o.fotoComp) return { first: () => ({ json: { base64: 'Q09NUA==', mimetype: 'image/jpeg' } }) };
       if (nombre === 'Descargar Foto') { if (!o.foto || o.sinFoto) throw new Error('el nodo Descargar Foto no corrio'); return { first: () => ({ json: { base64: 'QkFTRTY0', mimetype: 'image/jpeg' } }) }; }
       throw new Error('nodo inesperado: ' + nombre);
     };
-    const pasa = new Function('$', code('Hace Falta Publicar?'))($).length > 0;
+    const hfRes = new Function('$', code('Hace Falta Publicar?'))($);
+    const pasa = hfRes.length > 0;
     let codigo = code('Decidir Publicacion');
     if (o.modo) codigo = codigo.replace("const MODO = 'ensayo'", "const MODO = '" + o.modo + "'");
     const envios = pasa ? new Function('$', codigo)($).map(i => i.json) : [];
@@ -634,7 +644,7 @@ console.log('=== 17) EL CLIENTE EDITA UN MENSAJE: WhatsApp manda la edicion cifr
                     datos: { n_registros: 1, registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 150, datos: { codigos: ['4321'], telefono: '0990000009' } }] } };
 
   const f = entender('', editar('MSGRST1').extra);
-  chk(!!f && f.tipo === 'edicion' && f.datos.editado_id === 'MSGRST1', 'la edicion se registra con el id del mensaje que cambio', '-> ' + JSON.stringify(f && [f.tipo, f.datos.editado_id]));
+  chk(!!f && f.tipo === 'otro' && f.datos.evento === 'edicion' && f.datos.editado_id === 'MSGRST1', 'la edicion se registra (tipo otro, que la tabla SI acepta) con el id del mensaje que cambio', '-> ' + JSON.stringify(f && [f.tipo, f.datos.editado_id]));
 
   let p = correr('', Object.assign({ recientes: [filaRst] }, editar('MSGRST1')));
   chk(p.pasa, 'una edicion de un RST reciente llega a Decidir Publicacion');
@@ -1960,5 +1970,142 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
 }
 
 console.log('');
+console.log('=== 39) AUDIOS en los grupos: la nota de voz se pasa a texto (Fermin / cobrador de SOLIDARIO, 08/12) ===');
+{
+  // a) "Poner Texto del Audio": cambia la nota de voz por lo que dijo, conservando lo que citaba
+  const AUDIO = { audioMessage: { seconds: 10, contextInfo: { stanzaId: 'IDPUB1', quotedMessage: { conversation: 'Banco solidario 100\nCodigo 000000' } } } };
+  const poner = (texto, mensaje) => new Function('$', '$json', code('Poner Texto del Audio'))(
+    n => { if (n === 'Cuando lo Llama el Bot') return { first: () => ({ json: { grupo: GRUPO, data: { key: { id: 'A1' }, message: mensaje } } }) }; throw new Error('nodo inesperado: ' + n); },
+    texto === null ? {} : { text: texto })[0].json;
+  let p = poner('necesito el segundo código', AUDIO);
+  chk(p.data.message.extendedTextMessage.text === 'necesito el segundo código' && p.data.message.extendedTextMessage.contextInfo.stanzaId === 'IDPUB1' && p.data.audio_transcrito.segundos === 10,
+      'el audio pasa a texto y sigue citando lo mismo');
+  p = poner('', AUDIO);
+  chk(!!p.data.message.audioMessage && !p.data.audio_transcrito, 'si Whisper no entendio nada, sigue siendo un audio (como antes)');
+  p = poner(null, { ephemeralMessage: { message: AUDIO } });
+  chk(!!p.data.message.ephemeralMessage, 'sin respuesta de Whisper (fallo): no revienta');
+  p = poner('pichincha 300', { ephemeralMessage: { message: AUDIO } });
+  chk(p.data.message.extendedTextMessage.text === 'pichincha 300', 'un audio de los que se borran solos (temporal) tambien');
+
+  // b) "Entender Mensaje" marca la fila como audio y la entiende igual que un texto
+  const f = entender('Pichincha 300 teléfono 0990000009 código 1234', { audio: true });
+  chk(f.datos.audio && f.datos.audio.segundos === 10 && reg0(f) && reg0(f).tipo === 'rst' && reg0(f).monto_usd === 300, 'un RST dictado por audio se entiende y queda marcado como audio', '-> ' + (reg0(f) || {}).tipo);
+
+  // c) ENSAYO: un RST del cliente por audio -> la vista previa avisa que vino por audio
+  let r = correr('Pichincha 300 teléfono 0990000009 código 1234', { extra: { audio: true } });
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /🎤 Vino por AUDIO/.test(r.envios[0].texto) && /revisa los números/.test(r.envios[0].texto), 'ENSAYO: la vista previa dice que vino por audio');
+  // d) REAL: un RST dictado por audio NO sale solo (ni al banco ni al cliente): solo vista previa para el equipo
+  r = correr('Pichincha 300 teléfono 0990000009 código 1234', { modo: 'real', extra: { audio: true } });
+  chk(r.envios.length >= 1 && r.envios.every(e => e.jid === AVISOS) && /🎤 Vino por AUDIO/.test(r.envios.map(e => e.texto).join('\n')), 'REAL: lo que el cliente dicta por audio NO se publica solo', '-> ' + r.envios.map(e => e.etapa + '>' + DEST_DE(e.jid)).join(','));
+  r = correr('Pichincha 300 teléfono 0990000009 código 1234', { modo: 'real' });
+  chk(bancos(r).length === 1, '...el mismo RST escrito SI se publica (no cambio nada para el texto)');
+
+  // e) El cobrador de SOLIDARIO pide el segundo codigo POR AUDIO
+  const SOL = DESTINOS.find(d => d.nombre === 'SOLIDARIO');
+  const SOL_GRUPO = { tipo: 'destino', nombre: 'SOLIDARIO', grupo_jid: SOL.grupo_jid, operadora_whatsapp: '593990000003' };
+  const SOL_PUB = { cliente_jid: GRUPO.grupo_jid, cliente_nombre: 'Cliente Prueba', id_msg_cliente: 'MSGCLIENTE1', banco: 'Solidario', tipo: 'rst', fila_id: 55, destino: 'SOLIDARIO' };
+  r = correr('Necesito el segundo código, por favor', { modo: 'real', grupo: SOL_GRUPO, pub: SOL_PUB, extra: { cita: 'IDPUB1', audio: true, numero: '593980000099' } });
+  chk(r.envios.some(e => e.etapa === 'cliente' && e.texto === 'Por favor envíame de inmediato el código temporal que te acaba de llegar.'), 'REAL: el cobrador pide el segundo codigo por AUDIO -> se lo pide al cliente', '-> ' + r.envios.length);
+  // ENSAYO (el bot no publico: no hay "pub"): igual se ve en avisos lo que haria
+  r = correr('Necesito el segundo código, por favor', { grupo: SOL_GRUPO, pub: null, extra: { cita: 'IDPUB1', audio: true, numero: '593980000099' } });
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /segundo código/.test(r.envios[0].texto) && /🎤 por AUDIO/.test(r.envios[0].texto) && /En REAL el bot se la pediría al cliente/.test(r.envios[0].texto),
+      'ENSAYO: el cobrador pide el segundo codigo (audio) -> se ve en avisos lo que haria', '-> ' + (r.envios[0] || {}).texto);
+  r = correr('verifique ese código por favor', { grupo: SOL_GRUPO, pub: null, extra: { cita: 'IDPUB1', numero: '593980000099' } });
+  chk(r.envios.length === 1 && /pide verificar/.test(r.envios[0].texto) && !/🎤/.test(r.envios[0].texto), 'ENSAYO: "verifique" por texto -> tambien se ve (sin la marca de audio)');
+  r = correr('ok gracias', { grupo: SOL_GRUPO, pub: null, extra: { cita: 'IDPUB1', audio: true, numero: '593980000099' } });
+  chk(r.envios.length === 0, 'ENSAYO: un "ok gracias" del cobrador no genera aviso');
+}
+
+console.log('');
+console.log('=== 40) PEDIDO / RST BORRADO: "¿Lo anulamos?" (Fermin, 08/12) ===');
+{
+  const hace = min => new Date(Date.parse(ABIERTO) - min * 60000).toISOString();
+  const luego = min => new Date(Date.parse(ABIERTO) - 30 * 60000 + min * 60000).toISOString();
+  const PED = { id: 501, mensaje_id: 'ORIG1', grupo_jid: GRUPO.grupo_jid, fecha_mensaje: hace(30), tipo: 'beneficiario', autor_rol: 'cliente', estado: 'ensayo', monto_usd: 500,
+                texto: 'Binance\nID 123 456 789\nMonto 500$', datos: { registros: [{ tipo: 'beneficiario', pais: 'USDT', monto_usd: 500 }] } };
+  const RSTB = { id: 502, mensaje_id: 'ORIG2', grupo_jid: GRUPO.grupo_jid, fecha_mensaje: hace(30), tipo: 'rst', autor_rol: 'cliente', estado: 'ensayo', monto_usd: 100, banco: 'Pichincha',
+                 texto: 'Pichincha 100\nCodigo 4321\nTel 0990000009', datos: { registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 100, datos: { codigos: ['4321'] } }] } };
+  const BIN = ID('INTERNACIONAL');
+  const PASADO = { id: 900, grupo_jid: BIN, mensaje_id: 'PASADO1', tipo: 'beneficiario', fecha_mensaje: luego(5), texto: 'Cliente Prueba\nBinance ID 123456789\n500', datos: {} };
+  const COMP = { id: 901, grupo_jid: BIN, mensaje_id: 'COMP1', tipo: 'captura', fecha_mensaje: luego(9), texto: '', datos: { cita_id: 'PASADO1' } };
+  const OTRA_FOTO = { id: 902, grupo_jid: BIN, mensaje_id: 'COMP2', tipo: 'captura', fecha_mensaje: luego(10), texto: '', datos: { cita_id: 'OTRA' } };
+  const EN_PICH = { id: 903, grupo_jid: ID('PICHINCHA'), mensaje_id: 'PASADO2', tipo: 'rst', fecha_mensaje: luego(3), texto: 'Tlf 0990000009\nCodigo 4321\nMonto 100', datos: {} };
+  const pendDe = o => ({ estado: 'pregunta', id: o.id, mensaje_id: o.mensaje_id, fecha_mensaje: o.fecha_mensaje, tipo: o.tipo, texto: o.texto, banco: o.banco || null,
+                         monto_usd: o.monto_usd, autor_rol: 'cliente', estado_fila: o.estado, registros: o.datos.registros });
+  const textos = r => r.envios.map(e => e.texto || '').join('\n');
+
+  // a) "Entender Mensaje": el aviso de borrado es una fila aparte
+  const fb = entender('', { borrado: true, id: 'ORIG1' });
+  chk(fb && fb.mensaje_id === 'BORRADO-ORIG1' && fb.datos.borrado_id === 'ORIG1' && fb.tipo === 'otro', 'el borrado se anota como una fila aparte (BORRADO-<id>)', '-> ' + (fb && fb.mensaje_id));
+
+  // b) ENSAYO, no estaba pasado: vista previa con la pregunta y lo que pasaria con un SI
+  let r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [] });
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /Vimos que borraste este pedido: USDT 500\$/.test(r.envios[0].texto) && /ya fue anotado para despacharte\. ¿Lo anulamos\?/.test(r.envios[0].texto)
+      && /Si dice SÍ → no lo encuentro pasado/.test(r.envios[0].texto), 'ENSAYO: borro un pedido sin pasar -> vista previa: la pregunta y "se ANULA"', '-> ' + (r.envios[0] || {}).texto);
+  chk(!r.envios[0].redisSet, 'ENSAYO: no se deja la pregunta pendiente (el cliente no la vio)');
+
+  // c) ENSAYO, ya pasado en el grupo de Binance y con su comprobante: la vista previa sale con la foto del comprobante
+  r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [OTRA_FOTO, COMP, PASADO], fotoComp: true });
+  chk(r.envios.length === 1 && /ya está pasado en INTERNACIONAL/.test(r.envios[0].texto) && /se le manda el comprobante \(la foto de abajo\)/.test(r.envios[0].texto)
+      && /Pedido pagado/.test(r.envios[0].texto) && r.envios[0].tipo === 'imagen' && r.envios[0].base64 === 'Q09NUA==', 'ENSAYO: borro un pedido YA pasado -> la vista previa dice que no se anula y trae el comprobante', '-> ' + (r.envios[0] || {}).tipo);
+  // sin comprobante citandolo
+  r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [OTRA_FOTO, PASADO] });
+  chk(/no encontré comprobante citándolo/.test(textos(r)) && r.envios[0].tipo === 'texto', '...si nadie cito el pedido con el comprobante, lo dice');
+
+  // d) lo que NO se pregunta
+  chk(correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: Object.assign({}, PED, { autor_rol: 'kelvin' }) }).envios.length === 0, 'un mensaje del equipo borrado: nada');
+  chk(correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: Object.assign({}, PED, { tipo: 'otro' }) }).envios.length === 0, 'un saludo borrado: nada');
+  chk(correr('', { extra: { borrado: true, id: 'ORIG1' } }).envios.length === 0, 'algo borrado que el bot no tenia anotado: nada');
+  chk(correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: Object.assign({}, PED, { fecha_mensaje: hace(3 * 24 * 60) }) }).envios.length === 0, 'algo de hace 3 dias: nada');
+
+  // e) REAL, un RST borrado: la pregunta sale al cliente y queda pendiente (borrPend)
+  r = correr('', { modo: 'real', extra: { borrado: true, id: 'ORIG2' }, filaBorrada: RSTB, rastro: [] });
+  const preg = r.envios.find(e => e.jid === GRUPO.grupo_jid);
+  chk(preg && /Vimos que borraste este retiro: Pichincha 100\$/.test(preg.texto) && preg.redisSet && preg.redisSet[0].clave === 'borrPend:' + GRUPO.grupo_jid && JSON.parse(preg.redisSet[0].valor).mensaje_id === 'ORIG2'
+      && r.envios.some(e => e.jid === AVISOS && /borró un retiro/.test(e.texto)), 'REAL: borro un RST -> se le pregunta y queda pendiente', '-> ' + r.envios.map(e => e.etapa).join(','));
+
+  // f) REAL, contesta SI y NO estaba pasado: se anula (saldo y fila)
+  r = correr('si', { modo: 'real', borrPend: pendDe(RSTB), rastro: [] });
+  let cli = r.envios.find(e => e.jid === GRUPO.grupo_jid);
+  chk(cli && cli.texto === 'Listo ✅ Ese retiro quedó anulado, no se va a cobrar.' && JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'ORIG2' }])
+      && cli.fila_id === 502 && cli.estado_fila === 'anulado' && JSON.parse(cli.redisSet[0].valor).estado === 'usado', 'REAL: dice SI y no estaba pasado -> se anula (saldo + fila) y se borra la pregunta', '-> ' + JSON.stringify(r.envios.map(e => [e.texto, e.fila_id, e.estado_fila])));
+
+  // g) REAL, contesta SI pero ya estaba en el grupo del banco: se le reescribe y no se anula
+  r = correr('sí', { modo: 'real', borrPend: pendDe(RSTB), rastro: [EN_PICH] });
+  chk(!r.envios.some(e => e.anulaciones) && /📝 Este es el retiro que borraste:\n\nPichincha 100/.test(textos(r)) && /Ese retiro ya fue pasado al banco, por eso no se puede anular\./.test(textos(r))
+      && !r.envios.some(e => e.tipo === 'sticker'), 'REAL: dice SI pero ya estaba en el banco -> se le reescribe y NO se anula', '-> ' + r.envios.length);
+
+  // h) pedido YA procesado: pedido reescrito + comprobante + sticker "Pedido pagado" (en REAL los pedidos siguen en vista previa)
+  r = correr('si', { modo: 'real', borrPend: pendDe(PED), rastro: [PASADO, COMP], fotoComp: true });
+  chk(r.envios.every(e => e.jid === AVISOS) && /📝 Este es el pedido que borraste/.test(textos(r)) && /la foto del comprobante/.test(textos(r)) && /sticker "Pedido pagado"/.test(textos(r))
+      && /Ese pedido ya fue procesado, por eso no se puede anular\./.test(textos(r)), 'pedido ya procesado: reescrito + comprobante + sticker (vista previa en REAL)', '-> ' + textos(r).slice(0, 120));
+
+  // i) contesta NO
+  r = correr('no', { modo: 'real', borrPend: pendDe(RSTB), rastro: [] });
+  chk(r.envios.some(e => e.texto === 'Perfecto 👍 Lo dejamos anotado como estaba.') && !r.envios.some(e => e.anulaciones), 'dice NO -> queda como estaba');
+  // j) la pregunta ya se contesto (usado): un "si" despues no anula nada
+  r = correr('si', { modo: 'real', borrPend: { estado: 'usado' }, rastro: [] });
+  chk(!/anulado|Lo dejamos/.test(textos(r)), 'una pregunta ya contestada no se vuelve a usar');
+}
+
+console.log('');
+console.log('=== 41) CANDADO: todo tipo que guarda el mayor lo acepta la tabla (la edicion se perdia por esto hasta el 08/12) ===');
+{
+  const sql = readFileSync('sql/mayor_fase1.sql', 'utf8');
+  const m = sql.match(/tipo\s+text\s+not null default 'otro'\s*\n?\s*check \(tipo in \(([^)]*)\)\)/);
+  const permitidos = m ? m[1].split(',').map(x => x.trim().replace(/'/g, '')) : [];
+  chk(permitidos.includes('otro') && permitidos.length >= 5, 'se leyeron los tipos permitidos de sql/mayor_fase1.sql', '-> ' + permitidos.join(','));
+  const filas = [
+    ['texto', entender('hola, buenos dias')],
+    ['RST', entender('Pichincha 300 teléfono 0990000009 código 1234')],
+    ['pedido', entender('Banco de Venezuela\n0102 0123 4567 8901 2345\nMaria Perez\nV-12345678\n100$')],
+    ['foto', entender('', { imagen: true })],
+    ['audio sin transcribir', entender('', { mensaje: { audioMessage: { seconds: 5 } } })],
+    ['edicion', entender('', { mensaje: { secretEncryptedMessage: { targetMessageKey: { id: 'X1' } } } })],
+    ['borrado', entender('', { borrado: true, id: 'X2' })],
+  ];
+  for (const [nom, f] of filas) chk(!!f && permitidos.includes(f.tipo), 'un ' + nom + ' se guarda con un tipo que la tabla acepta', '-> ' + (f && f.tipo));
+}
+
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

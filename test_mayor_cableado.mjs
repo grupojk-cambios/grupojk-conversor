@@ -151,9 +151,10 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
   const tipos = [...new Set(mayor.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tipos.every(t => ['stickyNote', 'executeWorkflowTrigger', 'code', 'redis', 'supabase', 'httpRequest', 'if', '@n8n/n8n-nodes-langchain.openAi'].includes(t)), 'y no hay ningun otro tipo de nodo (nada de correo, Telegram...)', '-> ' + tipos.join());
   // La UNICA IA del mayor (27/11, pedido de Kelvin): "Leer Pago" solo LEE la foto que mando el cliente (como en el detal). No escribe a nadie.
-  const ias = mayor.nodes.filter(n => /openAi/i.test(n.type));
-  chk(ias.length === 1 && ias[0].name === 'Leer Pago' && ias[0].parameters.resource === 'image' && ias[0].parameters.operation === 'analyze',
-      'la unica IA es "Leer Pago" (lee la foto del pago; no escribe a nadie)', '-> ' + ias.map(n => n.name + ':' + n.parameters.resource + '/' + n.parameters.operation));
+  // (08/12) y "Transcribir Audio": Whisper pasa a texto la nota de voz. Tampoco escribe a nadie.
+  const ias = mayor.nodes.filter(n => /openAi/i.test(n.type)).map(n => n.name + ':' + n.parameters.resource + '/' + n.parameters.operation).sort();
+  chk(JSON.stringify(ias) === JSON.stringify(['Leer Pago:image/analyze', 'Transcribir Audio:audio/transcribe']),
+      'las unicas IA son "Leer Pago" (lee la foto) y "Transcribir Audio" (oye la nota de voz); no escriben a nadie', '-> ' + ias.join(','));
   chk(JSON.stringify(((mayor.connections['¿Foto de Pago?'] || {}).main || [])[0].map(c => c.node)) === '["Descargar Foto"]', 'a la IA solo llegan las FOTOS del cliente ("¿Foto de Pago?")');
   // Desde "Mayor Escuchar" nada puede llegar a un nodo que envie
   const alcanzables = new Set(); const pila = ['Mayor Escuchar'];
@@ -180,12 +181,15 @@ console.log('=== 5) El workflow del mayor ===');
       && /grupo_jid=eq\./.test(rr.parameters.filterString) && /mensaje_id=neq\./.test(rr.parameters.filterString),
       '"Retiros Recientes": una sola consulta, del mismo grupo y sin el mensaje de ahora (y sigue aunque no haya filas)');
   const sale = n => (((mayor.connections[n] || {}).main || [])[0] || []).map(c => c.node);
-  chk(JSON.stringify(sale('Grupos Destino')) === '["Retiros Recientes"]' && JSON.stringify(sale('Retiros Recientes')) === '["Redis Leer Sin Banco"]'
+  chk(JSON.stringify(sale('Grupos Destino')) === '["Retiros Recientes"]' && JSON.stringify(sale('Retiros Recientes')) === '["Redis Leer Borrado"]'
+      // (08/12: los borrados) Redis Leer Borrado -> Fila Borrada -> Rastro en Bancos -> Revisar Borrado
+      && JSON.stringify(sale('Redis Leer Borrado')) === '["Fila Borrada"]' && JSON.stringify(sale('Fila Borrada')) === '["Rastro en Bancos"]'
+      && JSON.stringify(sale('Rastro en Bancos')) === '["Revisar Borrado"]' && JSON.stringify(sale('Revisar Borrado')) === '["Redis Leer Sin Banco"]'
       && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Formas de Pago Vistas"]'
       && JSON.stringify(sale('Formas de Pago Vistas')) === '["Saldo del Cliente"]' && JSON.stringify(sale('Saldo del Cliente')) === '["Corte del Cobrador"]'
       && JSON.stringify(sale('Corte del Cobrador')) === '["¿Foto de Pago?"]'
       && JSON.stringify(sale('Leer Pago')) === '["Decidir Publicacion"]',
-      'el orden es Grupos Destino -> Retiros Recientes -> Redis Leer Sin Banco -> Leer Tasas -> Formas de Pago Vistas -> Saldo del Cliente -> ¿Foto de Pago? -> Decidir Publicacion');
+      'el orden es Grupos Destino -> Retiros Recientes -> (borrados) -> Redis Leer Sin Banco -> Leer Tasas -> Formas de Pago Vistas -> Saldo del Cliente -> ¿Foto de Pago? -> Decidir Publicacion');
   // el saldo (Parte B): lee la vista saldo_mayor y anota en movimientos_mayor, sin caerse si la tabla no esta
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true

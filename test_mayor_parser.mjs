@@ -131,6 +131,15 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
   }
   const rct = entender('⚠️⚠️ PICHINCHA ⚠️⚠️ 👩🏻‍🦱Miser👩🏻‍🦱 Retira con tarjeta Monto 500$');
   chk(rct.tipo === 'rct' && rct.banco === 'Pichincha' && rct.monto_usd === 500, 'RCT: "Retira con tarjeta Monto 500$"', '-> ' + rct.tipo + ' ' + rct.monto_usd);
+  // Fermin, 08/12: el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el monto.
+  const rctSin = entender('Retiro con tarjeta banco solidario 500');
+  chk(rctSin.tipo === 'rct' && rctSin.banco === 'Solidario' && rctSin.monto_usd === 500, 'RCT sin "$": "Retiro con tarjeta banco solidario 500"', '-> ' + rctSin.tipo + ' ' + rctSin.monto_usd);
+  const rctMil = entender('Retiro con tarjeta produbanco 1.500');
+  chk(rctMil.monto_usd === 1500, 'RCT sin "$" con miles: "produbanco 1.500" -> 1500', '-> ' + rctMil.monto_usd);
+  const rctTel = entender(bloque('Retiro con tarjeta pichincha 300', '0990000009'));
+  chk(rctTel.monto_usd === 300, 'RCT sin "$" con telefono: el telefono no es el monto', '-> ' + rctTel.monto_usd);
+  const rctNada = entender('Retiro con tarjeta pichincha');
+  chk(rctNada.tipo === 'rct' && rctNada.monto_usd === null, 'RCT sin ningun numero -> sigue sin monto (se le pide)', '-> ' + rctNada.monto_usd);
 }
 
 console.log('');

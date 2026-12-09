@@ -1491,6 +1491,38 @@ if (MINUTOS_VIEJO > 0){
 }
 if (!entran.length) return [];
 
+// ===== 1b) MENSAJES BORRADOS (08/12) =====
+// Desde el 08/12 Evolution tambien avisa los borrados (MESSAGES_DELETE) y las ediciones (MESSAGES_EDITED): en Evolution 2.3.7 un
+// "eliminar para todos" puede llegar como una edicion vacia. NADA de eso se contesta: solo un BORRADO en un grupo del mayor se le
+// pasa a "Mayor: escuchar y registrar" (le pregunta al cliente si anulamos el pedido que borro). Todo lo demas se descarta aqui.
+{
+  const cuerpo = ((entran[0] || {}).json || {}).body || {};
+  const evento = String(cuerpo.event || '').toLowerCase().replace(/_/g, '.');
+  if (evento && evento !== 'messages.upsert'){
+    const dd = cuerpo.data || {};
+    let k = null;
+    if (evento === 'messages.delete') k = (dd.key && dd.key.id) ? dd.key : ((dd.id && dd.remoteJid) ? dd : null);
+    else if (evento === 'messages.edited' || evento === 'messages.edit'){
+      const pm = dd.protocolMessage || (dd.message && dd.message.protocolMessage) || dd;
+      const tipo = String(pm.type === undefined ? '' : pm.type);
+      const nuevoTxt = pm.editedMessage;
+      const vacio = !nuevoTxt || (typeof nuevoTxt === 'object' && !Object.keys(nuevoTxt).length);
+      const kk = pm.key || dd.key || null;
+      if (kk && kk.id && (tipo === '0' || tipo === 'REVOKE' || vacio)) k = kk;
+    } else if (evento === 'messages.update' && String(dd.status || '') === 'DELETED' && dd.keyId){
+      k = { id: dd.keyId, remoteJid: dd.remoteJid, fromMe: dd.fromMe, participant: dd.participant };
+    }
+    if (!k) return [];
+    const jidB = String(k.remoteJid || '');
+    const DETAL_B = __GRUPOS_DEL_DETAL__;
+    if (jidB.indexOf('@g.us') === -1 || DETAL_B.indexOf(jidB) !== -1) return [];
+    let gB = null;
+    try { gB = $('Grupos Mayor').all().map(i => i.json).find(g => g && g.grupo_jid === jidB && g.activo !== false) || null; } catch(e){}
+    if (!gB) return [];
+    return [{ json: { accionPausa: 'mayor', grupo: gB, data: { key: { remoteJid: jidB, fromMe: !!k.fromMe, id: String(k.id), participant: k.participant || undefined }, borrado: true } } }];
+  }
+}
+
 // ===== 2) QUIEN ESCRIBIO =====
 const dat  = (((entran[0] || {}).json || {}).body || {}).data || {};
 const llave = dat.key || {};
@@ -2964,7 +2996,7 @@ $nodes = @(
     # Clientes que YA se registraron en la app (tabla perfiles_detal). Tambien les abre la
     # puerta, para no tener que cargarlos a mano. NO decide tarifa: eso lo sigue haciendo
     # "Consultar Mayorista" mas adelante.
-    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'perfiles_detal'; returnAll = $false; limit = 5; filterType = 'string'; filterString = "={{ 'whatsapp=like.*' + `$('Webhook Evolution API').first().json.body.data.key.remoteJid.split('@')[0].replace(/\D/g,'').slice(-9) }}" }
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'perfiles_detal'; returnAll = $false; limit = 5; filterType = 'string'; filterString = "={{ 'whatsapp=like.*' + String(((`$('Webhook Evolution API').first().json.body.data || {}).key || {}).remoteJid || '').split('@')[0].replace(/\D/g,'').slice(-9) }}" }
     executeOnce = $true
     id = 'd0e1f2a3-0000-4b00-9000-perfdetalapp1'; name = 'Perfiles Detal App'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(-520,-300)
     onError = 'continueRegularOutput'; alwaysOutputData = $true
@@ -2973,7 +3005,7 @@ $nodes = @(
   [ordered]@{
     # Hay una pausa puesta en este chat? La clave la escribe "Redis Guardar Pausa" y se
     # borra sola cuando se vence, asi que si existe es que Kelvin esta atendiendo ahi.
-    parameters = @{ operation = 'get'; key = "={{ 'pausaBot:' + `$('Webhook Evolution API').first().json.body.data.key.remoteJid }}"; keyType = 'string'; propertyName = 'pausaBot'; options = @{} }
+    parameters = @{ operation = 'get'; key = "={{ 'pausaBot:' + (((`$('Webhook Evolution API').first().json.body.data || {}).key || {}).remoteJid || '') }}"; keyType = 'string'; propertyName = 'pausaBot'; options = @{} }
     id = 'd0e1f2a3-0000-4b00-9000-leerpausa0001'; name = 'Redis Leer Pausa'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-300)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
     credentials = $redisCred
@@ -2981,7 +3013,7 @@ $nodes = @(
   [ordered]@{
     # Ya se aviso de este chat hace poco? Evita seis avisos cuando el cliente manda seis
     # mensajes seguidos. La clave se borra sola a los $MINUTOS_ENTRE_AVISOS.
-    parameters = @{ operation = 'get'; key = "={{ 'avisoPausa:' + `$('Webhook Evolution API').first().json.body.data.key.remoteJid }}"; keyType = 'string'; propertyName = 'avisoPausa'; options = @{} }
+    parameters = @{ operation = 'get'; key = "={{ 'avisoPausa:' + (((`$('Webhook Evolution API').first().json.body.data || {}).key || {}).remoteJid || '') }}"; keyType = 'string'; propertyName = 'avisoPausa'; options = @{} }
     id = 'd0e1f2a3-0000-4b00-9000-leeraviso0001'; name = 'Redis Leer Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-420)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
     credentials = $redisCred
