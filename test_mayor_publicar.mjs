@@ -94,6 +94,7 @@ function correr(texto, opciones) {
       if (nombre === 'Saldo del Cliente') return { first: () => ({ json: o.saldo || {} }) };
       if (nombre === 'Corte del Cobrador') return { first: () => ({ json: o.corte || {} }) };
       if (nombre === 'Leer Pago') { if (!o.foto) throw new Error('el nodo Leer Pago no corrio'); return { first: () => ({ json: { content: JSON.stringify(o.foto) } }) }; }
+      if (nombre === 'Descargar Foto') { if (!o.foto || o.sinFoto) throw new Error('el nodo Descargar Foto no corrio'); return { first: () => ({ json: { base64: 'QkFTRTY0', mimetype: 'image/jpeg' } }) }; }
       throw new Error('nodo inesperado: ' + nombre);
     };
     const pasa = new Function('$', code('Hace Falta Publicar?'))($).length > 0;
@@ -1190,7 +1191,7 @@ console.log('=== 23) SALDO DEL CLIENTE (Parte B, 27/11): pago + pedidos / pedido
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'comprobante', monto: 300, moneda: 'USD', banco: 'no visible', referencia: 'no visible' } }), SALDO([])))));
   chk(/💵 Pago: 300\$ \(foto de pago\)/.test(t), 'foto de pago sin pedidos: igual se muestra el pago (y "no visible" no se escribe)', '-> ' + JSON.stringify(t));
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'comprobante', monto: '500.000', moneda: 'VES' } }), SALDO([])))));
-  chk(/💱 Pago en VES: 500\.000 VES/.test(t), 'foto de un pago en bolivares: no entra al saldo en $; se recuerda por si es un recibo a Ecuador', '-> ' + JSON.stringify(t));
+  chk(/💱 Pago en VES: 500\.000 VES/.test(t), 'foto de un pago en bolivares: se pasa a $ con la tasa de recibo mayor (08/12) y se recuerda por si es un recibo a Ecuador', '-> ' + JSON.stringify(t));
   t = vistaDe(correr('', CON(Object.assign(FOTO({ foto: { tipo: 'cuenta' } }), SALDO([])))));
   chk(/parece los datos de una CUENTA/.test(t), 'foto con los datos de una cuenta: lo dice (pedido en foto)');
   chk(!correr('', CON(Object.assign(FOTO({ foto: { tipo: 'otra' } }), SALDO([])))).envios.length, 'foto de otra cosa: nada');
@@ -1560,6 +1561,11 @@ console.log('=== 32) RECIBO A ECUADOR (Kelvin, 28/11): abonó en pesos y se le p
   t = previa(correr(CTA.concat(['Monto ' + conv + '$']).join(SALTO), CON({ sinBanco: HOY })));
   chk(/cuadra con su pago de hoy en COP/.test(t) && !/revísalo/.test(t), 'pista 4: el monto en $ cuadra con sus pesos de hoy -> recibo sin aviso', '-> ' + JSON.stringify(t));
   chk(/revísalo/.test(previa(correr(CTA.concat(['Monto 55$']).join(SALTO), CON({ sinBanco: HOY })))), '...y si no cuadra, lo avisa');
+  // desde el 08/12 la foto en COP SI es abono en $ (tasa de recibo mayor), y el RECIBO a Ecuador gasta esos mismos dolares (sin %)
+  const mvq = q.envios.flatMap(e => e.movimientos || []);
+  chk(mvq.length === 1 && mvq[0].tipo === 'pago' && Math.abs(mvq[0].monto_usd - Number(conv)) < 0.01, 'la foto de 160.000 COP se anota como ABONO por los mismos $ que da la hoja (' + conv + ' $)', '-> ' + JSON.stringify(mvq));
+  const pedq = correr(CTA.concat(['Monto ' + conv + '$']).join(SALTO), CON({ sinBanco: HOY })).envios.flatMap(e => e.movimientos || []).filter(m => m.tipo === 'pedido');
+  chk(pedq.length === 1 && Math.abs(pedq[0].monto_usd - Number(conv)) < 0.01 && /^ECUADOR \(recibo\)/.test(pedq[0].detalle), '...y el RECIBO a Ecuador se anota como pedido por esos mismos $ (sin %): el saldo queda en cero', '-> ' + JSON.stringify(pedq));
   chk(!/RECIBO/.test(previa(correr(CTA.concat(['Monto 50$']).join(SALTO), CON({ sinBanco: [1] })))), 'el formato viejo de la llave (solo la lista) sigue sirviendo');
 }
 
@@ -1869,6 +1875,88 @@ console.log('=== 37) REVISION DEL 08/12: RST de Produbanco con la cedula y el co
       '"1️⃣1727 / 2️⃣1329" pegados: C1 1727 y C2 1329 (antes "11727" y "21329", códigos de 5)', '-> ' + JSON.stringify(x && { cods: x.datos.codigos, usd: x.monto_usd }));
   x = reg0(entender(['guayaquil', '1️⃣ 2403', '2️⃣ 2790', '098 000 0033', '1️⃣5️⃣0️⃣$'].join(SALTO)));
   chk(x && JSON.stringify(x.datos.codigos) === '["2403","2790"]' && x.monto_usd === 150, '...con espacio sigue igual, y "1️⃣5️⃣0️⃣$" (todo en emojis) sigue siendo 150$', '-> ' + JSON.stringify(x && { cods: x.datos.codigos, usd: x.monto_usd }));
+}
+
+console.log('');
+console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verificando su depósito" al cliente (Kelvin, 08/12) ===');
+{
+  const CAPT = { grupo_jid: '120363000000000099@g.us', nombre: 'Captures USDT', tipo: 'destino', activo: true };
+  const CONC = extra => Object.assign({ destinos: DESTINOS.concat([CAPT]), extra: { imagen: true }, saldo: { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [] } } }, extra || {});
+  const capt = q => q.envios.filter(e => e.etapa === 'captures');
+  const PAGO = { tipo: 'comprobante', monto: 352.33, moneda: 'USD', banco: 'Banco Guayaquil', referencia: '111' };
+  // modo REAL (grupo con publicar = true): la foto sale a Captures con el nombre del cliente, y el sticker al cliente
+  let p = correr('', CONC({ modo: 'real', foto: PAGO }));
+  const c = capt(p)[0] || {};
+  chk(c.tipo === 'imagen' && c.jid === CAPT.grupo_jid && c.caption === 'CLIENTE PRUEBA' && c.base64 === 'QkFTRTY0' && c.mimetype === 'image/jpeg',
+      'foto de un pago de 352,33$: se pasa la MISMA foto a Captures USDT con el nombre del cliente en el pie', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.tipo, e.jid, e.caption])));
+  chk(sticker(p).length === 1 && /sticker-verificando-su-deposito\.webp$/.test(sticker(p)[0].sticker) && sticker(p)[0].jid === GRUPO.grupo_jid, '...y al cliente le llega el sticker "Verificando su depósito"');
+  chk(p.envios.flatMap(e => e.movimientos || []).some(m => m.tipo === 'pago' && m.monto_usd === 352.33), '...y el pago se sigue anotando en el saldo');
+  chk(p.envios.find(e => e.etapa === 'captures').estado_fila === 'a_captures', '...y la fila queda "a_captures"');
+  // ENSAYO: nada sale a Captures ni al cliente; la vista previa en avisos va CON la foto y dice lo que haria
+  p = correr('', CONC({ foto: PAGO }));
+  chk(p.envios.length === 1 && p.envios[0].jid !== CAPT.grupo_jid && p.envios[0].tipo === 'imagen' && p.envios[0].base64 === 'QkFTRTY0'
+      && /➡️ en Captures USDT: esta foto del pago \(352\.33\$ · Banco Guayaquil\) con el nombre "CLIENTE PRUEBA"/.test(p.envios[0].caption)
+      && /➡️ al cliente: sticker "Verificando su depósito"/.test(p.envios[0].caption) && p.envios[0].texto === p.envios[0].caption,
+      'ENSAYO: una sola vista previa en avisos, CON la foto, diciendo que iría a Captures y el sticker', '-> ' + JSON.stringify(p.envios.map(e => [e.tipo, e.jid, e.caption])));
+  // de noche: se pasa a Captures, pero sin sticker (nadie lo esta verificando)
+  p = correr('', CONC({ modo: 'real', foto: PAGO, hora: CERRADO }));
+  chk(capt(p).length === 1 && sticker(p).length === 0 && p.envios.some(e => /Fuera de horario: no se le manda el sticker/.test(e.texto || '')), 'de NOCHE: la foto igual va a Captures, pero sin el sticker');
+  // USDT (Binance) y soles (Plin) tambien van a Captures, como hacia el equipo
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 222.81, moneda: 'USDT', banco: 'no visible' } }));
+  chk(capt(p).length === 1, 'pago en USDT: va a Captures');
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 240, moneda: 'S/.', banco: 'Plin' } }));
+  chk(capt(p).length === 1 && capt(p)[0].captures.moneda === 'PEN' && !p.envios.flatMap(e => e.movimientos || []).length, 'pago en soles ("S/." por Plin): va a Captures, sin sumar dólares al saldo', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.captures])));
+  // un pago sin monto legible: igual va a Captures (ahi lo verifican) y se avisa
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 'no visible', moneda: 'USD', banco: 'Banco Pichincha' } }));
+  chk(capt(p).length === 1 && p.envios.some(e => /no pude leer el monto en dólares/.test(e.texto || '')), 'pago sin monto legible: igual va a Captures y se avisa que no se leyó el monto');
+  // Bs y pesos chilenos TAMBIEN van a Captures (Kelvin, 08/12: "si se pasan a captures igual"); la moneda sale del BANCO aunque la
+  // IA diga USD. Y el ABONO en $ es lo que dan a la tasa de RECIBO MAYOR de la hoja (la de los estados del mayor: Venezuela 1070,6 aqui)
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 21412, moneda: 'USD', banco: 'Banco de Venezuela', referencia: '9' } }));
+  let mv = p.envios.flatMap(e => e.movimientos || []);
+  chk(capt(p).length === 1 && capt(p)[0].captures.moneda === 'VES' && sticker(p).length === 1 && mv.length === 1 && mv[0].tipo === 'pago' && mv[0].monto_usd === 20 && /21\.412 VES a 1070,6/.test(mv[0].detalle),
+      'Banco de Venezuela "21412 USD" (eran Bs): va a Captures como VES y el abono es 21412 ÷ 1070,6 = 20$ (tasa de recibo mayor)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.captures, e.movimientos])));
+  p = correr('', CONC({ foto: { tipo: 'comprobante', monto: 21412, moneda: 'VES', banco: 'Banesco' } }));
+  chk(/💱 Pago en VES: 21\.412 VES ÷ 1070,6 \(tasa de recibo mayor de hoy\) = 20\$ de abono\./.test(p.envios[0].texto) && /💵 Pago: 20\$ \(foto de pago: 21\.412 VES a 1070,6, Banesco\)/.test(p.envios[0].texto),
+      '...y la vista previa dice la cuenta: 21412 VES ÷ 1070,6 = 20$ de abono', '-> ' + JSON.stringify(p.envios[0].texto));
+  // la tasa es la de "📥 Recibo" de los estados del mayor: calcularConversionInversa(pais, Ecuador, 1, 'mayor') con el motor de la app
+  {
+    const filas = CSV_TASAS.split('\n').map(l => l.split(','));
+    const nn = v => (v === undefined || v === '') ? null : Number(v);
+    const pais = r => ({ nombre: r[0], tasaProveedorEnvio: Number(r[1]) || 0, margenEnvio: Number(r[2]) || 0, tasaProveedorRecibo: Number(r[3]) || 0, margenRecibo: Number(r[4]) || 0, codigo: r[6], margenEnvioMayor: nn(r[9]), margenReciboMayor: nn(r[10]) });
+    const ve = pais(filas.find(r => r[0] === 'Venezuela')), ec = pais(filas.find(r => r[0] === 'Ecuador'));
+    const motor = await import('./src/motor.js');
+    const tEstado = motor.calcularConversionInversa(ve, ec, 1, [ve, ec], 'mayor');
+    chk(Math.abs(tEstado - 1070.6) < 0.05, 'la tasa 1070,6 es la misma que muestran los estados del mayor con el motor de la app', '-> ' + tEstado);
+  }
+  p = correr('', CONC({ foto: { tipo: 'comprobante', monto: 42.3, moneda: 'USD', banco: 'BancoEstado' } }));
+  chk(p.envios[0].tipo === 'imagen' && /➡️ en Captures USDT: esta foto del pago \(42300 CLP · BancoEstado\)/.test(p.envios[0].texto) && /no pude leer la tasa de recibo de Chile en la hoja: NO se anotó el abono/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.movimientos || []).length,
+      'BancoEstado "42.3 USD" (eran 42.300 pesos chilenos): va a Captures; sin tasa de recibo de Chile en la hoja, NO se inventa el abono y se avisa', '-> ' + JSON.stringify(p.envios[0].texto));
+  // otras fotos (cuenta, cedula, RST en foto): no van a Captures
+  for (const f of [{ tipo: 'cuenta' }, { tipo: 'cedula' }, { tipo: 'rst', monto: 300, moneda: 'USD', banco: 'Banco Pichincha' }, { tipo: 'otra' }])
+    chk(!capt(correr('', CONC({ modo: 'real', foto: f }))).length, 'foto de tipo "' + f.tipo + '": no va a Captures');
+  // la MISMA foto mandada otra vez (misma huella en las ultimas 2 horas): no se pasa de nuevo ni se suma doble
+  const SHA = { imageMessage: { caption: '', fileSha256: 'abcHUELLA123=' } };
+  const f1 = entender('', { mensaje: SHA });
+  chk(f1 && f1.datos.foto_sha === 'abcHUELLA123=', 'la foto guarda su huella (fileSha256)', '-> ' + JSON.stringify(f1 && f1.datos));
+  const f2 = entender('', { mensaje: { imageMessage: { caption: '', fileSha256: { 0: 1, 1: 2, 2: 255 } } } });
+  chk(f2 && f2.datos.foto_sha === Buffer.from([1, 2, 255]).toString('base64'), '...también cuando la huella llega como bytes');
+  const antes = { id: 5, mensaje_id: 'VIEJA', tipo: 'captura', fecha_mensaje: new Date(new Date(ABIERTO).getTime() - 20 * 60000).toISOString(), datos: { foto_sha: 'abcHUELLA123=' } };
+  p = correr('', CONC({ modo: 'real', foto: PAGO, extra: { mensaje: SHA }, recientes: [antes] }));
+  chk(!capt(p).length && !sticker(p).length && !p.envios.flatMap(e => e.movimientos || []).length && p.envios.some(e => /Esta foto ya la había mandado a las 09:40/.test(e.texto || '')),
+      'la MISMA foto 20 min después: no se pasa otra vez a Captures, no se suma doble y se avisa', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  p = correr('', CONC({ modo: 'real', foto: PAGO, extra: { mensaje: SHA }, recientes: [Object.assign({}, antes, { datos: { foto_sha: 'OTRA' } })] }));
+  chk(capt(p).length === 1, '...una foto DISTINTA sí se pasa');
+  // sin el grupo Captures en la tabla, o sin poder bajar la foto: se avisa para que la pase una persona
+  p = correr('', CONC({ modo: 'real', foto: PAGO, destinos: DESTINOS }));
+  chk(!capt(p).length && p.envios.some(e => e.etapa === 'aviso' && /no encontré el grupo Captures USDT/.test(e.texto)), 'sin el grupo Captures en la tabla: aviso para pasarla a mano');
+  p = correr('', CONC({ modo: 'real', foto: PAGO, sinFoto: true }));
+  chk(!capt(p).length && p.envios.some(e => e.etapa === 'aviso' && /No pude bajar la foto del pago/.test(e.texto)), 'si no se pudo bajar la foto: aviso para pasarla a mano');
+  // lo que escribe el equipo (Kelvin / operadora) en el grupo del cliente nunca se pasa
+  chk(!correr('', CONC({ modo: 'real', foto: PAGO, extra: { imagen: true, numero: '593980000000' } })).envios.length, 'una foto de alguien que no es el cliente: no se pasa');
+  // el nodo Enviar sabe mandar la foto (sendMedia) y "Fallo la Cita?" manda el texto si la foto no sale
+  const nodo = n => wf.nodes.find(x => x.name === n).parameters;
+  chk(/sendMedia/.test(nodo('Enviar').url) && /mediatype: "image"/.test(nodo('Enviar').jsonBody) && /media: \$json\.base64/.test(nodo('Enviar').jsonBody), 'el nodo Enviar manda la foto con sendMedia');
+  chk(/tipo === "imagen"/.test(nodo('Fallo la Cita?').conditions.boolean[0].value1), 'si la foto no sale, se manda su texto (Reenviar sin Cita)');
 }
 
 console.log('');

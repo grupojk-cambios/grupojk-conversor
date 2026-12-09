@@ -780,6 +780,10 @@ if (grupo.tipo === 'tasas'){
 } else if (esImagen){
   fila.tipo = 'captura';
   if (PISTA.pais) fila.pais = PISTA.pais;
+  // La HUELLA de la foto (fileSha256 de WhatsApp): la misma foto reenviada trae la misma huella. Sirve para no pasar dos veces
+  // la misma foto de pago a Captures (ni sumarla doble en el saldo) y para que el informe vea si el equipo la paso (08/12).
+  try { const sh = msg.imageMessage.fileSha256; const v = typeof sh === 'string' ? sh : (sh && typeof sh === 'object') ? Buffer.from(Object.values(sh)).toString('base64') : '';
+        if (v) fila.datos.foto_sha = v.slice(0, 64); } catch(e){}
   if (textoCrudo){
     const mon = extraerMontos(b), p = paisDe(b, { largos: [], bancoEC: bancoEcuadorDe(b), billetera: '' });
     fila.monto_usd = mon.usd !== null ? mon.usd : mon.sinMoneda; fila.pais = p.pais || PISTA.pais;
@@ -958,7 +962,7 @@ $hacePublicarCode = @'
 //   - JEP: un cliente que QUIERE hacer un RST ("quiero retirar por JEP") aunque no mande datos, o el cobrador
 //     que avisa en el grupo de JEP, citando nuestro mensaje, que ya esta en el cajero ("listo, ya estoy aca").
 //   - un "si" / "no" corto del cliente: puede ser la respuesta a "¿Su retiro es de Produbanco?" ("Decidir Publicacion" lo confirma);
-//   - una FOTO del cliente: puede ser la captura de su pago (se lee con IA para el saldo, 27/11);
+//   - una FOTO del cliente: puede ser la captura de su pago (se lee con IA para el saldo, 27/11, y se pasa a Captures USDT, 08/12);
 // Lo que Kelvin o la operadora escriban en un grupo de cliente nunca dispara nada.
 __PUBLICAR_COMUN__
 __SI_NO__
@@ -1030,6 +1034,8 @@ $decidirPublicacionCode = @'
 const MODO = '__MODO__';
 const GRUPO_AVISOS = '__GRUPO_AVISOS__';
 const STICKER_RST = '__STICKER_BASE__sticker-rst-recibido.webp';
+// La foto del PAGO del cliente se pasa a "Captures USDT" y al cliente se le deja este sticker (Kelvin, 08/12; el mismo del detal).
+const STICKER_VERIFICANDO = '__STICKER_BASE__sticker-verificando-su-deposito.webp';
 __HORARIO_JK__
 __PUBLICAR_COMUN__
 __SI_NO__
@@ -1079,6 +1085,8 @@ const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), p
 const redisSiempre = [];       // lo que se anota en Redis tambien en ENSAYO (el contador de "sin banco")
 const destinos = {};          // nombre del grupo (sin acentos) -> su id, solo los de la tabla
 try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[quitar(g.nombre)] = g.grupo_jid; } } catch(e){}
+// El grupo donde el equipo verifica los pagos de los clientes (08/12): "Captures USDT" en la tabla grupos_mayor.
+const CAPTURES = (() => { const k = Object.keys(destinos).find(n => /\bcaptur/.test(n)); return k ? { jid: destinos[k], nombre: 'Captures USDT' } : null; })();
 const abierto = horarioDe(Date.now()).abierto;
 const nombre = String(fila.cliente_nombre || 'Cliente');
 // ---------- RST REPETIDO (revision diaria del 25/11) ----------
@@ -1455,6 +1463,28 @@ try {
   const j = $('Leer Pago').first().json || {};
   FOTO = JSON.parse(String(j.content || j.text || '').replace(/```json/gi, '').replace(/```/g, '').trim());
 } catch(e){ FOTO = null; }
+// La foto misma (base64 de "Descargar Foto"): la que se pasa a "Captures USDT" (08/12).
+let FOTO_B64 = null;
+try { const j = $('Descargar Foto').first().json || {}; if (j.base64) FOTO_B64 = { data: j.base64, mimetype: j.mimetype || 'image/jpeg' }; } catch(e){ FOTO_B64 = null; }
+// La MONEDA de un comprobante sale del PAIS del banco, no del simbolo "$" (08/12): la IA leyo "1070 USD" en un Banco de Venezuela
+// (eran Bs) y "42.300 USD" en un BancoEstado (eran pesos chilenos), y esos montos se habrian sumado al saldo en dolares.
+const MONEDA_DE_BANCO = [
+  [/banco de venezuela|banesco|mercantil|provincial|\bbnc\b|bancamiga|bicentenario|bancaribe|banplus|venezolano de credito|fondo comun|\bbfc\b|banco del tesoro|banco plaza|banco activo|sofitasa|100% banco|pago movil/, 'VES'],
+  [/bancoestado|banco estado|banco de chile|\bbci\b|tenpo|\bmach\b|cuenta ?rut|banco falabella|itau chile|santander chile|scotiabank chile/, 'CLP'],
+  [/bancolombia|nequi|daviplata|davivienda|banco de bogota|av villas|colpatria|bbva colombia/, 'COP'],
+  [/\bbcp\b|banco de credito del peru|interbank|\byape\b|\bplin\b|banbif|bbva peru|scotiabank peru|banco de la nacion/, 'PEN']
+];
+function monedaDeFoto(F){
+  const b = quitar((F && F.banco) || ''), m = String((F && F.moneda) || '').toUpperCase().trim();
+  for (const [rx, mon] of MONEDA_DE_BANCO) if (rx.test(b)) return mon;
+  if (/USDT|TETHER/.test(m) || /binance/.test(b)) return 'USDT';
+  if (/^S\s*\/|^SOL|^PEN/.test(m)) return 'PEN';
+  if (/^BS|^VE[SF]|BOLIVAR/.test(m)) return 'VES';
+  if (!m || m === '$' || /^USD|DOLAR|NO VISIBLE/.test(m)) return 'USD';
+  return m.replace(/[^A-Z]/g, '').slice(0, 3) || 'USD';
+}
+// TODAS las fotos de pago van a "Captures USDT", en cualquier moneda (dolares, USDT, soles, Bs, pesos): Kelvin, 08/12 ("si se pasan
+// a captures igual"). La moneda solo sirve para no sumar al saldo en $ lo que no son dolares.
 // El corte que pide un cobrador ("Corte del Cobrador" lee la vista corte_pendiente: lo que cobro desde su ultimo corte, 27/11).
 let CORTE = null;
 try { const c = $('Corte del Cobrador').first().json || {}; CORTE = c.error ? { error: true } : c; } catch(e){ CORTE = null; }
@@ -1593,6 +1623,16 @@ function esEfectivoFila(r){
 // app). Se reconoce si el monto viene en otra moneda o si el cliente lo dice ("de los pesos", "mi abono", "págame"...). Se pasa al
 // grupo ECUADOR como los demas paises: solo el NOMBRE arriba y la cuenta tal cual, con "Monto: 160.000 COP + 55,59 $".
 const PAIS_DE_MONEDA = { COP: 'Colombia', VES: 'Venezuela', PEN: 'Perú', CLP: 'Chile', ARS: 'Argentina', BRL: 'Brasil', MXN: 'México' };
+// Un ABONO en otra moneda pasado a DOLARES con la tasa a la que Kelvin RECIBE esa moneda hoy (08/12): la de "📥 Recibo" de los estados
+// del mayor (GeneradorEstados.jsx: modo mayor, base Ecuador), con el MISMO motor de la app. tasa = cuantos de esa moneda por 1 $.
+function aDolaresRecibo(monto, mon){
+  const fo = filaDeLaHoja(PAIS_DE_MONEDA[mon]), ec = PAISES_HOJA.find(p => /^ecuador$/i.test(String(p.nombre || '').trim()));
+  if (!fo || !ec || !(monto > 0)) return null;
+  const tasa = calcularConversionInversa(fo, ec, 1, PAISES_HOJA, 'mayor');
+  const usd = calcularConversion(fo, ec, monto, PAISES_HOJA, 'mayor');
+  if (!(tasa > 0) || !isFinite(tasa) || !(usd > 0) || !isFinite(usd)) return null;
+  return { usd: redondear(usd), tasa };
+}
 function reciboEcuador(ped, texto){
   const t = quitar(texto);
   const mon = String(ped.moneda || '').toUpperCase();
@@ -2003,18 +2043,53 @@ else if (grupo.tipo === 'cliente'){
   for (const p of publicados) anotar('pago', 'rst', p.reg.monto_usd, (p.reg.tipo === 'rct' ? 'RCT ' : 'RST ') + (p.reg.banco || ''), msgRef);
   // ---------- la FOTO del cliente, leida con IA ("Leer Pago"): si es el comprobante de su pago en dolares, es un PAGO por cuenta ----------
   var fotoNota = '';
-  if (fila.tipo === 'captura' && !regs.length && FOTO){
+  // La MISMA foto mandada otra vez (misma huella en las ultimas 2 horas del grupo): no se suma doble ni se pasa dos veces a Captures (08/12).
+  const fotoRepetida = (fila.tipo === 'captura' && datos.foto_sha) ? (() => { try { return $('Retiros Recientes').all().map(i => i.json)
+    .find(r => r && r.id && r.mensaje_id !== fila.mensaje_id && r.tipo === 'captura' && r.datos && r.datos.foto_sha === datos.foto_sha) || null; } catch(e){ return null; } })() : null;
+  if (fila.tipo === 'captura' && !regs.length && FOTO && fotoRepetida){
+    fotoNota = '📷 Esta foto ya la había mandado a las ' + horaEcu(fotoRepetida.fecha_mensaje) + ': no se suma otra vez ni se pasa de nuevo a Captures.';
+  } else if (fila.tipo === 'captura' && !regs.length && FOTO){
     const numero = x => { if (typeof x === 'number') return x; const s = String(x || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, ''); const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
       const v = u === -1 ? parseFloat(s) : (s.length - u - 1 === 3 ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, u).replace(/[.,]/g, '') + '.' + s.slice(u + 1))); return isNaN(v) ? 0 : v; };
     const visible = x => x && !/no visible/i.test(String(x));
     if (FOTO.tipo === 'comprobante'){
-      const monto = numero(FOTO.monto), mon = String(FOTO.moneda || '').toUpperCase();
-      if (monto > 0 && (!mon || mon === 'USD' || mon === 'USDT')) anotar('pago', 'cuenta', monto, 'foto de pago' + (visible(FOTO.banco) ? ': ' + FOTO.banco : '') + (visible(FOTO.referencia) ? ' ref ' + FOTO.referencia : ''));
+      const mon = monedaDeFoto(FOTO);
+      let monto = numero(FOTO.monto);
+      // (en Chile y Colombia no se mandan menos de 1.000 pesos: "42.300" que la IA devolvio como 42.3 son 42.300)
+      if ((mon === 'CLP' || mon === 'COP') && monto > 0 && monto < 1000) monto = Math.round(monto * 1000);
+      // ---------- la foto del pago se PASA a "Captures USDT" con el nombre del cliente, y al cliente: "Verificando su depósito" (Kelvin, 08/12) ----------
+      // Lo mismo que hacian a mano la operadora o Kelvin (la foto reenviada + el nombre del cliente). Tambien sin monto legible: ahi lo verifican.
+      {
+        const NOMBRE = nombre.toUpperCase();
+        const det = (monto > 0 ? fmt2(monto) + (mon === 'USD' ? '$' : ' ' + mon) : 'sin monto legible') + (visible(FOTO.banco) ? ' · ' + FOTO.banco : '');
+        if (!CAPTURES){
+          const aviso = '⚠️ ' + nombre + ' mandó la foto de un pago (' + det + '), pero no encontré el grupo Captures USDT en la tabla: pásala tú.';
+          envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+        } else if (!FOTO_B64){
+          const aviso = '⚠️ No pude bajar la foto del pago de ' + nombre + ' (' + det + ') para pasarla a Captures USDT: pásala tú.';
+          envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+        } else {
+          // (de noche no: nadie lo esta verificando, igual que en el detal)
+          if (abierto) envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_VERIFICANDO, vista: '➡️ al cliente: sticker "Verificando su depósito"' });
+          else envios.push({ etapa: 'nota', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: '', vista: '🌙 Fuera de horario: no se le manda el sticker "Verificando su depósito".' });
+          envios.push({ etapa: 'captures', tipo: 'imagen', jid: CAPTURES.jid, base64: FOTO_B64.data, mimetype: FOTO_B64.mimetype, caption: NOMBRE,
+                        texto: NOMBRE + '\n(No pude pasar la foto del pago: búsquenla en el grupo del cliente)',
+                        vista: '➡️ en Captures USDT: esta foto del pago (' + det + ') con el nombre "' + NOMBRE + '"', captures: { nombre: NOMBRE, monto, moneda: mon } });
+          if (!estadoFila) estadoFila = 'a_captures';
+        }
+      }
+      if (monto > 0 && (mon === 'USD' || mon === 'USDT')) anotar('pago', 'cuenta', monto, 'foto de pago' + (visible(FOTO.banco) ? ': ' + FOTO.banco : '') + (visible(FOTO.referencia) ? ' ref ' + FOTO.referencia : ''));
       else if (monto > 0 && PAIS_DE_MONEDA[mon]){
-        // pago en OTRA moneda (160.000 COP): no entra al saldo en $, pero se recuerda hoy para reconocer el RECIBO a Ecuador (28/11)
+        // pago en OTRA moneda (160.000 COP): se pasa a DOLARES con la tasa a la que Kelvin RECIBE esa moneda hoy (la de recibo MAYOR
+        // de la hoja: la misma del bot, la app y los estados del mayor) y eso es el ABONO del cliente (Kelvin, 08/12). Tambien se
+        // recuerda hoy para reconocer el RECIBO a Ecuador (28/11): ese pedido se anota por los mismos dolares.
         pagosOtra = pagosOtra.concat([{ ts: Date.now(), monto, moneda: mon }]);
         redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
-        fotoNota = '💱 Pago en ' + mon + ': ' + monto.toLocaleString('es-ES') + ' ' + mon + '. Si después pide que se le pague en Ecuador, es un RECIBO (sin %).';
+        const cv = aDolaresRecibo(monto, mon);
+        if (cv){
+          anotar('pago', 'cuenta', cv.usd, 'foto de pago: ' + monto.toLocaleString('es-ES') + ' ' + mon + ' a ' + fmtTasa(cv.tasa) + (visible(FOTO.banco) ? ', ' + FOTO.banco : '') + (visible(FOTO.referencia) ? ' ref ' + FOTO.referencia : ''));
+          fotoNota = '💱 Pago en ' + mon + ': ' + monto.toLocaleString('es-ES') + ' ' + mon + ' ÷ ' + fmtTasa(cv.tasa) + ' (tasa de recibo mayor de hoy) = ' + fmt2(cv.usd) + '$ de abono.';
+        } else fotoNota = '⚠️ Pago en ' + mon + ': ' + monto.toLocaleString('es-ES') + ' ' + mon + ', pero no pude leer la tasa de recibo de ' + PAIS_DE_MONEDA[mon] + ' en la hoja: NO se anotó el abono, revísalo.';
       }
       else fotoNota = '⚠️ La foto parece un pago, pero no pude leer el monto en dólares' + (visible(FOTO.monto) ? ' (leí ' + FOTO.monto + (mon ? ' ' + mon : '') + ')' : '') + ': revísala.';
     } else if (FOTO.tipo === 'cuenta') fotoNota = '📷 La foto parece los datos de una CUENTA (un pedido en foto): todavía no los leo.';
@@ -2289,7 +2364,11 @@ else if (grupo.tipo === 'cliente'){
     };
     const corregidos = [];
     // el pedido se anota en $, al precio de como paga (Binance/Zelle: lo cobrado)
-    if (caja){ if (pedidoCaja && pedidoCaja.cobrado > 0) anotar('pedido', forma || null, pedidoCaja.cobrado, caja + ' ' + fmt2(pedidoCaja.cobrado) + ' → ' + fmt2(pedidoCaja.entregar)); }
+    if (caja){
+      if (pedidoCaja && pedidoCaja.cobrado > 0) anotar('pedido', forma || null, pedidoCaja.cobrado, caja + ' ' + fmt2(pedidoCaja.cobrado) + ' → ' + fmt2(pedidoCaja.entregar));
+      // el RECIBO a Ecuador gasta los dolares de su abono en otra moneda (que desde el 08/12 SI entra al saldo): se anota sin %
+      else if (rec && rec.usd > 0) anotar('pedido', null, rec.usd, 'ECUADOR (recibo) ' + fmt2(rec.usd));
+    }
     else for (const p of pedidos){
       const usd = dolaresDelPedido(p, forma);
       const dest = grupoDe(p) || p.pais || 'pedido';
@@ -2592,9 +2671,13 @@ if (!real){
   const anotar = filaEditada || estadoFila === 'confirmar_banco' || (pendiente && respuesta === 'no');
   // El contador de "sin banco" SI se anota en ensayo: asi la vista previa muestra el recordatorio firme cuando toca.
   const vigFoto = (envios.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
-  return [{ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '',
+  // La foto que iria a Captures USDT: en ensayo la vista previa sale CON la foto (la vista va en el pie), para ver que se pasaria (08/12).
+  // (si la foto no sale, "Fallo la Cita?" -> "Reenviar sin Cita" manda la vista en texto)
+  const conFoto = envios.find(e => e.tipo === 'imagen' && e.base64);
+  const fotoVista = conFoto ? { tipo: 'imagen', base64: conFoto.base64, mimetype: conFoto.mimetype, caption: vista.length > 1000 ? vista.slice(0, 997) + '…' : vista, captures: conFoto.captures } : {};
+  return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '',
                     vigila: vigFoto || undefined,
-                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined } }];
+                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined }, fotoVista) }];
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
@@ -2642,7 +2725,7 @@ if (!b64) return [{ json: { sinImagen: true } }];
 return [{ json: { mimetype: $json.mimetype || 'image/jpeg' }, binary: { data: { data: b64, mimeType: $json.mimetype || 'image/jpeg', fileName: 'pago.jpg' } } }];
 '@
 $PROMPT_LEER_PAGO = @'
-Esta imagen la envio un cliente MAYORISTA o el equipo de una casa de cambio de Ecuador (Cambios JK) en un grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es un retiro sin tarjeta / codigo de retiro / RST (ej. Banco del Pacifico, Pichincha, Guayaquil, Produbanco, Bolivariano, Solidario, JEP, con monto en dolares y codigo/telefono/cedula): {"tipo": "rst", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD", "banco": "<banco>", "codigo": "<codigo si se ve>"}. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es una cedula o un documento de identidad de una persona: {"tipo": "cedula"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
+Esta imagen la envio un cliente MAYORISTA o el equipo de una casa de cambio de Ecuador (Cambios JK) en un grupo de WhatsApp. Responde SOLO un JSON valido, sin texto extra. Si es un retiro sin tarjeta / codigo de retiro / RST (ej. Banco del Pacifico, Pichincha, Guayaquil, Produbanco, Bolivariano, Solidario, JEP, con monto en dolares y codigo/telefono/cedula): {"tipo": "rst", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD", "banco": "<banco>", "codigo": "<codigo si se ve>"}. Si es el comprobante o la captura de un pago, deposito o transferencia que hizo el cliente: {"tipo": "comprobante", "monto": <numero con punto decimal, sin simbolos ni separador de miles>, "moneda": "USD | USDT | VES | COP | PEN | ... (el codigo de la moneda del monto; en Ecuador es USD)", "banco": "<banco desde donde pago o al que deposito>", "fecha": "<fecha>", "referencia": "<numero de referencia o de comprobante>"}. OJO con la moneda del comprobante: es la del PAIS del banco, aunque se vea el simbolo $. Venezuela (Banco de Venezuela, Banesco, Mercantil, Provincial, BNC, Bancamiga, Bicentenario, pago movil) = VES; Chile (BancoEstado, Banco de Chile, BCI, Tenpo, MACH, CuentaRUT) = CLP; Colombia (Bancolombia, Nequi, Daviplata, Davivienda) = COP; Peru (BCP, Interbank, BBVA Peru, Yape, Plin, S/) = PEN; Ecuador (Pichincha, Guayaquil, Produbanco, Pacifico, cooperativas) = USD; Binance o USDT = USDT. En Chile y Colombia el punto separa los miles: "$42.300" es 42300. Si son los datos de una cuenta bancaria o una billetera (un pedido): {"tipo": "cuenta"}. Si es una cedula o un documento de identidad de una persona: {"tipo": "cedula"}. Si es otra cosa: {"tipo": "otra"}. Si un dato no se ve, escribe "no visible".
 '@
 $armarCorteCode = @'
 // El corte que pidio un cobrador ("corte hasta aqui", 27/11): "Decidir Publicacion" lo trae en el campo "cortes". Se guarda en
@@ -2873,6 +2956,8 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Saldo del cliente** (Parte B, 27/11, en ensayo): cada pago (un RST completo apenas llega, o la FOTO de su pago leída con IA en "Leer Pago") y cada pedido en $ se anotan en `movimientos_mayor` ("Armar Movimientos" → "Guardar Movimientos"); "Saldo del Cliente" lee la vista `saldo_mayor` (saldo corrido + movimientos de hoy). Con el saldo del DÍA se ve si cada pedido ya está pagado o espera su pago (sticker "esperando su pago para procesar"), y cuando llega un pago, qué pedidos ya pasarían. Los saldos de antes los anota Kelvin a mano como "ajuste" (ver `sql/mayor_saldos.sql`).
 
+**Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en "Leer Pago") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker "Verificando su depósito" (de noche no). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.
+
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 
 **Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow "Mayor: alertas de vencimiento" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.
@@ -3076,11 +3161,12 @@ $nodes = @(
     id = 'c1d2e3f4-0013-4b00-8b00-mayor0000013'; name = 'Decidir Publicacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3256,300)
   },
   [ordered]@{
-    # UN nodo para texto y sticker. En modo ensayo el unico destino es el grupo de avisos.
-    parameters = @{ method = 'POST'; url = '={{ "http://evolution-api:8080/message/" + ($json.tipo === "sticker" ? "sendSticker" : "sendText") + "/BOT%20JK%20Kelvin" }}'
+    # UN nodo para texto, sticker e imagen (la foto del pago que va a Captures USDT, 08/12: el mismo formato de build_liberar_noche.ps1).
+    # En modo ensayo el unico destino es el grupo de avisos.
+    parameters = @{ method = 'POST'; url = '={{ "http://evolution-api:8080/message/" + ($json.tipo === "sticker" ? "sendSticker" : $json.tipo === "imagen" ? "sendMedia" : "sendText") + "/BOT%20JK%20Kelvin" }}'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
-                    jsonBody = '={{ JSON.stringify($json.tipo === "sticker" ? { number: $json.jid, sticker: $json.sticker } : Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
+                    jsonBody = '={{ JSON.stringify($json.tipo === "sticker" ? { number: $json.jid, sticker: $json.sticker } : $json.tipo === "imagen" ? { number: $json.jid, mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ($json.caption || ""), fileName: "pago.jpg" } : Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
                     options = @{} }
     id = 'c1d2e3f4-0014-4b00-8b00-mayor0000014'; name = 'Enviar'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3432,300)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
@@ -3089,7 +3175,8 @@ $nodes = @(
   [ordered]@{
     # Si fallo y llevaba cita (el mensaje citado a veces ya no esta en Evolution), se reintenta SIN cita:
     # una cita que no funcione nunca puede dejar a un cliente sin su respuesta.
-    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.error && !!$("Decidir Publicacion").item.json.citar }}'; value2 = '={{true}}' } ) } }
+    # (y si fallo una FOTO, se manda su texto: en ensayo la vista previa; en Captures el nombre del cliente con la nota, 08/12)
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.error && (!!$("Decidir Publicacion").item.json.citar || $("Decidir Publicacion").item.json.tipo === "imagen") }}'; value2 = '={{true}}' } ) } }
     id = 'c1d2e3f4-0015-4b00-8b00-mayor0000015'; name = 'Fallo la Cita?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(3608,300)
   },
   [ordered]@{

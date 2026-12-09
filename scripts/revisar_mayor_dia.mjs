@@ -165,7 +165,8 @@ for (const g of grupos.values()) {
 let avisos = [];
 try {
   const r = await evo('/chat/findMessages', { where: { key: { remoteJid: GRUPO_AVISOS }, messageTimestamp: { gte: Math.floor(desde / 1000) } }, page: 1, offset: 300 });
-  avisos = ((r.messages && r.messages.records) || []).map(m => ({ ts: Number(m.messageTimestamp) * 1000, t: (m.message && (m.message.conversation || (m.message.extendedTextMessage || {}).text)) || '' })).filter(x => /^🧪 ENSAYO/.test(x.t))
+  // (desde el 08/12 la vista previa de una foto de pago que iria a Captures sale CON la foto: la vista va en el pie)
+  avisos = ((r.messages && r.messages.records) || []).map(m => { const x = m.message || {}; return { ts: Number(m.messageTimestamp) * 1000, t: x.conversation || (x.extendedTextMessage || {}).text || (x.imageMessage || {}).caption || '', foto: !!x.imageMessage }; }).filter(x => /^🧪 ENSAYO/.test(x.t))
     .filter(x => x.ts >= desde)                       // Evolution no siempre respeta el filtro de fecha: solo las del periodo (Kelvin, 30/11: "de 24 hrs")
     .sort((a, b) => a.ts - b.ts);
 } catch (e) { avisos = null; }
@@ -289,7 +290,23 @@ for (const m of vigilados) { const b = porBanco[m.banco] = porBanco[m.banco] || 
 const alertasEnsayo = (avisos || []).filter(a => /la alerta iría/.test(a.t));
 // La vista previa de un pedido dice "📦 PEDIDO → iría a..."; las de retiros usan "➡️". Un mensaje con las dos cuenta en las dos.
 const previasDePedidos = (avisos || []).filter(a => /📦 PEDIDO/.test(a.t));
-const previas = (avisos || []).filter(a => !/la alerta iría/.test(a.t) && (/➡️/.test(a.t) || !/📦 PEDIDO/.test(a.t)));
+const previas = (avisos || []).filter(a => !a.foto && !/la alerta iría/.test(a.t) && (/➡️/.test(a.t) || !/📦 PEDIDO/.test(a.t)));
+// ---------- FOTOS DE PAGO -> CAPTURES USDT (Kelvin, 08/12): lo que el bot pasaria vs lo que paso el equipo ----------
+// El equipo: la MISMA foto (misma huella, fileSha256) reenviada en Captures. El bot: su vista previa con la foto ("➡️ en Captures USDT")
+// que salio en avisos hasta 5 min despues, con el nombre del cliente.
+const previasCaptures = (avisos || []).filter(a => /➡️ en Captures USDT/.test(a.t));
+const gCapt = [...grupos.values()].find(g => /captur/i.test(g.nombre));
+const huellaDe = m => { const s = ((m.message || {}).imageMessage || {}).fileSha256; return !s ? '' : typeof s === 'string' ? s : Buffer.from(Object.values(s)).toString('base64'); };
+const enCaptures = new Map();             // huella -> minuto en que el equipo la paso
+if (gCapt) for (const m of porGrupo.get(gCapt.grupo_jid) || []) { const h = huellaDe(m); if (h && !enCaptures.has(h)) enCaptures.set(h, Number(m.messageTimestamp) * 1000); }
+const fotosCli = deClientes.filter(x => x.fila.tipo === 'captura' && !((x.fila.datos || {}).registros || []).length).map(x => {
+  const h = String((x.fila.datos || {}).foto_sha || '');
+  const tEq = h ? enCaptures.get(h) : undefined;
+  const nom = quitar(x.fila.cliente_nombre || '');
+  const bot = previasCaptures.some(a => a.ts >= x.ts - 60000 && a.ts - x.ts <= 5 * 60000 && quitar(a.t).includes(nom));
+  return { x, equipo: tEq !== undefined, minEq: tEq !== undefined ? Math.round((tEq - x.ts) / 60000) : null, bot };
+});
+const fotosPago = fotosCli.filter(f => f.equipo || f.bot);
 
 // ---------- PEDIDOS A PAISES (beneficiario): como los lee el bot (pedido de Kelvin, 26/11) ----------
 // Un pedido = la cuenta a la que hay que pagarle al cliente (Venezuela, Banesco, Colombia, Peru, Binance...). Hoy los pasa
@@ -415,7 +432,7 @@ L.push('- Retiros (RST/RCT/fotos de retiro) escritos por clientes: **' + retiros
   + (retiros.length ? ' · el bot habría ACERTADO en **' + (juicios.length - fallosBot.length) + ' de ' + juicios.length + ' (' + pct(juicios.length - fallosBot.length, juicios.length) + ')**' : ''));
 L.push('- Errores en los 3 workflows del mayor (n8n): ' + (errores === null ? '(no se pudo consultar)' : '**' + errores.length + '**' + (errores.length ? ' (' + errores.map(e => e.nombre.replace('Mayor: ', '') + ' #' + e.id + ' ' + e.cuando).join(', ') + ')' : '')));
 L.push('- Pedidos a países (cuentas de beneficiario) escritos por clientes: **' + pedidosRegs.length + '** cuentas en ' + conPedido.length + ' mensajes');
-L.push('- Vistas previas de ENSAYO que salieron en el grupo de avisos: **' + (avisos === null ? '(no se pudo leer)' : previas.length + ' de retiros + ' + previasDePedidos.length + ' de pedidos + ' + alertasEnsayo.length + ' de alertas') + '**');
+L.push('- Vistas previas de ENSAYO que salieron en el grupo de avisos: **' + (avisos === null ? '(no se pudo leer)' : previas.length + ' de retiros + ' + previasDePedidos.length + ' de pedidos + ' + previasCaptures.length + ' de fotos de pago + ' + alertasEnsayo.length + ' de alertas') + '**');
 L.push('');
 L.push('## Pedidos a países: qué tan bien los lee el bot');
 if (!pedidosRegs.length) L.push('- (ningún pedido en el período)');
@@ -450,6 +467,19 @@ L.push('');
 L.push('### Cómo se ve la vista previa de un pedido (3 ejemplos, datos tapados)');
 if (!previasSimuladas.length) L.push('- (ninguna)');
 for (const t of previasSimuladas.slice(0, 3)) L.push('- ' + tapar(t));
+L.push('');
+L.push('## Fotos de pago → Captures USDT (el bot vs el equipo)');
+if (!gCapt) L.push('- (el grupo Captures USDT no está en sql/privado: no se puede comparar)');
+else if (!fotosPago.length) L.push('- (ninguna foto de pago de clientes pasada a Captures en el período)');
+else {
+  const ambos = fotosPago.filter(f => f.equipo && f.bot), soloEq = fotosPago.filter(f => f.equipo && !f.bot), soloBot = fotosPago.filter(f => !f.equipo && f.bot);
+  const minutos = fotosPago.filter(f => f.equipo).map(f => f.minEq).filter(n => n >= 0);
+  L.push('- Fotos de pago de clientes: **' + fotosPago.length + '** → el equipo las pasó: **' + fotosPago.filter(f => f.equipo).length + '** (tardó mediana **' + mediana(minutos) + ' min**, la más lenta ' + Math.max(0, ...minutos) + ' min)'
+    + ' · el bot las habría pasado: **' + fotosPago.filter(f => f.bot).length + '** · coinciden: **' + ambos.length + '**');
+  for (const f of soloEq.slice(0, 10)) L.push('  - ⚠️ [' + f.x.grupo.nombre.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 20) + ' ' + hhmm(f.x.ts) + '] el equipo la pasó y el bot NO (¿la IA la leyó como otra cosa?)');
+  for (const f of soloBot.slice(0, 10)) L.push('  - ❓ [' + f.x.grupo.nombre.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 20) + ' ' + hhmm(f.x.ts) + '] el bot la habría pasado y el equipo NO (¿no era un pago, o se les pasó?)');
+  L.push('  (las fotos de antes de que el bot empezara a proponerlas, el 08/12, salen como "el bot NO")');
+}
 L.push('');
 L.push('## Saldo de los clientes: ¿el pedido ya estaba pagado? (simulado en orden; sin leer las fotos)');
 L.push('- Pedidos anotados: **' + saldoSim.pedidos + '** → ya pagados al llegar: **' + saldoSim.pagadosAlLlegar + '** · esperando su pago al llegar: **' + saldoSim.esperaron
