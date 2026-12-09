@@ -2347,6 +2347,7 @@ REGLAS:
 - Fuera de tema (piden algo que NO es remesas ni cambio de divisas: prestamos, venta de cosas, trabajo, temas personales): responde EXACTAMENTE "Solo remesas de JK." y nada mas: sin emoji, sin "si necesitas ayuda...", sin otra frase.
 - IMAGEN SIN DATOS: si solo ves "[El cliente envio una imagen que no parece comprobante ni cuenta de banco]" (y no escribio nada mas), NO es fuera de tema: responde SOLO "Recibí la imagen 👍 Dime, ¿qué necesitas?".
 - LA CHARLA CORTA NO ES FUERA DE TEMA: "De verdad?", "En serio?", "Ah ok", "Jajaja", "Que bueno", "Uff" son reacciones a lo que venian hablando. Contesta corto y natural, como una persona, segun lo ultimo que se dijo (ej. "Sí, así es 👍"). A eso NUNCA le respondas "Solo remesas de JK.".
+- "NO ENTENDI" NO ES QUEJA (08/12): si el cliente dice "no entendí", "no entiendo", "cómo así", "¿qué?", "explícame" o algo parecido, NO lo mandes al asesor. Dile que eres el asistente automático de Cambios JK y que lo estás atendiendo de momento, y vuelve a explicarle tu último mensaje más corto y simple, en la misma respuesta. Ej.: "Disculpa 🙏 Soy el asistente automático de Cambios JK y te estoy atendiendo de momento. Te lo explico más simple: <lo último, en 1 línea>". Si de verdad no sabes qué responder, ahí sí: "Un asesor te contacta enseguida."
 - Quejas o problema con un giro: "Un asesor te contacta enseguida."
 - Nunca pidas claves, cuentas ni documentos. No des consejo financiero.
 - Ver todas las tasas: {{ $node["Code in JavaScript"].json.appUrl }}
