@@ -515,7 +515,7 @@
                   {
                       "parameters":  {
                                          "method":  "GET",
-                                         "url":  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv",
+                                         "url":  "={{ \"https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv\u0026nocache=\" + $now.toMillis() }}",
                                          "options":  {
                                                          "response":  {
                                                                           "response":  {

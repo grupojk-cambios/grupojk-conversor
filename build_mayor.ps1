@@ -28,7 +28,7 @@ $redisCred = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para C
 . (Join-Path $PSScriptRoot 'mayor_comun.ps1')
 $HORAS_MAPA_PUBLICACION = 24 * 7     # cuanto se recuerda que mensaje del banco corresponde a que cliente
 # La hoja de tasas publicada (la misma de src/constants.js y del bot del detal): precios de BINANCE / ZELLE del mayor (27/11).
-$URL_HOJA_TASAS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv'
+$URL_HOJA_TASAS = '={{ "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv&nocache=" + $now.toMillis() }}'
 
 # ===================== CODIGO: ENTENDER MENSAJE =====================
 $entenderCode = @'

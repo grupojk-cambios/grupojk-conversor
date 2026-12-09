@@ -740,6 +740,121 @@
                   },
                   {
                       "parameters":  {
+                                         "jsCode":  "// Arma 1 fila por pais actualizado para public.historial_tasas (Supabase).\r\nfunction parseCSV(text){\r\n  const Q = \u0027\"\u0027;\r\n  const rows=[]; let row=[]; let cur=\u0027\u0027; let inQ=false;\r\n  for (let i=0; i\u003ctext.length; i++){\r\n    const c = text[i];\r\n    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }\r\n    else { if (c===Q) inQ=true; else if (c===\u0027,\u0027) { row.push(cur); cur=\u0027\u0027; } else if (c===\u0027\\r\u0027) { } else if (c===\u0027\\n\u0027) { row.push(cur); rows.push(row); row=[]; cur=\u0027\u0027; } else cur+=c; }\r\n  }\r\n  if (cur.length\u003e0 || row.length\u003e0){ row.push(cur); rows.push(row); }\r\n  return rows.map(r =\u003e r.map(s =\u003e s.trim())).filter(r =\u003e r.some(c =\u003e c.length\u003e0));\r\n}\r\nconst norm = s =\u003e String(s||\u0027\u0027).toUpperCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g,\u0027\u0027).trim();\r\nconst numN = s =\u003e { if (s===undefined||s===null||String(s).trim()===\u0027\u0027) return null; const n = parseFloat(String(s).replace(/\\s/g,\u0027\u0027).replace(\u0027,\u0027,\u0027.\u0027)); return isNaN(n)?null:n; };\r\nconst r4 = n =\u003e (n===null||n===undefined||isNaN(n)) ? null : Math.round(n * 10000) / 10000;\r\n\r\nlet filasUpd = [];\r\ntry { filasUpd = $(\u0027Interpretar Mensaje\u0027).first().json.filas || []; } catch(e){}\r\nif (!Array.isArray(filasUpd) || !filasUpd.length) return [];\r\n\r\nconst csvRaw = String(($(\u0027Leer Paises\u0027).first().json || {}).data || \u0027\u0027);\r\nconst rows = csvRaw ? parseCSV(csvRaw) : [];\r\nconst head = (rows[0] || []).map(norm);\r\nconst idx = {\r\n  mE: 2,\r\n  mEMayor: head.findIndex(h =\u003e h.includes(\u0027MARGEN ENVIO MAYOR\u0027) || h.includes(\u0027TASA 1 X CUENTA\u0027) || h.includes(\u0027TASA 1 CUENTA\u0027)),\r\n  mEVIP:   head.findIndex(h =\u003e h.includes(\u0027MARGEN ENVIO VIP\u0027) || h === \u0027MARGEN VIP\u0027 || h === \u0027VIP\u0027),\r\n  mMRst:   head.findIndex(h =\u003e h.includes(\u0027MARGEN MAYOR X RST\u0027) || h.includes(\u0027MARGEN MAYOR RST\u0027) || h.includes(\u0027MAYOR X RST\u0027) || h.includes(\u0027MAYOR RST\u0027)),\r\n  mM1000:  head.findIndex(h =\u003e h.includes(\u0027MARGEN MAYOR 1000\u0027) || h.includes(\u0027MARGEN MAYOR VOLUMEN\u0027) || h.includes(\u0027MAYOR 1000\u0027)),\r\n  prov:    head.findIndex(h =\u003e h.includes(\u0027PROVEEDOR\u0027))\r\n};\r\nconst mapaCsv = {};\r\nfor (let i = 1; i \u003c rows.length; i++){\r\n  const r = rows[i]; if (!r[0]) continue;\r\n  mapaCsv[norm(r[0])] = r;\r\n}\r\n\r\nconst ec = new Date(Date.now() - 5 * 3600000);\r\nconst dia = ec.toISOString().slice(0, 10);\r\nconst hora_ec = ec.toISOString().slice(11, 16);\r\nlet chatId = \u0027\u0027;\r\ntry { chatId = String($(\u0027Telegram Trigger\u0027).first().json.message.chat.id || \u0027\u0027); } catch(e){}\r\nconst quien = chatId === \u0027627887509\u0027 ? \u0027Kelvin\u0027 : chatId === \u00278892262444\u0027 ? \u0027Operador Uno\u0027 : (\u0027chat:\u0027 + chatId);\r\n\r\nconst out = [];\r\nfor (const f of filasUpd){\r\n  const pais = String(f.Pais || \u0027\u0027).trim();\r\n  if (!pais) continue;\r\n  const row = mapaCsv[norm(pais)] || [];\r\n  const envAnt = numN(row[1]);\r\n  const recAnt = numN(row[3]);\r\n  const envNew = f[\u0027Tasa Envio\u0027] !== undefined ? numN(f[\u0027Tasa Envio\u0027]) : envAnt;\r\n  const recNew = f[\u0027Tasa Recibo\u0027] !== undefined ? numN(f[\u0027Tasa Recibo\u0027]) : recAnt;\r\n\r\n  const mDetal  = row.length \u003e 2 ? (numN(row[2]) ?? 0) : 0;\r\n  const mVip    = idx.mEVIP !== -1 ? numN(row[idx.mEVIP]) : null;\r\n  const mMayCta = idx.mEMayor !== -1 ? (numN(row[idx.mEMayor]) ?? mDetal) : mDetal;\r\n  const mMayRst = idx.mMRst !== -1 ? numN(row[idx.mMRst]) : null;\r\n  const mMay1k  = idx.mM1000 !== -1 ? numN(row[idx.mM1000]) : null;\r\n  const prov    = String(f.Proveedor || (idx.prov !== -1 ? row[idx.prov] : \u0027\u0027) || \u0027manual\u0027).trim();\r\n\r\n  const calc = (base, m) =\u003e (base !== null \u0026\u0026 base \u003e 0 \u0026\u0026 m !== null) ? r4(base * (1 - m / 100)) : null;\r\n  out.push({ json: {\r\n    dia, hora_ec, pais,\r\n    envio_anterior: envAnt, envio_nuevo: envNew,\r\n    recibo_anterior: recAnt, recibo_nuevo: recNew,\r\n    tasa_detal:        calc(envNew, mDetal),\r\n    tasa_detal_vip:    calc(envNew, mVip),\r\n    tasa_mayor_cuenta: calc(envNew, mMayCta),\r\n    tasa_mayor_rst:    calc(envNew, mMayRst),\r\n    tasa_mayor_1000:   calc(envNew, mMay1k),\r\n    proveedor: prov,\r\n    actualizado_por: quien,\r\n    fuente: \u0027telegram_tasas\u0027\r\n  } });\r\n}\r\nreturn out;"
+                                     },
+                      "id":  "b6000000-0000-4000-9000-armarhist0001",
+                      "name":  "Armar Historial Tasas",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1620,
+                                       -100
+                                   ],
+                      "executeOnce":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "historial_tasas",
+                                         "operation":  "create",
+                                         "resource":  "row",
+                                         "inputsToIgnore":  "",
+                                         "dataToSend":  "autoMapInputData"
+                                     },
+                      "id":  "b7000000-0000-4000-9000-savehist00001",
+                      "name":  "Guardar Historial Tasas",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1860,
+                                       -100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// 1) Actualiza el CSV en memoria para guardarlo en Redis (\"tasas:vivo\") con 0 retraso.\r\n// 2) Arma el aviso corto de WhatsApp para Notificaciones Clientes.\r\nfunction parseCSV(text){\r\n  const Q = \u0027\"\u0027;\r\n  const rows=[]; let row=[]; let cur=\u0027\u0027; let inQ=false;\r\n  for (let i=0; i\u003ctext.length; i++){\r\n    const c = text[i];\r\n    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }\r\n    else { if (c===Q) inQ=true; else if (c===\u0027,\u0027) { row.push(cur); cur=\u0027\u0027; } else if (c===\u0027\\r\u0027) { } else if (c===\u0027\\n\u0027) { row.push(cur); rows.push(row); row=[]; cur=\u0027\u0027; } else cur+=c; }\r\n  }\r\n  if (cur.length\u003e0 || row.length\u003e0){ row.push(cur); rows.push(row); }\r\n  return rows;\r\n}\r\nconst esc = v =\u003e { const s = String(v ?? \u0027\u0027); return /[\",\\r\\n]/.test(s) ? (\u0027\"\u0027 + s.replace(/\"/g, \u0027\"\"\u0027) + \u0027\"\u0027) : s; };\r\nconst norm = s =\u003e String(s||\u0027\u0027).toUpperCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g,\u0027\u0027).trim();\r\nconst fmt2 = n =\u003e (n===null||n===undefined||isNaN(n)) ? null : Number(n).toFixed(2);\r\n\r\nlet hist = [];\r\ntry { hist = $(\u0027Armar Historial Tasas\u0027).all().map(i =\u003e i.json).filter(x =\u003e x \u0026\u0026 x.pais); } catch(e){}\r\nif (!hist.length) return [];\r\n\r\nconst csvRaw = String(($(\u0027Leer Paises\u0027).first().json || {}).data || \u0027\u0027);\r\nconst rows = csvRaw ? parseCSV(csvRaw) : [];\r\nconst porPais = {};\r\nfor (const h of hist) porPais[norm(h.pais)] = h;\r\nfor (let i = 1; i \u003c rows.length; i++){\r\n  const h = porPais[norm(rows[i][0])];\r\n  if (!h) continue;\r\n  if (h.envio_nuevo !== null \u0026\u0026 h.envio_nuevo !== undefined) rows[i][1] = String(h.envio_nuevo);\r\n  if (h.recibo_nuevo !== null \u0026\u0026 h.recibo_nuevo !== undefined) rows[i][3] = String(h.recibo_nuevo);\r\n}\r\nconst csvNuevo = rows.map(r =\u003e r.map(esc).join(\u0027,\u0027)).join(\u0027\\n\u0027);\r\n\r\nconst ec = new Date(Date.now() - 5 * 3600000);\r\nlet hr = ec.getUTCHours(); const ap = hr \u003e= 12 ? \u0027pm\u0027 : \u0027am\u0027; hr = hr % 12 || 12;\r\nconst horaTxt = hr + \u0027:\u0027 + String(ec.getUTCMinutes()).padStart(2, \u00270\u0027) + \u0027 \u0027 + ap;\r\n\r\nconst ls = [\u0027🔄 *Actualización de tasas (\u0027 + horaTxt + \u0027)*\u0027];\r\nfor (const h of hist){\r\n  const cambioE = (h.envio_anterior !== null \u0026\u0026 h.envio_nuevo !== null \u0026\u0026 h.envio_anterior !== h.envio_nuevo)\r\n    ? (h.envio_anterior + \u0027 → \u0027 + h.envio_nuevo)\r\n    : (h.envio_nuevo !== null ? String(h.envio_nuevo) : \u0027--\u0027);\r\n  ls.push(\u0027• *\u0027 + h.pais + \u0027:* \u0027 + cambioE);\r\n  const det = [];\r\n  if (h.tasa_detal !== null) det.push(\u0027Detal: \u0027 + fmt2(h.tasa_detal));\r\n  if (h.tasa_detal_vip !== null) det.push(\u0027VIP: \u0027 + fmt2(h.tasa_detal_vip));\r\n  if (det.length) ls.push(\u0027  \u0027 + det.join(\u0027 | \u0027));\r\n  const may = [];\r\n  if (h.tasa_mayor_cuenta !== null) may.push(\u0027Cuenta: \u0027 + fmt2(h.tasa_mayor_cuenta));\r\n  if (h.tasa_mayor_rst !== null) may.push(\u0027RST: \u0027 + fmt2(h.tasa_mayor_rst));\r\n  if (h.tasa_mayor_1000 !== null) may.push(\u0027$1k+: \u0027 + fmt2(h.tasa_mayor_1000));\r\n  if (may.length) ls.push(\u0027  Mayor → \u0027 + may.join(\u0027 | \u0027));\r\n}\r\n\r\nreturn [{ json: {\r\n  tasasVivoJson: JSON.stringify({ ts: Date.now(), csv: csvNuevo }),\r\n  avisoWa: ls.join(\u0027\\n\u0027)\r\n} }];"
+                                     },
+                      "id":  "b8000000-0000-4000-9000-armvivotas001",
+                      "name":  "Armar Vivo y Aviso",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1860,
+                                       60
+                                   ],
+                      "executeOnce":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $json.tasasVivoJson }}",
+                                         "expire":  true,
+                                         "ttl":  86400,
+                                         "keyType":  "string",
+                                         "key":  "tasas:vivo",
+                                         "operation":  "set"
+                                     },
+                      "id":  "b9000000-0000-4000-9000-rsetvivo00001",
+                      "name":  "Redis Guardar Tasas Vivo",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2100,
+                                       -20
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: \u0027120363413942097019@g.us\u0027, text: $json.avisoWa }) }}",
+                                         "options":  {
+                                                         "timeout":  15000
+                                                     }
+                                     },
+                      "id":  "ba000000-0000-4000-9000-avisowa000001",
+                      "name":  "Avisar Cambio Tasas WA",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2100,
+                                       140
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
                                          "key":  "={{ \u0027pendiente:tasas:\u0027 + $(\u0027Telegram Trigger\u0027).first().json.message.chat.id }}",
                                          "operation":  "delete"
                                      },
@@ -1355,10 +1470,47 @@
                                                                       "node":  "Avisar Actualizado",
                                                                       "type":  "main",
                                                                       "index":  0
+                                                                  },
+                                                                  {
+                                                                      "node":  "Armar Historial Tasas",
+                                                                      "type":  "main",
+                                                                      "index":  0
                                                                   }
                                                               ]
                                                           ]
                                              },
+                        "Armar Historial Tasas":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Guardar Historial Tasas",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       },
+                                                                       {
+                                                                           "node":  "Armar Vivo y Aviso",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Armar Vivo y Aviso":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Redis Guardar Tasas Vivo",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    },
+                                                                    {
+                                                                        "node":  "Avisar Cambio Tasas WA",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
                         "Redis Borrar (Cancelar)":  {
                                                         "main":  [
                                                                      [

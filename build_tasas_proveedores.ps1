@@ -1234,10 +1234,155 @@ const texto = '[FOTO]\n' + (pie ? pie + '\n' : '') + leido;
 return [{ json: { texto } }];
 '@
 
+# ===================== CODIGO: HISTORIAL EN SUPABASE + REDIS VIVO + AVISO WA (09/12) =====================
+$armarHistorialTasasCode = @'
+// Arma 1 fila por pais actualizado para public.historial_tasas (Supabase).
+function parseCSV(text){
+  const Q = '"';
+  const rows=[]; let row=[]; let cur=''; let inQ=false;
+  for (let i=0; i<text.length; i++){
+    const c = text[i];
+    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }
+    else { if (c===Q) inQ=true; else if (c===',') { row.push(cur); cur=''; } else if (c==='\r') { } else if (c==='\n') { row.push(cur); rows.push(row); row=[]; cur=''; } else cur+=c; }
+  }
+  if (cur.length>0 || row.length>0){ row.push(cur); rows.push(row); }
+  return rows.map(r => r.map(s => s.trim())).filter(r => r.some(c => c.length>0));
+}
+const norm = s => String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const numN = s => { if (s===undefined||s===null||String(s).trim()==='') return null; const n = parseFloat(String(s).replace(/\s/g,'').replace(',','.')); return isNaN(n)?null:n; };
+const r4 = n => (n===null||n===undefined||isNaN(n)) ? null : Math.round(n * 10000) / 10000;
+
+let filasUpd = [];
+try { filasUpd = $('Interpretar Mensaje').first().json.filas || []; } catch(e){}
+if (!Array.isArray(filasUpd) || !filasUpd.length) return [];
+
+const csvRaw = String(($('Leer Paises').first().json || {}).data || '');
+const rows = csvRaw ? parseCSV(csvRaw) : [];
+const head = (rows[0] || []).map(norm);
+const idx = {
+  mE: 2,
+  mEMayor: head.findIndex(h => h.includes('MARGEN ENVIO MAYOR') || h.includes('TASA 1 X CUENTA') || h.includes('TASA 1 CUENTA')),
+  mEVIP:   head.findIndex(h => h.includes('MARGEN ENVIO VIP') || h === 'MARGEN VIP' || h === 'VIP'),
+  mMRst:   head.findIndex(h => h.includes('MARGEN MAYOR X RST') || h.includes('MARGEN MAYOR RST') || h.includes('MAYOR X RST') || h.includes('MAYOR RST')),
+  mM1000:  head.findIndex(h => h.includes('MARGEN MAYOR 1000') || h.includes('MARGEN MAYOR VOLUMEN') || h.includes('MAYOR 1000')),
+  prov:    head.findIndex(h => h.includes('PROVEEDOR'))
+};
+const mapaCsv = {};
+for (let i = 1; i < rows.length; i++){
+  const r = rows[i]; if (!r[0]) continue;
+  mapaCsv[norm(r[0])] = r;
+}
+
+const ec = new Date(Date.now() - 5 * 3600000);
+const dia = ec.toISOString().slice(0, 10);
+const hora_ec = ec.toISOString().slice(11, 16);
+let chatId = '';
+try { chatId = String($('Telegram Trigger').first().json.message.chat.id || ''); } catch(e){}
+const quien = chatId === '627887509' ? 'Kelvin' : chatId === '8892262444' ? 'Operador Uno' : ('chat:' + chatId);
+
+const out = [];
+for (const f of filasUpd){
+  const pais = String(f.Pais || '').trim();
+  if (!pais) continue;
+  const row = mapaCsv[norm(pais)] || [];
+  const envAnt = numN(row[1]);
+  const recAnt = numN(row[3]);
+  const envNew = f['Tasa Envio'] !== undefined ? numN(f['Tasa Envio']) : envAnt;
+  const recNew = f['Tasa Recibo'] !== undefined ? numN(f['Tasa Recibo']) : recAnt;
+
+  const mDetal  = row.length > 2 ? (numN(row[2]) ?? 0) : 0;
+  const mVip    = idx.mEVIP !== -1 ? numN(row[idx.mEVIP]) : null;
+  const mMayCta = idx.mEMayor !== -1 ? (numN(row[idx.mEMayor]) ?? mDetal) : mDetal;
+  const mMayRst = idx.mMRst !== -1 ? numN(row[idx.mMRst]) : null;
+  const mMay1k  = idx.mM1000 !== -1 ? numN(row[idx.mM1000]) : null;
+  const prov    = String(f.Proveedor || (idx.prov !== -1 ? row[idx.prov] : '') || 'manual').trim();
+
+  const calc = (base, m) => (base !== null && base > 0 && m !== null) ? r4(base * (1 - m / 100)) : null;
+  out.push({ json: {
+    dia, hora_ec, pais,
+    envio_anterior: envAnt, envio_nuevo: envNew,
+    recibo_anterior: recAnt, recibo_nuevo: recNew,
+    tasa_detal:        calc(envNew, mDetal),
+    tasa_detal_vip:    calc(envNew, mVip),
+    tasa_mayor_cuenta: calc(envNew, mMayCta),
+    tasa_mayor_rst:    calc(envNew, mMayRst),
+    tasa_mayor_1000:   calc(envNew, mMay1k),
+    proveedor: prov,
+    actualizado_por: quien,
+    fuente: 'telegram_tasas'
+  } });
+}
+return out;
+'@
+
+$armarVivoYAvisoCode = @'
+// 1) Actualiza el CSV en memoria para guardarlo en Redis ("tasas:vivo") con 0 retraso.
+// 2) Arma el aviso corto de WhatsApp para Notificaciones Clientes.
+function parseCSV(text){
+  const Q = '"';
+  const rows=[]; let row=[]; let cur=''; let inQ=false;
+  for (let i=0; i<text.length; i++){
+    const c = text[i];
+    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }
+    else { if (c===Q) inQ=true; else if (c===',') { row.push(cur); cur=''; } else if (c==='\r') { } else if (c==='\n') { row.push(cur); rows.push(row); row=[]; cur=''; } else cur+=c; }
+  }
+  if (cur.length>0 || row.length>0){ row.push(cur); rows.push(row); }
+  return rows;
+}
+const esc = v => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? ('"' + s.replace(/"/g, '""') + '"') : s; };
+const norm = s => String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+const fmt2 = n => (n===null||n===undefined||isNaN(n)) ? null : Number(n).toFixed(2);
+
+let hist = [];
+try { hist = $('Armar Historial Tasas').all().map(i => i.json).filter(x => x && x.pais); } catch(e){}
+if (!hist.length) return [];
+
+const csvRaw = String(($('Leer Paises').first().json || {}).data || '');
+const rows = csvRaw ? parseCSV(csvRaw) : [];
+const porPais = {};
+for (const h of hist) porPais[norm(h.pais)] = h;
+for (let i = 1; i < rows.length; i++){
+  const h = porPais[norm(rows[i][0])];
+  if (!h) continue;
+  if (h.envio_nuevo !== null && h.envio_nuevo !== undefined) rows[i][1] = String(h.envio_nuevo);
+  if (h.recibo_nuevo !== null && h.recibo_nuevo !== undefined) rows[i][3] = String(h.recibo_nuevo);
+}
+const csvNuevo = rows.map(r => r.map(esc).join(',')).join('\n');
+
+const ec = new Date(Date.now() - 5 * 3600000);
+let hr = ec.getUTCHours(); const ap = hr >= 12 ? 'pm' : 'am'; hr = hr % 12 || 12;
+const horaTxt = hr + ':' + String(ec.getUTCMinutes()).padStart(2, '0') + ' ' + ap;
+
+const ls = ['🔄 *Actualización de tasas (' + horaTxt + ')*'];
+for (const h of hist){
+  const cambioE = (h.envio_anterior !== null && h.envio_nuevo !== null && h.envio_anterior !== h.envio_nuevo)
+    ? (h.envio_anterior + ' → ' + h.envio_nuevo)
+    : (h.envio_nuevo !== null ? String(h.envio_nuevo) : '--');
+  ls.push('• *' + h.pais + ':* ' + cambioE);
+  const det = [];
+  if (h.tasa_detal !== null) det.push('Detal: ' + fmt2(h.tasa_detal));
+  if (h.tasa_detal_vip !== null) det.push('VIP: ' + fmt2(h.tasa_detal_vip));
+  if (det.length) ls.push('  ' + det.join(' | '));
+  const may = [];
+  if (h.tasa_mayor_cuenta !== null) may.push('Cuenta: ' + fmt2(h.tasa_mayor_cuenta));
+  if (h.tasa_mayor_rst !== null) may.push('RST: ' + fmt2(h.tasa_mayor_rst));
+  if (h.tasa_mayor_1000 !== null) may.push('$1k+: ' + fmt2(h.tasa_mayor_1000));
+  if (may.length) ls.push('  Mayor → ' + may.join(' | '));
+}
+
+return [{ json: {
+  tasasVivoJson: JSON.stringify({ ts: Date.now(), csv: csvNuevo }),
+  avisoWa: ls.join('\n')
+} }];
+'@
+
 # ===================== NODOS =====================
 # Credencial de Telegram: creada via API con token PLACEHOLDER. El usuario le pone el token real en la UI de n8n.
-$telegramCred = @{ telegramApi = @{ id = 'qb4kRPKHUMWXYXLl'; name = 'Telegram Tasas Proveedores' } }
-$redisCred    = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+$telegramCred  = @{ telegramApi = @{ id = 'qb4kRPKHUMWXYXLl'; name = 'Telegram Tasas Proveedores' } }
+$redisCred     = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+$supaCred      = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambios JK' } }
+$evoHeaderCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
+$GRUPO_AVISOS  = '120363413942097019@g.us'
 # Credencial de Google (cuenta de servicio): la crea el usuario en la UI de n8n pegando el email y
 # la private_key del archivo .json descargado. Por eso el nodo "Actualizar Hoja" va SIN credencial:
 # el usuario la selecciona del desplegable la primera vez que abre el nodo.
@@ -1410,6 +1555,42 @@ $nodes = @(
     executeOnce = $true; retryOnFail = $true; maxTries = 3; waitBetweenTries = 2000
     credentials = $telegramCred
   },
+  [ordered]@{
+    parameters = @{ jsCode = $armarHistorialTasasCode }
+    id = 'b6000000-0000-4000-9000-armarhist0001'; name = 'Armar Historial Tasas'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1620,-100)
+    executeOnce = $true
+  },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'create'; tableId = 'historial_tasas'; dataToSend = 'autoMapInputData'; inputsToIgnore = '' }
+    id = 'b7000000-0000-4000-9000-savehist00001'; name = 'Guardar Historial Tasas'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1860,-100)
+    onError = 'continueRegularOutput'; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $armarVivoYAvisoCode }
+    id = 'b8000000-0000-4000-9000-armvivotas001'; name = 'Armar Vivo y Aviso'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1860,60)
+    executeOnce = $true
+  },
+  [ordered]@{
+    parameters = @{ operation = 'set'; key = 'tasas:vivo'; value = '={{ $json.tasasVivoJson }}'; keyType = 'string'; expire = $true; ttl = 86400 }
+    id = 'b9000000-0000-4000-9000-rsetvivo00001'; name = 'Redis Guardar Tasas Vivo'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2100,-20)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      method = 'POST'
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      authentication = 'genericCredentialType'
+      genericAuthType = 'httpHeaderAuth'
+      sendHeaders = $true
+      headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }
+      sendBody = $true
+      specifyBody = 'json'
+      jsonBody = "={{ JSON.stringify({ number: '$GRUPO_AVISOS', text: `$json.avisoWa }) }}"
+      options = @{ timeout = 15000 }
+    }
+    id = 'ba000000-0000-4000-9000-avisowa000001'; name = 'Avisar Cambio Tasas WA'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2100,140)
+    onError = 'continueRegularOutput'; credentials = $evoHeaderCred
+  },
 
   # ---------- RAMA: CANCELAR ----------
   [ordered]@{
@@ -1545,7 +1726,9 @@ $connections = [ordered]@{
   'Expandir Filas'          = @{ main = @( ,@( @{ node='Actualizar Hoja'; type='main'; index=0 } ) ) }
   'Actualizar Hoja'         = @{ main = @( ,@( @{ node='Redis Borrar Pendiente'; type='main'; index=0 } ) ) }
   'Redis Borrar Pendiente'  = @{ main = @( ,@( @{ node='Texto Confirmado'; type='main'; index=0 } ) ) }
-  'Texto Confirmado'        = @{ main = @( ,@( @{ node='Avisar Actualizado'; type='main'; index=0 } ) ) }
+  'Texto Confirmado'        = @{ main = @( ,@( @{ node='Avisar Actualizado'; type='main'; index=0 }, @{ node='Armar Historial Tasas'; type='main'; index=0 } ) ) }
+  'Armar Historial Tasas'   = @{ main = @( ,@( @{ node='Guardar Historial Tasas'; type='main'; index=0 }, @{ node='Armar Vivo y Aviso'; type='main'; index=0 } ) ) }
+  'Armar Vivo y Aviso'      = @{ main = @( ,@( @{ node='Redis Guardar Tasas Vivo'; type='main'; index=0 }, @{ node='Avisar Cambio Tasas WA'; type='main'; index=0 } ) ) }
   'Redis Borrar (Cancelar)' = @{ main = @( ,@( @{ node='Avisar Cancelado'; type='main'; index=0 } ) ) }
   'Redis Guardar Pendiente' = @{ main = @( ,@( @{ node='Texto Pregunta'; type='main'; index=0 } ) ) }
   'Texto Pregunta'          = @{ main = @( ,@( @{ node='Pedir Confirmacion'; type='main'; index=0 } ) ) }

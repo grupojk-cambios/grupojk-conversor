@@ -35,7 +35,7 @@
                                          "options":  {
                                                          "timeout":  10000
                                                      },
-                                         "url":  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv"
+                                         "url":  "={{ \"https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv\u0026nocache=\" + $now.toMillis() }}"
                                      },
                       "id":  "d117ce37-c8f2-4d1d-8c17-2e2ac16dcc5a",
                       "name":  "Consultar Tasas",
