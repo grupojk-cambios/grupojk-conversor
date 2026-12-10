@@ -263,6 +263,14 @@ console.log('=== 5) FUERA DE HORARIO: COBRAR MAÑANA (y "cobrar hoy" para los qu
   }
   const dom = bancos(real(una('Pichincha'), { hora: DOMINGO_TARDE }))[0];
   chk(dom && DEST_DE(dom.jid) === 'COBRAR MAÑANA', 'el domingo despues de las 2 pm tambien es fuera de horario', '-> ' + (dom && DEST_DE(dom.jid)));
+  // Kelvin, 10/12: los RST/RCT van a SU banco hasta las 6:30 pm (lunes a sabado); despues, COBRAR MAÑANA como siempre
+  for (const [h, banco, esperado, txt] of [['2026-11-24T23:15:00Z', 'Pichincha', 'PICHINCHA', 'martes 6:15 pm'], ['2026-11-24T23:29:00Z', 'Guayaquil', 'GUAYAQUIL', 'martes 6:29 pm'],
+                                           ['2026-11-24T23:31:00Z', 'Pichincha', 'COBRAR MAÑANA', 'martes 6:31 pm'], ['2026-11-24T22:59:00Z', 'Pichincha', 'PICHINCHA', 'martes 5:59 pm']]){
+    const b = bancos(real(una(banco), { hora: h }))[0];
+    chk(b && DEST_DE(b.jid) === esperado && (esperado !== 'COBRAR MAÑANA' ? !/COBRAR HOY/.test(b.texto) : true), txt + ': un RST de ' + banco + ' va a ' + esperado, '-> ' + (b && DEST_DE(b.jid)));
+  }
+  const domExtra = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:15:00Z' }))[0];   // domingo 2:15 pm: el domingo no se alarga
+  chk(domExtra && DEST_DE(domExtra.jid) === 'COBRAR MAÑANA', 'el domingo NO se alarga (2:15 pm -> COBRAR MAÑANA)', '-> ' + (domExtra && DEST_DE(domExtra.jid)));
   const sinCobrar = real(una('Pichincha'), { hora: CERRADO, destinos: DESTINOS.filter(d => d.nombre !== 'COBRAR MAÑANA') });
   chk(bancos(sinCobrar).length === 0 && sinCobrar.envios.some(e => e.jid === AVISOS && /NO se publicó \(no encuentro el grupo COBRAR MAÑANA\)/.test(e.texto)), 'si COBRAR MAÑANA no esta en la tabla: NO publica y avisa en avisos', '-> ' + sinCobrar.envios.map(e => e.etapa));
   const mezcla = real(['Pichincha Tlf 0990000004 clave 5478 Monto 200$', 'Guayaquil Tlf 0990000005 C1: 2403 C2: 2790 Monto 500$'].join(SALTO), { hora: CERRADO });

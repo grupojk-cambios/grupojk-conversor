@@ -1164,6 +1164,10 @@ try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (
 // El grupo donde el equipo verifica los pagos de los clientes (08/12): "Captures USDT" en la tabla grupos_mayor.
 const CAPTURES = (() => { const k = Object.keys(destinos).find(n => /\bcaptur/.test(n)); return k ? { jid: destinos[k], nombre: 'Captures USDT' } : null; })();
 const abierto = horarioDe(Date.now()).abierto;
+// Kelvin, 10/12: los RST/RCT ("recibir abonos") siguen yendo a SU banco hasta las 6:30 pm (30 min despues del cierre, lunes a
+// sabado). Despues, a COBRAR MAÑANA con la regla de siempre. El resto del horario (stickers, avisos) no cambia.
+const abiertoAbonos = abierto || (() => { const ec = new Date(Date.now() - 5 * 3600000), h = ec.getUTCHours() + ec.getUTCMinutes() / 60;
+  return ec.getUTCDay() !== 0 && h >= HORARIO_JK.semana[1] && h < HORARIO_JK.semana[1] + 0.5; })();
 const nombre = String(fila.cliente_nombre || 'Cliente');
 // ---------- RST REPETIDO (revision diaria del 25/11) ----------
 // Un cliente mando dos veces el mismo Pichincha (mismo monto y mismo codigo, con otro telefono) en 1 minuto: parece una
@@ -2159,7 +2163,7 @@ else if (grupo.tipo === 'cliente'){
     if (rep){ const ahoraMsg = Date.parse(fila.fecha_mensaje) || Date.now(); repetidos.push({ reg, min: rep.ts ? Math.max(1, Math.round((ahoraMsg - rep.ts) / 60000)) : 0 }); continue; }
     const dueno = GRUPO_DEL_BANCO[k];
     const conPermisoJep = (k === 'jep' && reg.tipo === 'rst' && enCajero);     // el cobrador ya esta ahi: va directo a JEP, sea la hora que sea
-    const enBanco = abierto || conPermisoJep;                                   // en el grupo del banco (y no en COBRAR MAÑANA)
+    const enBanco = abiertoAbonos || conPermisoJep;                             // en el grupo del banco (y no en COBRAR MAÑANA), hasta las 6:30 pm
     const destinoClave = enBanco ? dueno : GRUPO_COBRAR_MANANA;
     const jid = destinoClave ? destinos[destinoClave] : null;
     if (!dueno || (real && !jid)){ sinGrupo.push({ reg, donde: !dueno ? 'ese banco no tiene grupo' : ('no encuentro el grupo ' + NOMBRE_GRUPO(destinoClave)) }); continue; }
