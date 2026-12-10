@@ -109,7 +109,8 @@ function correr(texto, opciones) {
     const hfRes = new Function('$', code('Hace Falta Publicar?'))($);
     const pasa = hfRes.length > 0;
     let codigo = code('Decidir Publicacion');
-    if (o.modo) codigo = codigo.replace("const MODO = 'ensayo'", "const MODO = '" + o.modo + "'");
+    // (el modo de la prueba no depende del modo con que se construyo el workflow: sin "modo", es ensayo)
+    codigo = codigo.replace(/const MODO = '\w+'/, "const MODO = '" + (o.modo || 'ensayo') + "'");
     const envios = pasa ? new Function('$', codigo)($).map(i => i.json) : [];
     return { fila, pasa, envios };
   } finally { Date.now = real; }
@@ -181,9 +182,15 @@ console.log('=== 2) QUE LE FALTA A CADA RST (se le pide al cliente) ===');
 }
 
 console.log('');
-console.log('=== 3) MODO ENSAYO (el que esta puesto): NADA sale a bancos ni a clientes ===');
+console.log('=== 3) MODO ENSAYO: NADA sale a bancos ni a clientes (y en REAL, solo los grupos con publicar = true) ===');
 {
-  chk(/const MODO = 'ensayo'/.test(code('Decidir Publicacion')), 'el workflow esta en modo ENSAYO', '-> ' + (code('Decidir Publicacion').match(/const MODO = '(\w+)'/) || [])[1]);
+  // 10/12: el workflow esta en REAL (Kelvin: 4 grupos); los grupos con publicar = false siguen exactamente como en ensayo
+  chk(/const MODO = 'real'/.test(code('Decidir Publicacion')), 'el workflow esta en modo REAL (10/12)', '-> ' + (code('Decidir Publicacion').match(/const MODO = '(\w+)'/) || [])[1]);
+  const enEnsayo = correr(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { modo: 'real', grupo: Object.assign({}, GRUPO, { publicar: false }) });
+  chk(enEnsayo.envios.length >= 1 && enEnsayo.envios.every(e => e.jid === AVISOS) && /🧪 ENSAYO/.test(enEnsayo.envios[0].texto),
+      'REAL + un grupo con publicar = false: solo la vista previa en avisos (nada al banco ni al cliente)', '-> ' + JSON.stringify(enEnsayo.envios.map(e => [e.etapa, e.jid])));
+  chk(!correr(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { modo: 'real', grupo: Object.assign({}, GRUPO, { publicar: null }) }).envios.some(e => e.jid !== AVISOS),
+      '...y sin el dato publicar (null): tampoco sale nada');
   const p = correr(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO));
   chk(p.envios.length === 1 && p.envios[0].jid === AVISOS, 'una sola vista previa, y va al grupo de AVISOS', '-> ' + p.envios.map(e => e.jid));
   const t = p.envios[0].texto;
@@ -296,7 +303,8 @@ console.log('=== 7) EL BANCO RESPONDE "VERIFICAR" O "SE DAÑÓ" A NUESTRA PUBLIC
   const d = correr('Se dañó', { modo: 'real', grupo: BANCO_GRUPO, pub: PUB, extra: { cita: 'IDPUBLICADO1' } });
   chk(d.envios.length === 1 && d.envios[0].jid === GRUPO.grupo_jid && /su código se dañó \/ no pudo ser cobrado\. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente\.$/.test(d.envios[0].texto) && d.envios[0].estado_fila === 'danado', '"Se dañó": solo al cliente, pidiendole un codigo nuevo', '-> ' + d.envios.length);
   for (const t of ['Salió dañado', 'se daño', 'Corregir', 'por favor corrijan los datos']) chk(correr(t, { modo: 'real', grupo: BANCO_GRUPO, pub: PUB, extra: { cita: 'IDPUBLICADO1' } }).envios.length > 0, '"' + t + '" tambien se entiende');
-  chk(correr('Verificar datos', { modo: 'real', grupo: BANCO_GRUPO, pub: null, extra: { cita: 'OTRO' } }).envios.length === 0, 'si lo citado NO es una publicacion nuestra (no esta en el mapa): no pasa nada');
+  // (desde el 10/12, con el workflow en real, lo que paso el EQUIPO desde un grupo en ensayo muestra la vista previa en avisos)
+  chk(correr('Verificar datos', { modo: 'real', grupo: BANCO_GRUPO, pub: null, extra: { cita: 'OTRO' } }).envios.every(e => e.jid === AVISOS), 'si lo citado NO es una publicacion nuestra (no esta en el mapa): no le escribe al banco ni al cliente (solo la vista previa)');
   chk(correr('Verificar datos', { modo: 'real', grupo: BANCO_GRUPO, pub: PUB }).envios.length === 0 && !correr('Verificar datos', { modo: 'real', grupo: BANCO_GRUPO, pub: PUB }).pasa, 'sin citar nada: no pasa nada');
   chk(correr('ok listo, ya cobre', { modo: 'real', grupo: BANCO_GRUPO, pub: PUB, extra: { cita: 'IDPUBLICADO1' } }).envios.length === 0, 'otra respuesta del banco ("ya cobre"): no pasa nada');
   chk(correr('Verificar datos', { modo: 'ensayo', grupo: BANCO_GRUPO, pub: PUB, extra: { cita: 'IDPUBLICADO1' } }).envios.length === 0, 'en modo ENSAYO nunca le contesta a nadie, aunque haya un mapa viejo');
@@ -368,7 +376,8 @@ console.log('=== 11) EL WORKFLOW DE LA MAÑANA: pasa de COBRAR MAÑANA a su banc
         if (nombre === 'Leer RST en Espera') return { all: () => filas.map(json => ({ json })) };
         throw new Error('nodo inesperado: ' + nombre);
       };
-      let c = codN('Armar Envios'); if (o.modo !== 'ensayo') c = c.replace("const MODO = 'ensayo'", "const MODO = 'real'");
+      // (el modo de la prueba no depende del modo con que se construyo: por defecto real, como lo prueba esta seccion)
+      let c = codN('Armar Envios').replace(/const MODO = '\w+'/, "const MODO = '" + (o.modo || 'real') + "'");
       return new Function('$', c)($).map(i => i.json);
     } finally { Date.now = real; }
   }
@@ -556,7 +565,7 @@ console.log('=== 15) SOLIDARIO: la CLAVE TEMPORAL en vivo (seccion 9 del manual)
     }
   }
   chk(correr('temporal', { modo: 'real', grupo: SOL_GRUPO, pub: Object.assign({}, SOL_PUB, { banco: 'Pichincha' }), extra: { cita: 'IDPUB1' } }).envios.length === 0, '"temporal" citando un RST que NO es de Solidario: no pasa nada');
-  chk(correr('temporal', { modo: 'real', grupo: SOL_GRUPO, pub: null, extra: { cita: 'OTRO' } }).envios.length === 0, '"temporal" citando algo que NO es nuestro: no pasa nada');
+  chk(correr('temporal', { modo: 'real', grupo: SOL_GRUPO, pub: null, extra: { cita: 'OTRO' } }).envios.every(e => e.jid === AVISOS), '"temporal" citando algo que NO es nuestro: no le escribe al banco ni al cliente (solo la vista previa)');
   chk(!correr('temporal', { modo: 'real', grupo: SOL_GRUPO, pub: SOL_PUB }).pasa, '"temporal" sin citar nada: no pasa nada');
   chk(correr('temporal', { modo: 'ensayo', grupo: SOL_GRUPO, pub: SOL_PUB, extra: { cita: 'IDPUB1' } }).envios.length === 0, 'en modo ENSAYO no le contesta a nadie');
 
@@ -2014,6 +2023,10 @@ console.log('=== 39) AUDIOS en los grupos: la nota de voz se pasa a texto (Fermi
   chk(r.envios.length === 1 && /pide verificar/.test(r.envios[0].texto) && !/🎤/.test(r.envios[0].texto), 'ENSAYO: "verifique" por texto -> tambien se ve (sin la marca de audio)');
   r = correr('ok gracias', { grupo: SOL_GRUPO, pub: null, extra: { cita: 'IDPUB1', audio: true, numero: '593980000099' } });
   chk(r.envios.length === 0, 'ENSAYO: un "ok gracias" del cobrador no genera aviso');
+  // 10/12: con el workflow en REAL (4 grupos), un RST que paso el EQUIPO (de un grupo que sigue en ensayo) sigue mostrando la vista previa
+  r = correr('verifique ese código por favor', { modo: 'real', grupo: SOL_GRUPO, pub: null, extra: { cita: 'IDPUB1', numero: '593980000099' } });
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /pide verificar/.test(r.envios[0].texto) && !r.envios.some(e => e.etapa === 'cliente'),
+      'REAL: el banco contesta a un RST que pasó el EQUIPO (grupo en ensayo) -> sigue saliendo la vista previa, sin escribirle a nadie', '-> ' + JSON.stringify(r.envios.map(e => [e.etapa, e.jid])));
 }
 
 console.log('');

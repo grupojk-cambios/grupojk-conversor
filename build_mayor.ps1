@@ -2722,9 +2722,10 @@ else if (grupo.tipo === 'cliente'){
   const aviso = '⚠️ En ' + String(grupo.nombre || '').toUpperCase() + ' ' + quienPega + ' pegó un RST de ' + (r0.banco || 'otro banco') + (r0.monto_usd > 0 ? ' (' + fmt2(r0.monto_usd) + '$)' : '')
     + ' a las ' + horaEcu(fila.fecha_mensaje) + '. ¿Va en ese grupo? Debería ir en ' + debeIr + '.';
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
-} else if (grupo.tipo === 'destino' && !pub && datos.cita_id && MODO !== 'real'
+} else if (grupo.tipo === 'destino' && !pub && datos.cita_id
            && (pideTemporal(fila.texto) || /verific|verifiq|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(quitar(fila.texto)))){
   // ---------- ENSAYO: el banco le contesta a un RST que paso el equipo (08/12) ----------
+  // (sin publicacion del bot = lo paso el equipo, de un grupo en ensayo: tambien con el workflow en modo real, 10/12)
   // En ensayo el bot no publico nada, asi que no sabe de que cliente es; pero se muestra en avisos lo que haria en REAL. Caso real:
   // el cobrador de SOLIDARIO pidio el segundo codigo por AUDIO citando el RST de Fermin, y nadie lo vio en las vistas previas.
   const t = quitar(fila.texto);

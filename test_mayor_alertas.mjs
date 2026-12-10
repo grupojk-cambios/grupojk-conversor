@@ -260,7 +260,8 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   // el workflow del mayor: lo nuevo no puede enviar nada
   // ("Leer Tasas", 27/11, es un GET a la hoja publicada de Google: lee, no envia nada)
   // ("Descargar Foto", 27/11, baja de Evolution la foto que mando el cliente para leerla: tampoco envia nada)
-  const soloLee = n => (n.parameters.method === 'GET' && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(String(n.parameters.url || '')))
+  // (desde el 09/12 la URL de la hoja es una expresion con "&nocache=" para no leer una copia vieja: sigue siendo un GET a Google)
+  const soloLee = n => (n.parameters.method === 'GET' && /^(={{\s*")?https:\/\/docs\.google\.com\/spreadsheets\//.test(String(n.parameters.url || '')))
     || /\/chat\/getBase64FromMediaMessage\//.test(String(n.parameters.url || ''));
   const mayorEnvia = mayor.nodes.filter(n => /httpRequest/.test(n.type) && !soloLee(n)).map(n => n.name).sort();
   chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Reenviar sin Cita']), 'en el workflow del mayor los reaccionar/anotar NO envian: solo "Enviar" y "Reenviar sin Cita"', '-> ' + mayorEnvia);

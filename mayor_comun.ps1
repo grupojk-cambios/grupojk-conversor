@@ -12,7 +12,9 @@
 # 'ensayo' = NADA sale a bancos ni a clientes: cada caso se muestra como vista previa en el grupo de avisos.
 # 'real'   = publica de verdad, pero SOLO en los grupos de clientes con grupos_mayor.publicar = true.
 # Se cambia a 'real' solo con el OK de Kelvin, despues de revisar las vistas previas.
-$MAYOR_MODO = 'ensayo'
+# 10/12: Kelvin dio el OK para 4 grupos de clientes ("cobros y abonos"; cuales, en sql/privado/mayor_real_4_grupos.sql).
+# Los demas siguen en ensayo porque tienen publicar = false.
+$MAYOR_MODO = 'real'
 
 # Lo mismo para las ALERTAS DE VENCIMIENTO (workflow "Mayor: alertas de vencimiento"), que se enciende aparte:
 # 'ensayo' = la alerta que tocaria se muestra como vista previa en el grupo de avisos; 'real' = el bot cita el
