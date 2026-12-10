@@ -247,7 +247,19 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   chk(!/@g\.us/.test(JSON.stringify(nodo(alertas, 'Enviar Alerta').parameters) + JSON.stringify(nodo(alertas, 'Reenviar sin Cita').parameters)), 'y su destino sale de "Armar Alertas", sin ids escritos');
   chk(nodo(alertas, 'Enviar Alerta').credentials.httpHeaderAuth.name === 'Evolution apikey Kelvin 0380' && !/apikey/i.test(JSON.stringify(nodo(alertas, 'Enviar Alerta').parameters.headerParameters)), 'la llave de Evolution va en la credencial');
   const marca = nodo(alertas, 'Marcar Alerta').parameters;
-  chk(/cobro=eq\.pendiente/.test(marca.filterString), 'al anotar el resultado no pisa una fila que alguien marco (✅ o ❌) en ese instante', '-> ' + marca.filterString);
+  const conds = p => ((p.filters || {}).conditions || []).map(c => c.keyName + '.' + c.condition + '.' + String(c.keyValue).replace(/^=\{\{\s*|\s*\}\}$/g, '')).join('&');
+  chk(/cobro\.eq\.pendiente/.test(conds(marca)), 'al anotar el resultado no pisa una fila que alguien marco (✅ o ❌) en ese instante', '-> ' + conds(marca));
+  // 10/12: el nodo de Supabase de esta version de n8n PEGA el filtro de texto de un item al del siguiente ("id=eq.1?id=eq.2"):
+  // en los updates que reciben VARIOS items, solo se anotaba el primero. Por eso van con filtro MANUAL (todas las condiciones).
+  for (const [wf, n, id] of [[alertas, 'Marcar Alerta', /^id\.eq\.\$json\.fila_id/], [noche, 'Marcar Publicado', /^id\.eq\.\$\("Armar Envios"\)\.item\.json\.fila_id/], [mayor, 'Actualizar Fila', /^id\.eq\.\$\("Decidir Publicacion"\)\.item\.json\.fila_id/]]){
+    const p = nodo(wf, n).parameters;
+    chk(p.operation === 'update' && p.filterType === 'manual' && p.matchType === 'allFilters' && !p.filterString && id.test(conds(p)),
+        '"' + n + '" (recibe varios items) usa filtro MANUAL por id: anota TODAS las filas, no solo la primera', '-> ' + p.filterType + ' ' + conds(p));
+  }
+  for (const n of ['Marcar Publicado', 'Actualizar Fila']){
+    const p = nodo(n === 'Marcar Publicado' ? noche : mayor, n).parameters;
+    chk(/estado\.neq\.error_envio/.test(conds(p)), '"' + n + '": si un envio de la fila fallo, el siguiente que sale bien no tapa el "error_envio"', '-> ' + conds(p));
+  }
   chk(!/@g\.us/.test(code(alertas, 'Armar Alertas').replace(/\/\/.*$/gm, '').replace("'120363413942097019@g.us'", '')), 'ningun id de grupo escrito en el codigo (solo el de avisos)');
   const tipos = [...new Set(alertas.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tipos.every(t => ['stickyNote', 'scheduleTrigger', 'code', 'supabase', 'if', 'httpRequest'].includes(t)), 'y ningun otro tipo de nodo', '-> ' + tipos);

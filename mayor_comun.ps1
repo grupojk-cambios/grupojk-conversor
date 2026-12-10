@@ -125,12 +125,13 @@ const codigoTemporalDe = texto => { const m = [...new Set(String(texto || '').ma
 const fmtMonto = n => { const x = Math.round(Number(n) * 100) / 100; return (x % 1 === 0) ? String(x) : x.toFixed(2); };
 const ocultar = v => String(v).replace(/\d(?=\d{2})/g, '•');      // en las vistas previas solo se ven los 2 ultimos digitos
 
-// El bloque que se publica en el grupo del banco (protocolo, seccion 2):
-//   (Nombre / BANCO / Monto / Codigo / Cedula / Telefono)
+// El bloque que se publica en el grupo del banco (protocolo, seccion 2). Kelvin, 10/12: el NOMBRE en mayusculas, una linea
+// en blanco y sin parentesis:
+//   NOMBRE / (en blanco) / BANCO / Monto / Codigo / Cedula / Telefono
 function bloque(nombre, reg, ocultarDatos){
   const d = reg.datos || {}, k = claveBanco(reg);
   const m = v => (ocultarDatos ? ocultar(v) : String(v));
-  const L = ['(' + nombre, String(reg.banco || '').toUpperCase()];
+  const L = [String(nombre || '').toUpperCase(), '', String(reg.banco || '').toUpperCase()];
   if (reg.tipo === 'rct'){
     L.push('Retira con tarjeta');
     L.push('Monto: ' + fmtMonto(reg.monto_usd) + '$');
@@ -144,7 +145,6 @@ function bloque(nombre, reg, ocultarDatos){
     if (d.telefono) L.push('Teléfono: ' + m(d.telefono));
     if (d.hora) L.push('Hora: ' + d.hora);
   }
-  L[L.length - 1] += ')';
   return L.join('\n');
 }
 

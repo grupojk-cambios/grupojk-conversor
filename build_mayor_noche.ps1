@@ -138,8 +138,13 @@ $nodes = @(
     credentials = $evoHeaderCred
   },
   [ordered]@{
-    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'transacciones_mayor_por_whatsapp'; filterType = 'string'
-                    filterString = '={{ "id=eq." + $("Armar Envios").item.json.fila_id }}'; dataToSend = 'defineBelow'
+    # Filtro MANUAL (10/12): con filterType 'string' el nodo de Supabase de esta version de n8n va PEGANDO el filtro de un item
+    # al del siguiente ("id=eq.1?id=eq.2..."): solo se marcaba la PRIMERA fila y las demas se volvian a pasar al otro dia.
+    # Una fila con 2 envios (Guayaquil + Produbanco, o RST + JEP): si uno fallo, "error_envio" no lo pisa el siguiente.
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'transacciones_mayor_por_whatsapp'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( @{ keyName = 'id'; condition = 'eq'; keyValue = '={{ $("Armar Envios").item.json.fila_id }}' },
+                                                 @{ keyName = 'estado'; condition = 'neq'; keyValue = 'error_envio' } ) }
+                    dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @(
                       @{ fieldId = 'estado'; fieldValue = '={{ $json.error ? "error_envio" : $("Armar Envios").item.json.estado_fila }}' },
                       @{ fieldId = 'grupo_destino'; fieldValue = '={{ $("Armar Envios").item.json.grupo_destino || "" }}' } ) } }

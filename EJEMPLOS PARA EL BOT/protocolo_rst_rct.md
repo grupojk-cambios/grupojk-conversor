@@ -20,25 +20,27 @@ Este documento recopila las reglas operativas, flujos de atención, formatos de 
   2. Inmediatamente el bot procede a redirigir los datos al **grupo del banco correspondiente** (Pichincha, Guayaquil, Produbanco, Pacífico, etc.).
 
 ### Paso 2: Formato de Envío al Grupo del Banco
-Los datos se envían en un solo bloque estructurado con el nombre del cliente en la cabecera:
+Los datos se envían en un solo bloque estructurado con el nombre del cliente en MAYÚSCULAS en la cabecera, una línea en blanco y **sin paréntesis** (Kelvin, 10/12):
 
 ```text
-(Nombre del Cliente
+NOMBRE DEL CLIENTE
+
 BANCO
 Monto: XXX$
 Código: XXXXXX
 Cedula: XXXXXXXXXX
-Teléfono: XXXXXXXXXX)
+Teléfono: XXXXXXXXXX
 ```
 
-**Ejemplo real enviado al grupo:**
+**Ejemplo enviado al grupo (datos inventados):**
 ```text
-(Julio E
+CLIENTE EJEMPLO
+
 PACÍFICO
 Monto: 100$
 Código: 474927
-Cedula: 0966218349
-Teléfono: 0983305361)
+Cedula: 0900000001
+Teléfono: 0900000002
 ```
 
 ---
@@ -83,10 +85,10 @@ Ocurre cuando el cajero falla, hay un error de tipeo del cliente o la entidad re
    *Ejemplo Guayaquil posicional:*
    ```text
    Guayaquil 
-   0961230380
+   0900000003
    2345
    6543
-   0963893557
+   0900000004
    500
    ```
 4. **PROHIBIDO FOTOS EN RST:**
@@ -102,7 +104,7 @@ Ocurre cuando el cajero falla, hay un error de tipeo del cliente o la entidad re
 **Campos requeridos:** Banco, Cédula, Código, Monto.
 ```text
 Banco: PRODUBANCO
-C.I: 1760471688
+C.I: 1700000005
 Código: 175588
 Monto: 130$
 ```
@@ -113,8 +115,8 @@ Monto: 130$
 PACÍFICO
 Monto: 100$
 Código: 474927
-Cedula: 0966218349
-Teléfono: 0983305361
+Cedula: 0900000006
+Teléfono: 0900000007
 ```
 
 ### 3. BANCO PICHINCHA (RST)
@@ -122,7 +124,7 @@ Teléfono: 0983305361
 ```text
 Pichincha
 Código: 5478
-Teléfono: 0963192843
+Teléfono: 0900000008
 Monto: $200
 ```
 
@@ -142,7 +144,7 @@ Monto: 500
 BANCO: Jep
 Monto: $300
 OTP: 796988
-CI: 2100501937
+CI: 2100000009
 Clave: 1111
 ```
 
@@ -151,8 +153,8 @@ Clave: 1111
 ```text
 Banco: solidario
 Monto: 100
-Tlf: 0999703523
-Cedula: 1759977968
+Tlf: 0900000010
+Cedula: 1700000011
 Codigo: 874454
 ```
 
@@ -163,8 +165,8 @@ Banco Bolivariano
 QuickPay
 Monto: 380
 Código: 068521
-Celular: 0979460155
-Cédula: 0953489960
+Celular: 0900000012
+Cédula: 0900000013
 ```
 
 ---

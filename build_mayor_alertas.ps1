@@ -202,8 +202,12 @@ $nodes = @(
   },
   [ordered]@{
     # Anota el resultado. Solo toca filas que siguen pendientes: si alguien la marco cobrada en este instante, no se pisa.
-    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'string'
-                    filterString = '={{ "id=eq." + $json.fila_id + "&cobro=eq.pendiente" }}'; dataToSend = 'defineBelow'
+    # Filtro MANUAL (10/12): con filterType 'string' el nodo de Supabase de esta version de n8n va PEGANDO el filtro de un item
+    # al del siguiente: con 2+ alertas en la misma vuelta solo se anotaba la primera (y las otras se repetian).
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( @{ keyName = 'id'; condition = 'eq'; keyValue = '={{ $json.fila_id }}' },
+                                                 @{ keyName = 'cobro'; condition = 'eq'; keyValue = 'pendiente' } ) }
+                    dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @(
                       @{ fieldId = 'alerta_enviada_en'; fieldValue = '={{ new Date().toISOString() }}' },
                       @{ fieldId = 'alerta_resultado'; fieldValue = '={{ $json.alerta_resultado }}' },

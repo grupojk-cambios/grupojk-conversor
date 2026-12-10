@@ -255,7 +255,23 @@
                   },
                   {
                       "parameters":  {
-                                         "tableId":  "vigilancia_rst_mayor",
+                                         "filterType":  "manual",
+                                         "resource":  "row",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyValue":  "={{ $json.fila_id }}",
+                                                                                "condition":  "eq",
+                                                                                "keyName":  "id"
+                                                                            },
+                                                                            {
+                                                                                "keyValue":  "pendiente",
+                                                                                "condition":  "eq",
+                                                                                "keyName":  "cobro"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "matchType":  "allFilters",
                                          "fieldsUi":  {
                                                           "fieldValues":  [
                                                                               {
@@ -272,9 +288,7 @@
                                                                               }
                                                                           ]
                                                       },
-                                         "filterString":  "={{ \"id=eq.\" + $json.fila_id + \"\u0026cobro=eq.pendiente\" }}",
-                                         "resource":  "row",
-                                         "filterType":  "string",
+                                         "tableId":  "vigilancia_rst_mayor",
                                          "operation":  "update",
                                          "dataToSend":  "defineBelow"
                                      },

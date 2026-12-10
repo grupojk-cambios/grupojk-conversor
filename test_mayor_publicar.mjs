@@ -217,12 +217,12 @@ console.log('=== 4) MODO REAL, EN HORARIO: directo al grupo del banco ===');
   chk(p.envios.length === 2 && p.envios[0].tipo === 'sticker' && p.envios[0].jid === GRUPO.grupo_jid && /sticker-rst-recibido\.webp$/.test(p.envios[0].sticker), 'primero el sticker "RST Recibido" al grupo del cliente', '-> ' + p.envios.map(e => e.tipo));
   const b = bancos(p)[0];
   chk(DEST_DE(b.jid) === 'PICHINCHA', 'luego el bloque al grupo PICHINCHA', '-> ' + DEST_DE(b.jid));
-  chk(b.texto === ['(Cliente Prueba', 'PICHINCHA', 'Monto: 200$', 'Código: 5478', 'Teléfono: 0990000004)'].join(SALTO), 'con el formato EXACTO del manual', '-> ' + JSON.stringify(b.texto));
+  chk(b.texto === ['CLIENTE PRUEBA', '', 'PICHINCHA', 'Monto: 200$', 'Código: 5478', 'Teléfono: 0990000004'].join(SALTO), 'con el formato EXACTO de Kelvin (10/12): NOMBRE, línea en blanco, sin paréntesis', '-> ' + JSON.stringify(b.texto));
   chk(p.envios.every(e => e.fila_id === 77 && e.estado_fila === 'publicado'), 'y la fila queda "publicado"');
   chk(b.mapa && b.mapa.cliente_jid === GRUPO.grupo_jid && b.mapa.id_msg_cliente === p.fila.mensaje_id && b.mapa.banco === 'Pichincha', 'con el mapa para saber de quien es si el banco responde');
   chk(!/ENSAYO|COBRAR HOY/.test(b.texto), 'sin marcas de ensayo ni de "cobrar hoy"');
   const g = bancos(real(['Banco: Guayaquil', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005', 'Monto: 500'].join(SALTO)))[0];
-  chk(DEST_DE(g.jid) === 'GUAYAQUIL' && g.texto === ['(Cliente Prueba', 'GUAYAQUIL', 'Monto: 500$', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005)'].join(SALTO), 'Guayaquil: grupo GUAYAQUIL, con C1 y C2', '-> ' + JSON.stringify(g.texto));
+  chk(DEST_DE(g.jid) === 'GUAYAQUIL' && g.texto === ['CLIENTE PRUEBA', '', 'GUAYAQUIL', 'Monto: 500$', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005'].join(SALTO), 'Guayaquil: grupo GUAYAQUIL, con C1 y C2', '-> ' + JSON.stringify(g.texto));
   const j = bancos(real(['BANCO: Jep', 'Monto: $300', 'OTP: 796988', 'CI: 2100000006', 'Clave: 1111'].join(SALTO), { jep: CAJERO }))[0];
   chk(DEST_DE(j.jid) === 'COOP JEP' && /Código: 796988/.test(j.texto) && /Clave: 1111/.test(j.texto) && /Cedula: 2100000006/.test(j.texto), 'JEP (con el cobrador en el cajero): grupo COOP JEP, con el codigo, la clave de la tarjeta y la cedula', '-> ' + DEST_DE(j.jid));
   const destinosPor = { Produbanco: ['Produbanco', 'C.I: 1700000001', 'Código: 175588', 'Monto: 130$'], 'Pacífico': ['PACÍFICO', 'Monto: 100$', 'Código: 474927', 'Cedula: 0900000002', 'Teléfono: 0990000003'],
@@ -230,7 +230,7 @@ console.log('=== 4) MODO REAL, EN HORARIO: directo al grupo del banco ===');
   const esperados = { Produbanco: 'PRODUBANCO', 'Pacífico': 'PACIFICO', Solidario: 'SOLIDARIO', Bolivariano: 'BOLIVARIANO' };
   for (const [banco, l] of Object.entries(destinosPor)) { const x = bancos(real(l.join(SALTO)))[0]; chk(x && DEST_DE(x.jid) === esperados[banco], banco + ' va a su propio grupo (' + esperados[banco] + ')', '-> ' + (x && DEST_DE(x.jid))); }
   const rct = bancos(real(['Austro', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO)))[0];
-  chk(rct && DEST_DE(rct.jid) === 'AUSTRO' && rct.texto === ['(Cliente Prueba', 'AUSTRO', 'Retira con tarjeta', 'Monto: 500$)'].join(SALTO), 'RCT: al grupo del banco, con "Retira con tarjeta"', '-> ' + JSON.stringify(rct && rct.texto));
+  chk(rct && DEST_DE(rct.jid) === 'AUSTRO' && rct.texto === ['CLIENTE PRUEBA', '', 'AUSTRO', 'Retira con tarjeta', 'Monto: 500$'].join(SALTO), 'RCT: al grupo del banco, con "Retira con tarjeta"', '-> ' + JSON.stringify(rct && rct.texto));
   const por2 = real(['Pichincha Tlf 0990000004 clave 5478 Monto 200$', 'Guayaquil Tlf 0990000005 C1: 2403 C2: 2790 Monto 500$'].join(SALTO));
   chk(bancos(por2).length === 2 && sticker(por2).length === 1 && new Set(bancos(por2).map(e => DEST_DE(e.jid))).size === 2, 'dos retiros de bancos distintos en un mensaje: cada uno a su grupo y UN solo sticker', '-> ' + bancos(por2).map(e => DEST_DE(e.jid)));
 }
@@ -383,7 +383,7 @@ console.log('=== 11) EL WORKFLOW DE LA MAÑANA: pasa de COBRAR MAÑANA a su banc
   }
   const x = armar([fila(1, 'Cliente Prueba', 'Guayaquil', 'rst', GUAYAQUIL, 12), fila(2, 'Otro Cliente', 'Produbanco', 'rst', PRODU, 14)]);
   chk(x.length === 2 && DEST_DE(x[0].jid) === 'GUAYAQUIL' && DEST_DE(x[1].jid) === 'PRODUBANCO', 'los RST de Guayaquil y Produbanco van cada uno a su grupo', '-> ' + x.map(e => DEST_DE(e.jid)));
-  chk(x[0].texto === ['(Cliente Prueba', 'GUAYAQUIL', 'Monto: 130$', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005)'].join(SALTO), 'con el mismo bloque del manual (sin "cobrar hoy")', '-> ' + JSON.stringify(x[0].texto));
+  chk(x[0].texto === ['CLIENTE PRUEBA', '', 'GUAYAQUIL', 'Monto: 130$', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005'].join(SALTO), 'con el mismo bloque del manual (sin "cobrar hoy")', '-> ' + JSON.stringify(x[0].texto));
   chk(x.every(e => e.estado_fila === 'publicado' && e.mapa && e.mapa.cliente_jid === GRUPO.grupo_jid && e.mapa.id_msg_cliente.startsWith('MSGCLI')), 'quedan "publicado" y con el mapa para poder contestarle al cliente');
   chk(x[0].fila_id === 1 && x[1].fila_id === 2, 'cada envio sabe a que fila pertenece');
   chk(armar([fila(3, 'Cliente Prueba', 'Pichincha', 'rst', { codigos: ['5478'], telefono: '0990000004' }, 12)]).length === 1 && /sin_grupo|NO se pasó|no encuentro qué pasar/.test(armar([fila(3, 'Cliente Prueba', 'Pichincha', 'rst', { codigos: ['5478'], telefono: '0990000004' }, 12)])[0].texto) && armar([fila(3, 'Cliente Prueba', 'Pichincha', 'rst', { codigos: ['5478'], telefono: '0990000004' }, 12)])[0].jid === AVISOS,
@@ -821,7 +821,7 @@ console.log('=== 20) BANCO MAL ESCRITO: "¿Su retiro es de Produbanco?" y el si 
   }
   p = real('si', { recientes: [pendiente()] });
   chk(sticker(p).length === 1, '...con su sticker "RST Recibido"');
-  chk(/\(Cliente Prueba\nPRODUBANCO\nMonto: 350\$\nCódigo: 167688/.test(bancos(p)[0].texto), '...con el bloque de siempre (PRODUBANCO bien escrito)', '-> ' + JSON.stringify(bancos(p)[0].texto));
+  chk(/^CLIENTE PRUEBA\n\nPRODUBANCO\nMonto: 350\$\nCódigo: 167688/.test(bancos(p)[0].texto), '...con el bloque de siempre (PRODUBANCO bien escrito)', '-> ' + JSON.stringify(bancos(p)[0].texto));
   chk(bancos(p)[0].mapa.id_msg_cliente === 'PREGUNTADO1' && bancos(p)[0].mapa.fila_id === 501, '...y el banco queda conectado con el mensaje ORIGINAL del retiro (para el "Verificar")', '-> ' + JSON.stringify(bancos(p)[0].mapa));
   chk(p.envios.every(e => e.fila_id === 501 && e.estado_fila === 'publicado'), '...la fila del retiro (no la del "si") queda "publicado"', '-> ' + JSON.stringify(p.envios.map(e => [e.fila_id, e.estado_fila])));
   chk(!!bancos(p)[0].vigila, '...y se vigila su vencimiento');
