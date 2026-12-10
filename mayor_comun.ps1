@@ -142,7 +142,9 @@ function bloque(nombre, reg, ocultarDatos){
     else if (cods[0]) L.push('Código: ' + m(cods[0]));
     if (d.clave) L.push('Clave: ' + m(d.clave));
     if (d.cedula) L.push('Cedula: ' + m(d.cedula));
-    if (d.telefono) L.push('Teléfono: ' + m(d.telefono));
+    // El telefono va LOCAL, como lo marca el cobrador en el cajero (0978875583), aunque el cliente lo escriba "+593 97 887 5583"
+    // (Yeliana, 10/12: al banco llego "593978875583"). El parser lo guarda con 593 para compararlo con la cedula: solo aqui se cambia.
+    if (d.telefono) L.push('Teléfono: ' + m(String(d.telefono).replace(/^593(9\d{8})$/, '0$1').replace(/^593(0\d{9})$/, '$1')));
     if (d.hora) L.push('Hora: ' + d.hora);
   }
   return L.join('\n');

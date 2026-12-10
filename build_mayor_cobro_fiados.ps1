@@ -47,6 +47,7 @@ if (horaEc >= 20) {
   for (const s of saldos) {
     const g = porJid[s.grupo_jid];
     if (!g) continue;
+    if (g.proveedor === true) continue;      // un PROVEEDOR no lleva saldo (Kelvin, 10/12)
     const favor = Math.round((Number(s.saldo_corrido) || 0) * 100) / 100;
     if (!(favor > 0.5)) continue;
     totalFavor = Math.round((totalFavor + favor) * 100) / 100;
@@ -70,6 +71,10 @@ try {
   filas = $('2. Leer Fiados Pendientes').all().map(i => i.json).filter(r => r && r.grupo_jid && !r.error);
 } catch (e) { filas = []; }
 if (!filas.length) return [];
+// Los PROVEEDORES (grupos_mayor.proveedor = true) no llevan saldo: ni se les cobra ni salen en la lista (Kelvin, 10/12).
+const proveedores = new Set();
+try { for (const it of $('4. Leer Grupos Clientes').all()){ const g = it.json || {}; if (g.grupo_jid && g.proveedor === true) proveedores.add(g.grupo_jid); } } catch (e) {}
+filas = filas.filter(r => !proveedores.has(r.grupo_jid));
 
 const out = [];
 let totalDeuda = 0;

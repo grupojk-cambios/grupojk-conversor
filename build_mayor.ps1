@@ -229,7 +229,8 @@ function extraerMontos(b){
     }
   }
   // "Monto: 665" sin simbolo: se guarda aparte (en dolares solo si el contexto lo dice).
-  const mm = b.match(/mo[nm]to\s*(?:en\s*)?:?\s*\$?\s*(\d[\d.,]*\d|\d)/);
+  // (10/12, plantilla de Ana Cuba: "1. Envío monto: " vacio y abajo "2. FOTO CEDULA": ese 2 es el numero del renglon, no el monto)
+  const mm = b.match(/mo[nm]to\s*(?:en\s*)?:?\s*\$?\s*(\d[\d.,]*\d|\d)(?![.)]\s)/);
   if (mm){
     const t = toks.find(x => x.ini >= mm.index && x.ini <= mm.index + mm[0].length);
     if (t && !t.ruido && !t.marca) r.sinMoneda = t.valor;
@@ -504,7 +505,15 @@ function efectivoDe(bloque, b, x){
   // Con una cuenta, un correo, una billetera, un IBAN o un pago movil es una transferencia, no efectivo.
   if (x.cuentaVE || x.pagoMovil || x.ibans.length || correosDe(b).length || billeteraDe(b)) return null;
   const telsVE = [...new Set([...b.matchAll(RX_TEL_VE)].map(m => '0' + m[1] + m[2] + m[3] + m[4]))];
-  const otros = x.largos.filter(n => n.length >= 10 && !telsVE.includes(n) && !telsVE.includes('0' + n) && !x.cedulas.includes(n) && !x.tels.includes(n));
+  // (10/12, Ana Cuba: "+1 86… solo WhatsApp" de quien recibe se tomaba como una CUENTA y el pedido no salia como efectivo. Un numero
+  // con "+" delante, o en un renglon que dice WhatsApp / llamada / telefono, es un telefono de cualquier pais, no una cuenta.)
+  const telsOtros = String(bloque).split('\n').flatMap(l => {
+    const conMas = [...l.matchAll(/\+\s?(\d[\d \-().]{6,18}\d)/g)].map(m => m[1].replace(/\D/g, ''));
+    const enLineaTel = /whats|wsp|llamada|telef|\btlf\b|\btel\b|\bcel/.test(minus(l)) ? [...l.matchAll(/\d[\d \-().]{6,18}\d/g)].map(m => m[0].replace(/\D/g, '')) : [];
+    return conMas.concat(enLineaTel);
+  });
+  const esTelOtro = n => telsOtros.some(t => t === n || t.endsWith(n) || n.endsWith(t));
+  const otros = x.largos.filter(n => n.length >= 10 && !telsVE.includes(n) && !telsVE.includes('0' + n) && !x.cedulas.includes(n) && !x.tels.includes(n) && !esTelOtro(n));
   if (otros.length) return null;
   const fuerte = /\befectivo\b|\bmoney\b|monto de entrega|requisitos (?:de )?entrega|dolares en venezuela|quien recibe|quien envia|(?:^|\n)\s*(?:\d+[.)-]\s*)?(?:recibe|envia)\b/.test(b);
   if (!fuerte && /pago ?movil|\bbanco\b|banesco|mercantil|provincial|\bbdv\b|\bbnc\b|bancaribe|\btesoro\b|bicentenario|venezolano de credito/.test(b)) return null;
@@ -1014,7 +1023,8 @@ if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
-if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura') return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
+// (la de un PROVEEDOR no es el pago de un cliente: ni se lee, ni va a Captures, ni lleva sticker; Kelvin 10/12)
+if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura' && grupo.proveedor !== true) return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
 // Una FOTO pegada en un grupo de BANCO (ej. Pacifico, Bolivares Efectivo, Pichincha...): puede ser un RST en foto sin monto en texto.
 // Se lee con "Leer Pago" para sacar el monto y anotarlo en vigilancia_rst_mayor (asi suma en el corte/reporte al reaccionar ✅).
 if (grupo.tipo === 'destino' && fila.tipo === 'captura' && !esCorte(grupo, fila) && !esCierreDia(grupo, fila) && !esRecibido(grupo, fila)) {
@@ -1034,7 +1044,7 @@ if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' 
 if (grupo.tipo === 'cliente' && delCliente && d.editado_id) return [{ json: { motivo: 'edicion' } }];
 // Alguien BORRO un mensaje en el grupo de un cliente (08/12): "Decidir Publicacion" mira si era un pedido o un RST del cliente.
 // (el aviso de borrado no siempre dice quien borro: eso lo dice la fila original)
-if (grupo.tipo === 'cliente' && d.borrado_id) return [{ json: { motivo: 'borrado', cabecera: cabeceraCliente } }];
+if (grupo.tipo === 'cliente' && d.borrado_id && grupo.proveedor !== true) return [{ json: { motivo: 'borrado', cabecera: cabeceraCliente } }];
 // Un RST de OTRO banco pegado en el grupo de un banco: se avisa en el momento en avisos (03/12).
 if (grupo.tipo === 'destino' && regs.some(r => r.tipo === 'rst' && r.datos && r.datos.otro_banco)) return [{ json: { motivo: 'otro_banco', cabecera: '' } }];
 if (grupo.tipo === 'destino' && d.cita_id && /verific|verifiq|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(t)) return [{ json: { motivo: 'banco' } }];
@@ -1247,6 +1257,7 @@ function pedidoJuntado(){
     n: piezas.length,
     completaDe: (primera && !primera.actual && primera.p.k === 'cuenta') ? new Date(primera.ts - 5 * 3600000).toISOString().slice(11, 16) : '',
     texto: piezas.map(x => String(x.r.texto || '').trim()).filter(Boolean).join('\n'),
+    ids: piezas.filter(x => !x.actual).map(x => String(x.r.mensaje_id || '')),
     pedido: { tipo: 'beneficiario', pais, banco: base.banco || null, monto_usd: pz.monto_usd, monto_local: pz.monto_local, moneda: pz.moneda || base.moneda || null,
               datos: Object.assign({}, base.datos || {}, { destino_sugerido: destino, candidatos: pais ? [] : ((base.datos && base.datos.candidatos) || []), juntado: true,
                                                             pais_dudoso: manda ? undefined : (base.datos || {}).pais_dudoso }) }
@@ -1532,7 +1543,11 @@ const entregas = [];               // el "recibido" de ESTE mensaje (se guarda e
 const anulaciones = [];            // pagos/pedidos citados con "no cayo" / "anular" (estado -> 'anulado' en movimientos_mayor)
 const nuevos = [];                 // los movimientos de ESTE mensaje (se anotan y se usan para el saldo)
 const diaEcuador = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000).toISOString().slice(0, 10);
+// Un PROVEEDOR (grupos_mayor.proveedor = true: Mauro C, La Loca, Pedidos JESUS...) NO lleva saldo: sus pagos y pedidos no se anotan
+// (Kelvin, 10/12: "son proveedores"; sus fotos de pago se contaban como abonos de un cliente y salian "a favor").
+const PROVEEDOR = grupo.proveedor === true;
 function anotar(tipo, forma, monto, detalle, msgId){
+  if (PROVEEDOR) return null;
   const v = Math.round(Number(monto) * 100) / 100;
   if (!(v > 0)) return null;
   const m = { grupo_jid: grupo.grupo_jid, cliente_nombre: nombre, fecha: fila.fecha_mensaje || new Date().toISOString(), dia: diaEcuador(fila.fecha_mensaje),
@@ -2322,6 +2337,9 @@ else if (grupo.tipo === 'cliente'){
   const juntado = pedidoJuntado();
   let pedidos = juntado ? [juntado.pedido] : (Array.isArray(datos.registros) ? datos.registros : []).filter(r => r.tipo === 'beneficiario');
   let textoPedido = juntado ? juntado.texto : String(fila.texto || '').trim();
+  // (10/12) un pedazo de este pedido ya se habia anotado como pedido por su cuenta (el correo con el monto de su RST): se anula ese,
+  // para no contar el mismo pedido dos veces
+  if (juntado) for (const m of SALDO.hoy) if (m && m.tipo === 'pedido' && juntado.ids.includes(String(m.mensaje_id || '')) && !anulaciones.some(a => a.mensaje_id === m.mensaje_id)) anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: String(m.mensaje_id) });
   // ---------- SIN MONTO: el monto sale del PAGO de hace poco (Kelvin, 30/11; ver pagoCercano / cuentaEsperandoPago) ----------
   // No en EURO (el monto va en euros) ni en el recibo a Ecuador (el cliente pago en otra moneda: eso lo ve reciboEcuador).
   const sinMontoP = p => [p.monto_usd, p.monto_local, p.datos && p.datos.monto_sin_moneda].every(v => v === null || v === undefined);
@@ -2330,6 +2348,16 @@ else if (grupo.tipo === 'cliente'){
   if (grupo.tipo === 'cliente' && !juntado && pedidos.length === 1 && sinMontoP(pedidos[0]) && aplicaPago(pedidos[0])){
     const pc = pagoCercano();
     if (pc){ porPago = pc; pedidos = [conMontoDePago(pedidos[0], pc.monto)]; }
+  } else if (grupo.tipo === 'cliente' && !juntado && !pedidos.length && datos.pieza && datos.pieza.clase === 'correo' && (fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')){
+    // SOLO UN CORREO justo despues de su RST (Jesus, 09/12: RST de 210$ y a los 12 min solo "correo@gmail.com", sin monto). Es el
+    // pedido por el monto de ese pago, igual que una cuenta sin monto (Kelvin, 10/12): se anota y se le confirma "¿Es por los 210$?".
+    const pc = pagoCercano();
+    const correos = (String(fila.texto || '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || []);
+    if (pc && correos.length){
+      porPago = pc;
+      pedidos = [conMontoDePago({ tipo: 'beneficiario', pais: null, banco: null, monto_usd: null, monto_local: null, moneda: null,
+                                  datos: { cuentas: [], cedulas: [], telefonos: [], correos, billetera: null, tasa: null, monto_sin_moneda: null, candidatos: [] } }, pc.monto)];
+    }
   } else if (grupo.tipo === 'cliente' && !juntado && !pedidos.length && nuevos.some(m => m.tipo === 'pago')){
     const c = cuentaEsperandoPago();
     if (c && aplicaPago(c.reg)){ porPago = c; pedidos = [conMontoDePago(c.reg, c.monto)]; textoPedido = c.texto; }

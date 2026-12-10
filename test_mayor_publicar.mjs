@@ -219,6 +219,11 @@ console.log('=== 4) MODO REAL, EN HORARIO: directo al grupo del banco ===');
   chk(DEST_DE(b.jid) === 'PICHINCHA', 'luego el bloque al grupo PICHINCHA', '-> ' + DEST_DE(b.jid));
   chk(b.texto === ['CLIENTE PRUEBA', '', 'PICHINCHA', 'Monto: 200$', 'Código: 5478', 'Teléfono: 0990000004'].join(SALTO), 'con el formato EXACTO de Kelvin (10/12): NOMBRE, línea en blanco, sin paréntesis', '-> ' + JSON.stringify(b.texto));
   chk(p.envios.every(e => e.fila_id === 77 && e.estado_fila === 'publicado'), 'y la fila queda "publicado"');
+  // Yeliana, 10/12: escribio "Tlf +593 97 887 5583" y al banco llego "593978875583": el cobrador lo necesita LOCAL
+  for (const [tel, esperado] of [['Tlf +593 99 000 0004', '0990000004'], ['Teléfono: +593990000004', '0990000004'], ['Teléfono: 593 0990000004', '0990000004']]){
+    const t = bancos(real(['Banco Pichincha', '5478', tel, 'Monto 200'].join(SALTO)))[0];
+    chk(t && /\nTeléfono: (\d+)$/.test(t.texto) && t.texto.match(/\nTeléfono: (\d+)$/)[1] === esperado, 'el teléfono con +593 ("' + tel + '") llega LOCAL al banco: ' + esperado, '-> ' + JSON.stringify(t && t.texto));
+  }
   chk(b.mapa && b.mapa.cliente_jid === GRUPO.grupo_jid && b.mapa.id_msg_cliente === p.fila.mensaje_id && b.mapa.banco === 'Pichincha', 'con el mapa para saber de quien es si el banco responde');
   chk(!/ENSAYO|COBRAR HOY/.test(b.texto), 'sin marcas de ensayo ni de "cobrar hoy"');
   const g = bancos(real(['Banco: Guayaquil', 'C1: 2403', 'C2: 2790', 'Teléfono: 0990000005', 'Monto: 500'].join(SALTO)))[0];
@@ -2118,6 +2123,42 @@ console.log('=== 41) CANDADO: todo tipo que guarda el mayor lo acepta la tabla (
     ['borrado', entender('', { borrado: true, id: 'X2' })],
   ];
   for (const [nom, f] of filas) chk(!!f && permitidos.includes(f.tipo), 'un ' + nom + ' se guarda con un tipo que la tabla acepta', '-> ' + (f && f.tipo));
+}
+
+console.log('=== 42) CONTABILIDAD (Kelvin, 10/12): plantilla de efectivo de Ana, correo solo de Jesus y PROVEEDORES ===');
+{
+  const hace = min => new Date((1795000000 + n + 1) * 1000 - min * 60000).toISOString();     // contra la hora del PROXIMO mensaje de prueba
+  // a) la plantilla "DOLARES EN VENEZUELA" sin monto, con un WhatsApp de EE.UU. (+1): es EFECTIVO (MONEY) y SIN monto
+  const PLANTILLA = '🇻🇪 *REQUISITOS ENTREGA* 🇻🇪\n*DOLARES EN VENEZUELA*\n\n1. Envío monto: \n2. FOTO CEDULA:  \n3. número De quien recibe:\n04141234567 solo llamada\n\n+18612345678 solo WhatsApp\n\n4. Ciudad: Centro de Merida\n5. Quien envia: \n\n*Rellenar este SMS ⚠️*';
+  const fa = entender(PLANTILLA);
+  const ra = reg0(fa);
+  chk(ra && ra.pais === 'Efectivo Venezuela' && ra.monto_usd === null, 'plantilla de efectivo con un WhatsApp +1: es EFECTIVO y sin monto (el 2 de "2. FOTO" no es el monto)', '-> ' + JSON.stringify(ra && [ra.pais, ra.monto_usd, ra.datos && ra.datos.monto_sin_moneda]));
+  const r = correr(PLANTILLA.replace('Centro de Merida', 'Merida'));
+  chk(/MONEY Venezuela/.test(r.envios.map(e => e.texto).join('\n')) && /Falta el monto/.test(r.envios.map(e => e.texto).join('\n')), '...y la vista previa dice MONEY y "Falta el monto" (se le pide con la plantilla)');
+  // el monto sigue saliendo cuando SI esta
+  const fb = reg0(entender(PLANTILLA.replace('1. Envío monto: ', '1. Envío monto: 800$')));
+  chk(fb && fb.pais === 'Efectivo Venezuela' && fb.monto_usd === 800, 'la misma plantilla con "Envío monto: 800$" -> 800', '-> ' + (fb && fb.monto_usd));
+  const fc = reg0(entender('Banco de Venezuela\n01020123456789012345\nMaria Perez\nV-12345678\nMonto: 300'));
+  chk(fc && (fc.monto_usd === 300 || (fc.datos && fc.datos.monto_sin_moneda === 300)), '"Monto: 300" sigue saliendo', '-> ' + JSON.stringify(fc && [fc.monto_usd, fc.datos && fc.datos.monto_sin_moneda]));
+
+  // b) Jesus: RST de 210$ y a los 12 min SOLO el correo -> pedido por 210 y se le confirma
+  const SALDO_RST = { saldo_corrido: 210, hoy: [{ tipo: 'pago', forma: 'rst', monto_usd: 210, detalle: 'RST Pichincha', fecha: hace(12), mensaje_id: 'RST1' }] };
+  let j = correr('zjesusrico@gmail.com', { saldo: SALDO_RST });
+  const tj = j.envios.map(e => e.texto).join('\n');
+  chk(/¿Este pedido es por los 210\$ de su RST\?/.test(tj) && j.envios.some(e => (e.movimientos || []).some(m => m.tipo === 'pedido' && m.monto_usd === 210)),
+      'correo solo despues de un RST de 210$ -> pedido de 210 anotado y "¿Es por los 210$ de su RST?"', '-> ' + tj.slice(0, 200));
+  // sin un pago reciente: el correo sigue esperando su cuenta / su monto (como antes)
+  chk(correr('zjesusrico@gmail.com').envios.length === 0, 'un correo solo SIN pago reciente: no se anota nada (espera)');
+  // el pago ya tiene su pedido: no se usa dos veces
+  const SALDO_USADO = { saldo_corrido: 0, hoy: SALDO_RST.hoy.concat([{ tipo: 'pedido', monto_usd: 210, detalle: 'BINANCE 210', fecha: hace(5), mensaje_id: 'P1' }]) };
+  chk(!correr('zjesusrico@gmail.com', { saldo: SALDO_USADO }).envios.some(e => (e.movimientos || []).some(m => m.tipo === 'pedido')), 'si ese RST ya tiene su pedido, el correo no se cuenta otra vez');
+
+  // c) PROVEEDOR: no lleva saldo
+  const PROV = Object.assign({}, GRUPO, { proveedor: true });
+  const rp = correr('Pichincha 300 teléfono 0990000009 código 1234', { grupo: PROV });
+  chk(rp.envios.length >= 1 && !rp.envios.some(e => (e.movimientos || []).length), 'PROVEEDOR: su RST se ve, pero no se anota en el saldo');
+  chk(!correr('', { grupo: PROV, foto: { tipo: 'comprobante', monto: 100, moneda: 'USD' }, extra: { imagen: true } }).pasa, 'PROVEEDOR: su foto no se trata como el pago de un cliente');
+  chk(!correr('', { grupo: PROV, extra: { borrado: true, id: 'X9' } }).pasa, 'PROVEEDOR: sus borrados no se preguntan');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
