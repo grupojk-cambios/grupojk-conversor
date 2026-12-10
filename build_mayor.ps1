@@ -536,6 +536,32 @@ function efectivoDe(bloque, b, x){
 
 // ---------- un registro (un bloque del mensaje) ----------
 const RX_ES_RST = /(\brst\b|clave|codigo|\bcod\b|\botp\b|primero|segundo|\bc\.?\s?[12]\s*[:.]|\b[12]\s?(?:er|do)\b)/;
+// ---------- RCT: ¿QUE TARJETA se retira? (Kelvin, 10/12: "se necesita saber que tarjeta es la que se va a retirar") ----------
+// El cliente pone el nombre de la persona (la tarjeta), casi siempre entre emojis:
+//   "⚠️⚠️ PICHINCHA ⚠️⚠️ / 🙎🏽‍♂️ LUIS 🙎🏽‍♂️ / Retira con tarjeta / Monto 500$"  (Julio E, 10/12)  -> "LUIS"
+// De cada renglon se quitan emojis, numeros, el banco y las palabras de siempre. Lo que queda es el nombre SOLO si iba en su
+// propio renglon o pegado a un emoji (asi "Necesito retirar con tarjeta..." no da un nombre), y si hay UNO solo en el mensaje.
+const NO_ES_TARJETA = new Set(('banco bco de del la el los las en con y o a al por para retira retiro retirar tarjeta rct rst monto usd dolares '
+  + 'dolar telefono tlf telf cel celular cedula ci codigo cod clave hoy manana cobrar porfa favor gracias hola buenas buenos dias tardes '
+  + 'noches ok listo urgente efectivo cajero total valor cantidad').split(' '));
+const RX_EMOJI_PEGADO = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}‍️]/u;
+function tarjetaDe(bloque){
+  const nombres = [];
+  for (const linea of String(bloque || '').split('\n')){
+    const todas = linea.replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    const quedan = todas.filter(p => { const q = minus(p); return !NO_ES_TARJETA.has(q) && !bancoEcuadorDe(q) && !BANCOS_PARECIDOS.some(bp => distancia(q, bp) <= 1); });
+    if (!quedan.length) continue;
+    const nombre = quedan.join(' ');
+    const solo = quedan.length === todas.length;                                      // el renglon es SOLO el nombre
+    const pegado = quedan.some(p => { const i = linea.indexOf(p);                      // o el nombre va pegado a un emoji
+      if (i < 0) return false;                                                         // (por simbolo entero: un emoji son 2 "letras" de JS)
+      const antes = Array.from(linea.slice(0, i).trimEnd()).pop() || '', despues = Array.from(linea.slice(i + p.length).trimStart())[0] || '';
+      return RX_EMOJI_PEGADO.test(antes) || RX_EMOJI_PEGADO.test(despues); });
+    if ((solo || pegado) && quedan.length <= 3 && quedan.every(p => p.length >= 2)) nombres.push(nombre);
+    else return '';                                                                    // texto suelto: mejor no adivinar
+  }
+  return nombres.length === 1 && nombres[0].length <= 30 ? nombres[0] : '';
+}
 function entenderBloque(bloque){
   const b = minus(bloque);
   const bancoEC = bancoEcuadorDe(b) || PISTA.bancoEC;
@@ -567,7 +593,8 @@ function entenderBloque(bloque){
       if (sueltos.length === 1){ usd = aNumero(sueltos[0]); montoInferido = usd !== null; }
     }
     return { tipo: 'rct', pais: 'Ecuador', banco: BANCOS_EC[bancoRst], monto_usd: usd, monto_local: null, moneda: 'USD',
-             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: tels[0] || null, monto_inferido: montoInferido || undefined }, marcaDudoso), bloque };
+             datos: Object.assign({ destino_sugerido: GRUPO_RST[bancoRst] || null, telefono: tels[0] || null, monto_inferido: montoInferido || undefined,
+                                    tarjeta: tarjetaDe(bloque) || undefined }, marcaDudoso), bloque };
   }
   // Un telefono y un monto bastan para un RST, salvo que el mensaje hable de una CUENTA ("Banco Pichincha cuenta ahorro ...").
   const hablaDeCuenta = /\bcuenta\b|\bcta\b|ahorros?\b|corriente/.test(b);

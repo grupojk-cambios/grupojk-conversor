@@ -191,6 +191,17 @@ Monto 500$
 Monto 500$
 ```
 
+**El nombre (la tarjeta) va al grupo del banco** (Kelvin, 10/12: "se necesita saber qué tarjeta es la que se va a retirar"). Debajo del banco:
+```text
+NOMBRE DEL CLIENTE
+
+PICHINCHA
+Miser
+Retira con tarjeta
+Monto: 500$
+```
+El bot lo toma si va en su propio renglón o entre emojis, y si hay uno solo; si no, no adivina. En el **RST** el nombre no va.
+
 ---
 
 ## 7. Monitoreo de Vigencia y Alertas Preventivas de Vencimiento (RST)

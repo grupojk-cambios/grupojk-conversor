@@ -219,7 +219,7 @@ console.log('=== 4) MODO REAL, EN HORARIO: directo al grupo del banco ===');
   chk(DEST_DE(b.jid) === 'PICHINCHA', 'luego el bloque al grupo PICHINCHA', '-> ' + DEST_DE(b.jid));
   chk(b.texto === ['CLIENTE PRUEBA', '', 'PICHINCHA', 'Monto: 200$', 'Código: 5478', 'Teléfono: 0990000004'].join(SALTO), 'con el formato EXACTO de Kelvin (10/12): NOMBRE, línea en blanco, sin paréntesis', '-> ' + JSON.stringify(b.texto));
   chk(p.envios.every(e => e.fila_id === 77 && e.estado_fila === 'publicado'), 'y la fila queda "publicado"');
-  // Yeliana, 10/12: escribio "Tlf +593 97 887 5583" y al banco llego "593978875583": el cobrador lo necesita LOCAL
+  // Yeliana, 10/12: escribio "Tlf +593 99 000 0000" y al banco llego "593990000000": el cobrador lo necesita LOCAL
   for (const [tel, esperado] of [['Tlf +593 99 000 0004', '0990000004'], ['Teléfono: +593990000004', '0990000004'], ['Teléfono: 593 0990000004', '0990000004']]){
     const t = bancos(real(['Banco Pichincha', '5478', tel, 'Monto 200'].join(SALTO)))[0];
     chk(t && /\nTeléfono: (\d+)$/.test(t.texto) && t.texto.match(/\nTeléfono: (\d+)$/)[1] === esperado, 'el teléfono con +593 ("' + tel + '") llega LOCAL al banco: ' + esperado, '-> ' + JSON.stringify(t && t.texto));
@@ -236,6 +236,12 @@ console.log('=== 4) MODO REAL, EN HORARIO: directo al grupo del banco ===');
   for (const [banco, l] of Object.entries(destinosPor)) { const x = bancos(real(l.join(SALTO)))[0]; chk(x && DEST_DE(x.jid) === esperados[banco], banco + ' va a su propio grupo (' + esperados[banco] + ')', '-> ' + (x && DEST_DE(x.jid))); }
   const rct = bancos(real(['Austro', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO)))[0];
   chk(rct && DEST_DE(rct.jid) === 'AUSTRO' && rct.texto === ['CLIENTE PRUEBA', '', 'AUSTRO', 'Retira con tarjeta', 'Monto: 500$'].join(SALTO), 'RCT: al grupo del banco, con "Retira con tarjeta"', '-> ' + JSON.stringify(rct && rct.texto));
+  // Kelvin, 10/12: "se necesita saber que tarjeta es la que se va a retirar" (RCT real de Julio con "LUIS" entre emojis)
+  const rctLuis = bancos(real(['⚠️⚠️ PICHINCHA ⚠️⚠️', '        🙎🏽‍♂️🙎🏽‍♂️ LUIS 🙎🏽‍♂️🙎🏽‍♂️', '', 'Retira con tarjeta', '', 'Monto 500$'].join(SALTO)))[0];
+  chk(rctLuis && DEST_DE(rctLuis.jid) === 'PICHINCHA' && rctLuis.texto === ['CLIENTE PRUEBA', '', 'PICHINCHA', 'LUIS', 'Retira con tarjeta', 'Monto: 500$'].join(SALTO),
+      'RCT con la tarjeta "LUIS": el nombre va debajo del banco (formato de Kelvin)', '-> ' + JSON.stringify(rctLuis && rctLuis.texto));
+  const rstMiser = bancos(real(['*pichincha*', 'Miser', '', 'monto  500$', 'C1: 3289', '099 000 0004'].join(SALTO)))[0];
+  chk(rstMiser && !/Miser/.test(rstMiser.texto), 'en un RST el nombre ("Miser") NO va: el formato de Kelvin para el RST no lo lleva', '-> ' + JSON.stringify(rstMiser && rstMiser.texto));
   const por2 = real(['Pichincha Tlf 0990000004 clave 5478 Monto 200$', 'Guayaquil Tlf 0990000005 C1: 2403 C2: 2790 Monto 500$'].join(SALTO));
   chk(bancos(por2).length === 2 && sticker(por2).length === 1 && new Set(bancos(por2).map(e => DEST_DE(e.jid))).size === 2, 'dos retiros de bancos distintos en un mensaje: cada uno a su grupo y UN solo sticker', '-> ' + bancos(por2).map(e => DEST_DE(e.jid)));
 }

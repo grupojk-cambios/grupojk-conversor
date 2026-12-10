@@ -131,6 +131,17 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
   }
   const rct = entender('⚠️⚠️ PICHINCHA ⚠️⚠️ 👩🏻‍🦱Miser👩🏻‍🦱 Retira con tarjeta Monto 500$');
   chk(rct.tipo === 'rct' && rct.banco === 'Pichincha' && rct.monto_usd === 500, 'RCT: "Retira con tarjeta Monto 500$"', '-> ' + rct.tipo + ' ' + rct.monto_usd);
+  // Kelvin, 10/12: "se necesita saber que tarjeta es la que se va a retirar": el nombre entre emojis va al bloque del banco
+  const tarjeta = (texto) => ((((entender(texto).datos || {}).registros || [])[0] || {}).datos || {}).tarjeta || '';
+  chk(tarjeta('⚠️⚠️ PICHINCHA ⚠️⚠️ 👩🏻‍🦱Miser👩🏻‍🦱 Retira con tarjeta Monto 500$') === 'Miser', 'RCT: la tarjeta "Miser" (entre emojis, en un solo renglón)', '-> ' + tarjeta('⚠️⚠️ PICHINCHA ⚠️⚠️ 👩🏻‍🦱Miser👩🏻‍🦱 Retira con tarjeta Monto 500$'));
+  const julio = bloque('⚠️⚠️ PICHINCHA ⚠️⚠️', '        🙎🏽‍♂️🙎🏽‍♂️ LUIS 🙎🏽‍♂️🙎🏽‍♂️', '', 'Retira con tarjeta', '', 'Monto 500$');
+  chk(tarjeta(julio) === 'LUIS', 'RCT real de Julio (10/12): la tarjeta "LUIS"', '-> ' + tarjeta(julio));
+  chk(tarjeta(bloque('Pichincha', 'Maria Perez', 'Retira con tarjeta', 'Monto 300$')) === 'Maria Perez', 'RCT: el nombre solo en su renglón (sin emojis) también vale');
+  for (const sin of ['Retiro con tarjeta banco solidario 500', bloque('Austro', '*Retira con tarjeta*', 'Monto 500$'), 'Necesito retirar con tarjeta Pichincha 500',
+                     bloque('Hola buenas tardes', 'Retiro con tarjeta Pichincha', '300'), bloque('Pichincha', 'Retira con tarjeta', 'Monto 500$', 'Mañana temprano por favor')]){
+    chk(tarjeta(sin) === '', 'RCT sin nombre de tarjeta (no adivina): ' + JSON.stringify(sin).slice(0, 60), '-> ' + tarjeta(sin));
+  }
+  chk(tarjeta(bloque('Pichincha', '🙎 LUIS 🙎', '🙎 Miser 🙎', 'Retira con tarjeta', '500$')) === '', 'RCT con DOS nombres: no adivina cuál');
   // Fermin, 08/12: el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el monto.
   const rctSin = entender('Retiro con tarjeta banco solidario 500');
   chk(rctSin.tipo === 'rct' && rctSin.banco === 'Solidario' && rctSin.monto_usd === 500, 'RCT sin "$": "Retiro con tarjeta banco solidario 500"', '-> ' + rctSin.tipo + ' ' + rctSin.monto_usd);
