@@ -76,6 +76,19 @@ function leerGrupos() {
   return grupos;
 }
 const grupos = leerGrupos();
+function leerGruposReal() {
+  // (jid -> desde cuando: la hora del archivo SQL, que es mas o menos cuando Kelvin lo corrio)
+  const carpeta = path.join(raiz, 'sql', 'privado'), real = new Map();
+  if (!fs.existsSync(carpeta)) return real;
+  for (const f of fs.readdirSync(carpeta).filter(x => /^mayor_real_.*\.sql$/.test(x)).sort()) {
+    const desdeArchivo = fs.statSync(path.join(carpeta, f)).mtimeMs;
+    const txt = fs.readFileSync(path.join(carpeta, f), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n');
+    if (/set\s+publicar\s*=\s*false\s+where\s+publicar\s*=\s*true/i.test(txt)) real.clear();
+    for (const b of txt.matchAll(/set\s+publicar\s*=\s*true[^;]*?grupo_jid\s+in\s*\(([^)]*)\)/gi)) for (const m of b[1].matchAll(/'([^']+@g\.us)'/g)) if (!real.has(m[1])) real.set(m[1], desdeArchivo);
+  }
+  return real;
+}
+const GRUPOS_REAL = leerGruposReal();
 if (!grupos.size) { console.error('No encontre grupos en sql/privado/mayor_*.sql'); process.exit(1); }
 const wf = JSON.parse(fs.readFileSync(path.join(raiz, 'workflow_mayor.json'), 'utf8').replace(/^\uFEFF/, ''));
 const codigo = n => wf.nodes.find(x => x.name === n).parameters.jsCode;
@@ -174,13 +187,14 @@ try {
 // ---------- 2) analisis ----------
 const filas = [];                       // lo que "Entender Mensaje" saco de cada mensaje
 let mensajes = 0, ignorados = 0;
+const botMsgs = [];                     // lo que mando el propio bot (en REAL): se mide aparte, no es "el equipo"
 const reacciones = new Map();           // id del mensaje reaccionado -> [{ ts, emoji }]
 for (const g of grupos.values()) {
   for (const m of porGrupo.get(g.grupo_jid) || []) {
     mensajes++;
     const rx = m.message && m.message.reactionMessage;
     if (rx && rx.key && rx.key.id) { const l = reacciones.get(rx.key.id) || []; l.push({ ts: Number(m.messageTimestamp) * 1000, emoji: String(rx.text || '') }); reacciones.set(rx.key.id, l); continue; }
-    if (String(m.key.id).startsWith('3EB0') && m.key.fromMe) continue;       // lo que escribio el propio bot
+    if (String(m.key.id).startsWith('3EB0') && m.key.fromMe) { botMsgs.push({ grupo: g, m, ts: Number(m.messageTimestamp) * 1000 }); continue; }  // lo que escribio el propio bot (modo REAL, 10/12)
     const f = entender(g, m);
     if (!f) { ignorados++; continue; }
     filas.push({ grupo: g, fila: f, ts: Number(m.messageTimestamp) * 1000, id: m.key.id });
@@ -298,7 +312,7 @@ const previasCaptures = (avisos || []).filter(a => /➡️ en Captures USDT/.tes
 const gCapt = [...grupos.values()].find(g => /captur/i.test(g.nombre));
 const huellaDe = m => { const s = ((m.message || {}).imageMessage || {}).fileSha256; return !s ? '' : typeof s === 'string' ? s : Buffer.from(Object.values(s)).toString('base64'); };
 const enCaptures = new Map();             // huella -> minuto en que el equipo la paso
-if (gCapt) for (const m of porGrupo.get(gCapt.grupo_jid) || []) { const h = huellaDe(m); if (h && !enCaptures.has(h)) enCaptures.set(h, Number(m.messageTimestamp) * 1000); }
+if (gCapt) for (const m of porGrupo.get(gCapt.grupo_jid) || []) { if (String(m.key.id).startsWith('3EB0') && m.key.fromMe) continue; const h = huellaDe(m); if (h && !enCaptures.has(h)) enCaptures.set(h, Number(m.messageTimestamp) * 1000); }
 const fotosCli = deClientes.filter(x => x.fila.tipo === 'captura' && !((x.fila.datos || {}).registros || []).length).map(x => {
   const h = String((x.fila.datos || {}).foto_sha || '');
   const tEq = h ? enCaptures.get(h) : undefined;
@@ -419,11 +433,27 @@ try {
   }
 } catch (e) { errores = null; }
 
+// ---------- MODO REAL (10/12): lo que publico el bot de verdad y si la operadora tambien lo paso a mano (doble) ----------
+const esStk = m => !!(m.message && m.message.stickerMessage);
+const botEnBancos = botMsgs.filter(b => b.grupo.tipo === 'destino' && !/captur/i.test(b.grupo.nombre)).map(b => {
+  // (el lector ignora lo que manda el propio bot: se lee como si lo hubiera escrito otro)
+  const f = entender(b.grupo, Object.assign({}, b.m, { key: Object.assign({}, b.m.key, { fromMe: false, id: "BOT" + b.m.key.id }) })); const regs = (((f || {}).datos || {}).registros || []).filter(r => r.tipo === 'rst' || r.tipo === 'rct');
+  return Object.assign(b, { regs, cods: regs.flatMap(r => codsDe(r)) });
+}).filter(b => b.regs.length);
+const botEnCaptures = botMsgs.filter(b => /captur/i.test(b.grupo.nombre));
+const botAClientes = botMsgs.filter(b => b.grupo.tipo === 'cliente');
+// doble = el equipo paso a mano un RST con los mismos codigos, 8 h antes o despues de la publicacion del bot
+const dobles = botEnBancos.filter(b => b.cods.length && enBancos.some(y => Math.abs(y.ts - b.ts) <= 8 * 3600000 && rstDe(y).some(r => codsDe(r).some(c => b.cods.includes(c)))));
+// RST de clientes en grupos REAL: ¿los publico el bot? (si solo los paso el equipo, el bot no lo hizo)
+const retirosReal = retiros.filter(x => GRUPOS_REAL.has(x.grupo.grupo_jid) && x.ts >= GRUPOS_REAL.get(x.grupo.grupo_jid));
+const realPorBot = retirosReal.filter(x => { const cods = rstDe(x).flatMap(r => codsDe(r)); return cods.length && botEnBancos.some(b => b.ts >= x.ts - 60000 && b.ts - x.ts <= 8 * 3600000 && b.cods.some(c => cods.includes(c))); });
+const realSoloEquipo = retirosReal.filter(x => !realPorBot.includes(x) && rstDe(x).some(r => publicacionDelEquipo(x, r)));
+
 // ---------- 4) el informe ----------
 const L = [];
 L.push('# Revisión del MAYOR — ' + dia(ahora) + ' ' + hhmm(ahora) + ' (últimas ' + HORAS + ' h)');
 L.push('');
-L.push('> Informe PRIVADO (no se sube a GitHub). Solo informa: no cambia nada del bot. Todo es "qué habría hecho el bot en modo REAL" (hoy está en ENSAYO).');
+L.push('> Informe PRIVADO (no se sube a GitHub). Solo informa: no cambia nada del bot. Casi todo es "qué habría hecho el bot en modo REAL" (simulado); lo que hizo de verdad en los grupos en REAL está en "Modo REAL".');
 L.push('');
 L.push('## Resumen');
 L.push('- Grupos del mayor que el informe mira: **' + grupos.size + '** (' + [...grupos.values()].filter(g => g.tipo === 'cliente').length + ' de clientes, ' + destinosTabla.length + ' de destino). Con mensajes en el período: **' + [...porGrupo.values()].filter(l => l.length).length + '**');
@@ -433,6 +463,17 @@ L.push('- Retiros (RST/RCT/fotos de retiro) escritos por clientes: **' + retiros
 L.push('- Errores en los 3 workflows del mayor (n8n): ' + (errores === null ? '(no se pudo consultar)' : '**' + errores.length + '**' + (errores.length ? ' (' + errores.map(e => e.nombre.replace('Mayor: ', '') + ' #' + e.id + ' ' + e.cuando).join(', ') + ')' : '')));
 L.push('- Pedidos a países (cuentas de beneficiario) escritos por clientes: **' + pedidosRegs.length + '** cuentas en ' + conPedido.length + ' mensajes');
 L.push('- Vistas previas de ENSAYO que salieron en el grupo de avisos: **' + (avisos === null ? '(no se pudo leer)' : previas.length + ' de retiros + ' + previasDePedidos.length + ' de pedidos + ' + previasCaptures.length + ' de fotos de pago + ' + alertasEnsayo.length + ' de alertas') + '**');
+L.push('');
+L.push('## Modo REAL: lo que hizo el bot de verdad');
+if (!GRUPOS_REAL.size) L.push('- (no encontré sql/privado/mayor_real_*.sql: no sé qué grupos están en real)');
+else {
+  L.push('- Grupos de clientes en REAL: **' + GRUPOS_REAL.size + '** (' + [...GRUPOS_REAL].map(([j, t]) => nombreDe(j) + (t > desde ? ' desde las ' + hhmm(t) : '')).join(', ') + ')');
+  L.push('- RST/RCT de clientes en esos grupos (desde que están en real): **' + retirosReal.length + '** → los publicó el bot: **' + realPorBot.length + '** · solo los pasó el equipo (el bot no): **' + realSoloEquipo.length + '**'
+    + (realSoloEquipo.length ? ' (' + realSoloEquipo.map(x => x.grupo.nombre + ' ' + hhmm(x.ts)).join(', ') + ')' : ''));
+  L.push('- Publicaciones del bot en grupos de bancos: **' + botEnBancos.length + '** · también pasadas a mano por el equipo (DOBLES): **' + dobles.length + '**'
+    + (dobles.length ? ' (' + dobles.map(b => b.grupo.nombre + ' ' + hhmm(b.ts)).join(', ') + ')' : ''));
+  L.push('- Del bot a los clientes: **' + botAClientes.filter(b => esStk(b.m)).length + '** stickers y **' + botAClientes.filter(b => !esStk(b.m)).length + '** mensajes · a Captures USDT: **' + botEnCaptures.length + '**');
+}
 L.push('');
 L.push('## Pedidos a países: qué tan bien los lee el bot');
 if (!pedidosRegs.length) L.push('- (ningún pedido en el período)');

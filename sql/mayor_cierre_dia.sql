@@ -1,5 +1,6 @@
 -- MAYOR: REPORTE / CIERRE TOTAL DEL DIA POR BANCO (30/11/2026, pedido de Kelvin).
 -- Se corre UNA vez en Supabase (SQL Editor), DESPUES de sql/mayor_caja_recibido.sql.
+-- 10/12: volver a correrla (agrega n_gastos: el corte muestra los gastos aparte de los RST). No borra nada.
 --
 -- Cuando en el grupo de un banco escriben "reporte del dia" / "cierre del dia" (o "reporte total" / "cierre total"):
 --   1) Suma cada corte del dia (Corte 1 + Corte 2 + Corte 3...) de cortes_cobradores
@@ -84,6 +85,8 @@ corte_banco_por_cobrador as (
          coalesce(nullif(v.cobrado_por, ''), 'sin_cobrador') as cobrador,
          max(nullif(v.cobrado_por_nombre, ''))               as cobrador_nombre,
          count(*)::integer                                   as n_rst,
+         -- (10/12) cuantos de esos son GASTOS (monto negativo, "-70$ gasoil"): el corte los muestra aparte, no como RST
+         (count(*) filter (where public.monto_de_resumen(v.resumen) < 0))::integer as n_gastos,
          coalesce(sum(public.monto_de_resumen(v.resumen)), 0)::numeric(12, 2) as total_usd,
          u.ultimo                                            as ultimo_corte
   from public.vigilancia_rst_mayor v
@@ -97,6 +100,7 @@ corte_banco_por_cobrador as (
 corte_banco_hoy as (
   select grupo_jid,
          sum(n_rst)::bigint                              as n_rst,
+         sum(n_gastos)::bigint                           as n_gastos,
          sum(total_usd)::numeric(12, 2)                  as total_usd,
          max(ultimo_corte)                               as ultimo_corte,
          jsonb_agg(
@@ -104,6 +108,7 @@ corte_banco_hoy as (
              'cobrador', cobrador,
              'nombre', coalesce(cobrador_nombre, cobrador),
              'n_rst', n_rst,
+             'n_gastos', n_gastos,
              'total_usd', total_usd
            ) order by total_usd desc, cobrador asc
          )                                               as cobradores
@@ -126,7 +131,7 @@ select 'banco:' || b.grupo_jid          as clave,
        b.ultimo_corte,
        null::timestamptz                as hasta,
        null::numeric(12, 2)             as debe_entregar,
-       jsonb_build_object('cobradores', b.cobradores) as detalle
+       jsonb_build_object('cobradores', b.cobradores, 'n_gastos', b.n_gastos) as detalle
 from corte_banco_hoy b
 union all
 select 'corte:' || k.mensaje_id         as clave,

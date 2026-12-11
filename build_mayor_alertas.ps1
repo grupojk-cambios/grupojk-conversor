@@ -176,9 +176,9 @@ $nodes = @(
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify(Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
-                    options = @{} }
+                    options = @{ timeout = 60000 } }
     id = 'e3f4a5b6-0007-4d00-8d00-mayoralert007'; name = 'Enviar Alerta'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1056,300)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
+    onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
     credentials = $evoHeaderCred
   },
   [ordered]@{
@@ -191,9 +191,9 @@ $nodes = @(
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify({ number: $("Armar Alertas").item.json.jid, text: $("Armar Alertas").item.json.texto_sin_cita || $("Armar Alertas").item.json.texto }) }}'
-                    options = @{} }
+                    options = @{ timeout = 60000 } }
     id = 'e3f4a5b6-0009-4d00-8d00-mayoralert009'; name = 'Reenviar sin Cita'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1408,480)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
+    onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
     credentials = $evoHeaderCred
   },
   [ordered]@{

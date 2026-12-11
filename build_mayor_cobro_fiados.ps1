@@ -151,9 +151,9 @@ $nodes = @(
     parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
-                    jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'; options = @{ timeout = 15000 } }
+                    jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'; options = @{ timeout = 60000 } }
     id = 'f4a5b6c7-0004-4e00-8e00-mayorfiado004'; name = '6. Enviar Aviso'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1200,300)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1500; credentials = $evoHeaderCred
+    onError = 'continueRegularOutput'; retryOnFail = $false; credentials = $evoHeaderCred
   }
 )
 

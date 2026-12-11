@@ -805,6 +805,25 @@ function piezaPedidoDe(b){
   return null;
 }
 
+// ---------- ABONO EN EFECTIVO entregado a alguien del equipo (Kelvin, 10/12) ----------
+// "Ya te dejé con Ana 300$", "Entrega Rosa 50$", "le entregué a Rosa 100$": el cliente le dio el efectivo a una persona de JK.
+// Es un ABONO (como la foto de un pago): sticker "Abono recibido, gracias", se pasa a Captures USDT con su nombre y suma al saldo.
+// Corto, con UN monto en $ y sin cuentas, correos ni billeteras (eso seria un pedido). No es la plantilla de MONEY ("monto de entrega").
+function abonoEfectivoDe(b){
+  b = String(b || '');
+  if (/[?¿]/.test(b) || b.length > 120 || b.split('\n').filter(l => l.trim()).length > 3) return null;
+  if (/requisitos|monto de entrega|a entregar|recibe|envia|ciudad|cedula|\bci\b/.test(b)) return null;
+  if (numerosLargos(b).length || correosDe(b).length || billeteraDe(b)) return null;
+  const NO = /^(?:el|la|los|las|tu|su|mi|usted|ustedes|ella|todo|eso|esto|ese|esa|una|uno|un|que|para|por|del|dolares|usd|usdt|efectivo|cash|plata|dinero)$/;
+  const m = b.match(/\b(?:ya\s+)?(?:(?:te|le|se)\s+)?(?:lo\s+|los\s+)?(?:deje|dejamos|dejo|entregue|entregamos|entrego)\s+(?:con|a)\s+(?:la\s+|el\s+|tu\s+|su\s+)?(?:sra\.?\s+|senora\s+|sr\.?\s+)?([a-zñ]{3,})\b/)
+         || b.match(/^\s*(?:entrega(?:do|da)?|entregue)\s+(?:a\s+|con\s+)?([a-zñ]{3,})\b/);
+  if (!m || NO.test(m[1])) return null;
+  const mon = extraerMontos(b);
+  const usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
+  if (!(usd > 0) || mon.local !== null) return null;
+  return { monto_usd: usd, quien: m[1].charAt(0).toUpperCase() + m[1].slice(1) };
+}
+
 // ---------- armar la fila ----------
 const nombreGrupo = String(grupo.nombre || '');
 const clienteNombre = nombreGrupo.replace(/[^\p{L}\p{N} .'-]/gu, ' ').replace(/\b(pedidos?|jk|kelvin)\b/gi, ' ').replace(/[-/]+/g, ' ').replace(/\s+/g, ' ').trim() || nombreGrupo;
@@ -873,7 +892,9 @@ if (grupo.tipo === 'tasas'){
     const q = preguntaDe(b);
     if (q){ fila.tipo = 'pregunta'; fila.datos = Object.assign(fila.datos, q); }
     // Un pedazo de pedido (un monto suelto o un correo suelto) queda tipo 'otro' con datos.pieza (la tabla no acepta otros tipos).
-    const pz = (grupo.tipo === 'cliente') ? piezaPedidoDe(b) : null;
+    const ae = (grupo.tipo === 'cliente' && fila.tipo === 'otro') ? abonoEfectivoDe(b) : null;
+    if (ae) fila.datos.abono_efectivo = ae;                        // (10/12) no es un pedazo de pedido: es un abono en efectivo
+    const pz = (grupo.tipo === 'cliente' && !ae) ? piezaPedidoDe(b) : null;
     if (pz && fila.tipo === 'otro') fila.datos.pieza = pz;
   }
 }
@@ -1046,7 +1067,7 @@ if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabece
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 // Anular un pago que reboto/no cayo o un pedido cancelado citandolo (Kelvin/operadora, 01/12):
 if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimiento', cabecera: cabeceraCliente } }];
-if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
+if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
@@ -1126,6 +1147,8 @@ const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
 // Kelvin, 10/12: al PUBLICAR un pedido en el grupo del pais va "Pedido aprobado" (como en el detal); "Pedido pagado" es para
 // despues, cuando se le devuelve al cliente el capture del pago hecho.
 const STICKER_APROBADO = '__STICKER_BASE__sticker-pedido-aprobado.webp';
+// Abono en EFECTIVO entregado a alguien del equipo ("Ya te dejé con Ana 300$", Kelvin 10/12).
+const STICKER_ABONO = '__STICKER_BASE__sticker-abono-recibido-gracias.webp';
 // Despues del "sí" a "¿Su retiro es de Guayaquil?" (no puso el banco), un recordatorio. Si en 7 dias ya van VECES_OBLIGATORIO
 // retiros suyos sin el nombre del banco (contando este), el recordatorio es mas firme (pedido de Kelvin, 27/11).
 const TEXTO_PONER_BANCO = 'Por favor, siempre colócale el nombre del banco.';
@@ -2275,6 +2298,24 @@ else if (grupo.tipo === 'cliente'){
       fotoNota = ped ? '🪪 Llegó la foto de la cédula del pedido en efectivo (MONEY) de las ' + horaEcu(ped.fecha_mensaje) + '.' : '🪪 La foto es una cédula (¿de un pedido en efectivo?).';
     }
   }
+  // ---------- ABONO EN EFECTIVO entregado a alguien del equipo (Kelvin, 10/12) ----------
+  // "Ya te dejé con Ana 300$": sticker "Abono recibido, gracias" al cliente, el abono pasa a Captures USDT con el nombre del
+  // cliente (como la foto de un pago) y suma al saldo. Un proveedor no lleva saldo ni Captures.
+  const abonoEf = (!regs.length && fila.tipo !== 'captura' && !PROVEEDOR && datos.abono_efectivo && datos.abono_efectivo.monto_usd > 0) ? datos.abono_efectivo : null;
+  if (abonoEf){
+    const NOMBRE = nombre.toUpperCase();
+    const det = fmt2(abonoEf.monto_usd) + '$ en efectivo, entregado a ' + abonoEf.quien;
+    envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_ABONO, vista: '➡️ al cliente: sticker "Abono recibido, gracias"' });
+    if (CAPTURES){
+      const t = NOMBRE + '\n💵 Efectivo: ' + fmt2(abonoEf.monto_usd) + '$ (entregado a ' + abonoEf.quien + ')';
+      envios.push({ etapa: 'captures', tipo: 'texto', jid: CAPTURES.jid, texto: t, vista: '➡️ en Captures USDT:\n' + t });
+    } else {
+      const aviso = '⚠️ ' + nombre + ' abonó ' + det + ', pero no encontré el grupo Captures USDT en la tabla: anótalo tú.';
+      envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+    }
+    anotar('pago', null, abonoEf.monto_usd, 'efectivo entregado a ' + abonoEf.quien);
+    if (!estadoFila) estadoFila = 'a_captures';
+  }
   // ---------- NO PUSO EL NOMBRE DEL BANCO (27/11) ----------
   // Cada RST sin el nombre del banco (el de "¿es de Guayaquil?" y el de "¿de qué banco es?") se anota (7 dias). Cuando el
   // cliente contesta "sí" a "¿Su retiro es de Guayaquil?" y se publica, se le deja el recordatorio: "Por favor, siempre colócale
@@ -2813,21 +2854,26 @@ else if (grupo.tipo === 'cliente'){
     const det = (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
     const listaCob = Array.isArray(det.cobradores) ? det.cobradores : [];
     const sufDesde = CORTE.ultimo_corte ? ' (desde el corte ' + desdeCorte(CORTE.ultimo_corte) + ')' : '';
+    // (10/12) Los GASTOS ("-70$ gasoil") se cuentan aparte: "(2 RST + 1 gasto)", no "(3 RST)". n_gastos sale de caja_consulta
+    // (sql/mayor_cierre_dia.sql); si la vista todavia no lo trae, queda como antes.
+    const cuantos = (nTot, nGas) => { nTot = Number(nTot) || 0; nGas = Math.min(Number(nGas) || 0, nTot); const nR = nTot - nGas; const p = [];
+      if (nR || !nGas) p.push(nR + ' RST'); if (nGas) p.push(nGas + (nGas === 1 ? ' gasto' : ' gastos')); return p.join(' + '); };
     let texto = '';
     if (!n){
-      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + ': no hay RST cobrados hoy' + (CORTE.ultimo_corte ? ' desde el corte ' + desdeCorte(CORTE.ultimo_corte) : '') + '.';
+      // (Kelvin, 10/12: "=0 no hay cobros en este corte"; antes decia "no hay RST cobrados hoy" aunque ya hubiera cortes ese dia)
+      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + (CORTE.ultimo_corte ? ' (desde el corte ' + desdeCorte(CORTE.ultimo_corte) + ')' : '') + ' = 0$: no hay cobros en este corte.';
     } else if (listaCob.length > 0){
       const ls = ['✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ':'];
       for (const c of listaCob){
         const nom = String(c.nombre || c.cobrador || 'Cobrador').trim();
         const cm = Math.round((Number(c.total_usd) || 0) * 100) / 100;
         const cn = Number(c.n_rst) || 0;
-        ls.push('• ' + nom + ': ' + fmt2(cm) + '$ (' + cn + ' RST)');
+        ls.push('• ' + nom + ': ' + fmt2(cm) + '$ (' + cuantos(cn, c.n_gastos) + ')');
       }
-      ls.push('Total corte: ' + fmt2(total) + '$ (' + n + ' RST)');
+      ls.push('Total corte: ' + fmt2(total) + '$ (' + cuantos(n, det.n_gastos) + ')');
       texto = ls.join('\n');
     } else {
-      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ': ' + fmt2(total) + '$ (' + n + ' RST).';
+      texto = '✂️ Corte ' + bancoNom + ' hasta ' + cuando(hasta) + sufDesde + ': ' + fmt2(total) + '$ (' + cuantos(n, det.n_gastos) + ').';
     }
     // (los GASTOS ya vienen restados: van en negativo, 03/12) Si en este corte solo hay gastos (total en 0 o menos), NO se cierra: el
     // gasto pasa al proximo corte, como lo hace el cobrador ("-11$" a las 2:51 pm lo resto en su reporte de la noche: 1.140 - 11 = 1.129).
@@ -3641,9 +3687,9 @@ $nodes = @(
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify($json.tipo === "sticker" ? { number: $json.jid, sticker: $json.sticker } : $json.tipo === "imagen" ? { number: $json.jid, mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ($json.caption || ""), fileName: "pago.jpg" } : Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
-                    options = @{} }
+                    options = @{ timeout = 60000 } }
     id = 'c1d2e3f4-0014-4b00-8b00-mayor0000014'; name = 'Enviar'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3432,300)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
+    onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
     credentials = $evoHeaderCred
   },
   [ordered]@{
@@ -3658,9 +3704,9 @@ $nodes = @(
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify({ number: $("Decidir Publicacion").item.json.jid, text: $("Decidir Publicacion").item.json.texto }) }}'
-                    options = @{} }
+                    options = @{ timeout = 60000 } }
     id = 'c1d2e3f4-0016-4b00-8b00-mayor0000016'; name = 'Reenviar sin Cita'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3784,480)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
+    onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
     credentials = $evoHeaderCred
   },
   [ordered]@{

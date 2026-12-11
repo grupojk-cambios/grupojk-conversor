@@ -153,7 +153,7 @@
                                          "specifyBody":  "json",
                                          "jsonBody":  "={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}",
                                          "options":  {
-                                                         "timeout":  15000
+                                                         "timeout":  60000
                                                      }
                                      },
                       "id":  "f4a5b6c7-0004-4e00-8e00-mayorfiado004",
@@ -165,9 +165,7 @@
                                        300
                                    ],
                       "onError":  "continueRegularOutput",
-                      "retryOnFail":  true,
-                      "maxTries":  2,
-                      "waitBetweenTries":  1500,
+                      "retryOnFail":  false,
                       "credentials":  {
                                           "httpHeaderAuth":  {
                                                                  "id":  "70cMtifwmTdIqY1l",

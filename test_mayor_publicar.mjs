@@ -1271,7 +1271,7 @@ console.log('=== 24) CORTE DEL COBRADOR: "corte hasta aqui" en el grupo del banc
       'con 1 cobrador y corte anterior: muestra desde el corte anterior + cobrador + total', '-> ' + JSON.stringify(p.envios[0].texto));
   chk(/^🧪 ENSAYO — PICHINCHA\n/.test(p.envios[0].texto), 'el encabezado de la vista previa es el grupo del banco', '-> ' + JSON.stringify(p.envios[0].texto.split(SALTO)[0]));
   p = corte('dame el corte por favor', { corte: {} });
-  chk(/no hay RST cobrados hoy/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.cortes || []).length, 'sin nada cobrado hoy desde el ultimo corte: lo dice y no guarda corte vacio', '-> ' + JSON.stringify(p.envios[0].texto));
+  chk(/ = 0\$: no hay cobros en este corte\.$/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.cortes || []).length, 'sin nada cobrado hoy desde el ultimo corte: lo dice y no guarda corte vacio', '-> ' + JSON.stringify(p.envios[0].texto));
   p = corte('corte hasta aqui', { corte: { cobrador: PICH.grupo_jid, n_rst: 3, total_usd: 600 }, modo: 'real', grupo: Object.assign({}, PICH, { publicar: true }) });
   const b = p.envios.filter(e => e.jid === PICH.grupo_jid);
   chk(b.length === 1 && b[0].citar && /^✂️ Corte PICHINCHA hasta/.test(b[0].texto), 'en modo REAL (y el grupo con publicar): se le contesta en su grupo, citando su mensaje', '-> ' + JSON.stringify(p.envios.map(e => [e.jid, e.texto])));
@@ -2279,6 +2279,49 @@ console.log('=== 43) PEDIDOS "COMO EN REAL" PERO EN ENSAYO (Kelvin, 10/12): publ
   // 7) en un grupo en ENSAYO (publicar = false) se ve igual la vista previa "🤖 En real"
   q = correr(PED, CON(Object.assign({ grupo: G({ publicar: false }) }, SALDO([mov('pago', 200, 'RST Pichincha')]))));
   chk(q.envios.every(e => e.jid === AVISOS) && /🤖 En real: lo PUBLICA en BINANCE/.test(vistas(q)), 'grupo en ensayo: misma vista previa "🤖 En real"');
+}
+
+console.log('');
+console.log('=== 44) REVISION DEL 10/12: ABONO EN EFECTIVO entregado a alguien del equipo y el corte cuenta los GASTOS aparte ===');
+{
+  // 1) el lector
+  const ae = t => (((entender(t) || {}).datos) || {}).abono_efectivo || null;
+  const pz = t => (((entender(t) || {}).datos) || {}).pieza || null;
+  let a = ae('Ya te dejé con Ana 300$');
+  chk(a && a.monto_usd === 300 && a.quien === 'Ana' && !pz('Ya te dejé con Ana 300$'), '"Ya te dejé con Ana 300$": abono en efectivo de 300$ a Ana (y ya no es un pedazo de pedido)', '-> ' + JSON.stringify(a));
+  a = ae('Entrega Rosa 50$');
+  chk(a && a.monto_usd === 50 && a.quien === 'Rosa', '"Entrega Rosa 50$": abono de 50$', '-> ' + JSON.stringify(a));
+  a = ae('le entregué a Rosa 120 dolares');
+  chk(a && a.monto_usd === 120, '"le entregué a Rosa 120 dolares": abono de 120$', '-> ' + JSON.stringify(a));
+  for (const t of ['Pedido USDT 300$', 'Te pase 1000 $ total', 'Monto de entrega: $100', 'le deje con usted 100$', 'Ya te deje con Ana?', 'Ya te deje con Ana', 'Entrega Rosa 50.000 pesos'])
+    chk(!ae(t), 'NO es abono en efectivo: "' + t + '"');
+  // 2) lo que hace (REAL): sticker "Abono recibido, gracias", texto a Captures con el nombre, y suma al saldo
+  const CAPT = { grupo_jid: '120363000000000099@g.us', nombre: 'Captures USDT', tipo: 'destino', activo: true };
+  const CONC = extra => Object.assign({ destinos: DESTINOS.concat([CAPT]), saldo: { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy: [] } } }, extra || {});
+  let p = correr('Ya te dejé con Ana 300$', CONC({ modo: 'real' }));
+  const st = sticker(p), cap = p.envios.filter(e => e.etapa === 'captures');
+  chk(p.pasa && st.length === 1 && /sticker-abono-recibido-gracias\.webp$/.test(st[0].sticker) && st[0].jid === GRUPO.grupo_jid,
+      'REAL: al cliente le llega el sticker "Abono recibido, gracias"', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.tipo, e.jid])));
+  chk(cap.length === 1 && cap[0].jid === CAPT.grupo_jid && cap[0].tipo === 'texto' && /^CLIENTE PRUEBA\n💵 Efectivo: 300\$ \(entregado a Ana\)$/.test(cap[0].texto),
+      '...y a Captures USDT: "CLIENTE PRUEBA / 💵 Efectivo: 300$ (entregado a Ana)"', '-> ' + JSON.stringify(cap.map(e => e.texto)));
+  chk(p.envios.flatMap(e => e.movimientos || []).some(m => m.tipo === 'pago' && m.monto_usd === 300 && m.forma === null && /efectivo entregado a Ana/.test(m.detalle)), '...y el abono suma al saldo (pago de 300$)');
+  // ENSAYO: nada sale al cliente ni a Captures
+  p = correr('Ya te dejé con Ana 300$', CONC());
+  chk(p.envios.every(e => e.jid !== CAPT.grupo_jid && e.jid !== GRUPO.grupo_jid) && p.envios.some(e => /sticker "Abono recibido, gracias"/.test(e.texto || '') && /➡️ en Captures USDT:/.test(e.texto || '')),
+      'ENSAYO: solo la vista previa en avisos (sticker + Captures)', '-> ' + JSON.stringify(p.envios.map(e => [e.jid, (e.texto || '').slice(0, 80)])));
+  // PROVEEDOR: nada
+  p = correr('Ya te dejé con Ana 300$', CONC({ modo: 'real', grupo: Object.assign({}, GRUPO, { proveedor: true }) }));
+  chk(!p.pasa || !p.envios.some(e => e.etapa === 'captures' || e.tipo === 'sticker'), 'PROVEEDOR: ni sticker ni Captures');
+  // 3) el corte: los gastos aparte
+  const COB = { tipo: 'destino', nombre: '🪪COBROS💳', grupo_jid: '120363000000000990@g.us', operadora_whatsapp: '593990000003', publicar: false };
+  p = correr('Reporte hasta aquí', { grupo: COB, extra: { numero: '593990000077' }, corte: { cobrador: COB.grupo_jid, n_rst: 4, total_usd: 920, detalle: { n_gastos: 2, cobradores: [
+    { cobrador: '593990000078', nombre: 'Pedro', n_rst: 2, n_gastos: 0, total_usd: 990 }, { cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 2, n_gastos: 2, total_usd: -70 }] } } });
+  let t = (p.envios[0] || {}).texto || '';
+  chk(/Pedro: 990\$ \(2 RST\)/.test(t) && /Juan Carlos: -70\$ \(2 gastos\)/.test(t) && /Total corte: 920\$ \(2 RST \+ 2 gastos\)/.test(t), 'corte: "Juan Carlos: -70$ (2 gastos)" y "Total corte: 920$ (2 RST + 2 gastos)"', '-> ' + JSON.stringify(t));
+  p = correr('Reporte hasta aquí', { grupo: COB, extra: { numero: '593990000077' }, corte: { cobrador: COB.grupo_jid, n_rst: 3, total_usd: 300, detalle: { n_gastos: 1, cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 3, n_gastos: 1, total_usd: 300 }] } } });
+  chk(/Juan Carlos: 300\$ \(2 RST \+ 1 gasto\)/.test((p.envios[0] || {}).texto || ''), '...un gasto: "(2 RST + 1 gasto)"');
+  p = correr('Reporte hasta aquí', { grupo: COB, extra: { numero: '593990000077' }, corte: { cobrador: COB.grupo_jid, n_rst: 4, total_usd: 1129, detalle: { cobradores: [{ cobrador: '593990000077', nombre: 'Juan Carlos', n_rst: 4, total_usd: 1129 }] } } });
+  chk(/Juan Carlos: 1129\$ \(4 RST\)/.test((p.envios[0] || {}).texto || ''), '...sin n_gastos (la vista vieja): queda como antes');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
