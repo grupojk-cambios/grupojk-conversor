@@ -2324,5 +2324,104 @@ console.log('=== 44) REVISION DEL 10/12: ABONO EN EFECTIVO entregado a alguien d
   chk(/Juan Carlos: 1129\$ \(4 RST\)/.test((p.envios[0] || {}).texto || ''), '...sin n_gastos (la vista vieja): queda como antes');
 }
 
+console.log('=== 45) LA SUMA DEL COBRADOR vs LA DEL BOT (Kelvin, 10/12): avisa en avisos solo si NO cuadra ===');
+{
+  const PICH = Object.assign({}, BANCO_GRUPO, { publicar: false });
+  const JC = '593990000077', OTRO = '593990000088';
+  // la hora del PROXIMO mensaje de prueba (evento() usa messageTimestamp = 1795000000 + n) y un mensaje reciente del grupo "min" minutos antes
+  const tSig = () => (1795000000 + n + 1) * 1000;
+  const hace = (min, texto, extra) => Object.assign({ id: Math.round(min * 1000) + 1, mensaje_id: 'R' + texto.replace(/\W/g, '') + min, fecha_mensaje: new Date(tSig() - min * 60000).toISOString(),
+                                                    autor_rol: 'otro', autor_numero: JC, tipo: 'otro', texto, datos: { autor_nombre: 'Juan Carlos' } }, extra || {});
+  const corteBot = (fila, total, extra) => Object.assign({ tipo: 'corte', mensaje_id: fila.mensaje_id, t: Date.parse(fila.fecha_mensaje), dia: fila.fecha_mensaje.slice(0, 10),
+                                                          autor: '990000077', banco: 'PICHINCHA', hora: '6:39 pm', total, n: 3, detalle: '3 RST' }, extra || {});
+  // (el reloj de la prueba = la hora del mensaje: el bot descarta lo anotado hace mas de 18 h)
+  const suma = (texto, o) => correr(texto, Object.assign({ grupo: PICH, extra: { numero: JC }, hora: new Date(tSig()).toISOString() }, o || {}));
+  const avisos = r => r.envios.filter(e => /NO CUADRA/.test(e.texto || ''));
+  // 1) la suma que contesta el corte
+  let C1 = hace(1, 'Corte');
+  let p = suma('1.490$ ✅🚛', { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1490)] } });
+  chk(p.pasa && !p.envios.length, 'la suma de Juan Carlos CUADRA con la del bot: no se dice nada', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  C1 = hace(1, 'Corte');
+  p = suma('1.500$ ✅🚛', { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1490)] } });
+  let t = (avisos(p)[0] || {}).texto || '';
+  console.log('     ' + t.split(SALTO).join(SALTO + '     '));
+  chk(/⚠️ El corte de PICHINCHA \(6:39 pm\) NO CUADRA:\n• Bot: 1490\$ \(3 RST\)\n• Alguien escribió: 1500\$\nDiferencia: 10\$ \(el cobrador tiene más\)\. Revisen qué RST falta o sobra\./.test(t),
+      'NO cuadra: aviso con la suma del bot, la del cobrador y la diferencia', '-> ' + JSON.stringify(t));
+  chk(p.envios.every(e => e.jid === AVISOS), '...y solo en avisos (al cobrador no se le dice nada)');
+  // 2) los formatos del cobrador
+  for (const [txt, v] of [['2,160$', '2160'], ['2.581,25$ ✅🚛', '2581.25'], ['6,126.25$$ ✅', '6126.25'], ['311.25$', '311.25'], ['✅ 950$', '950'], ['$500', '500']]) {
+    C1 = hace(1, 'Corte');
+    p = suma(txt, { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1)] } });
+    chk(new RegExp('escribió: ' + v.replace('.', '\\.') + '\\$').test((avisos(p)[0] || {}).texto || ''), 'formato "' + txt + '" = ' + v, '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  }
+  // 3) lo que NO es la suma del cobrador
+  for (const txt of ['140$ Luis', '-6$', '-4$ Dario', '500 300$', 'Corte', '1490']) {
+    C1 = hace(1, 'Corte');
+    chk(!avisos(suma(txt, { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1)] } })).length, '"' + txt + '" no es su suma');
+  }
+  C1 = hace(1, 'Corte');
+  chk(!suma('1.500$', { extra: { fromMe: true, numero: '' }, recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1)] } }).pasa, 'lo de Kelvin no es la suma de un cobrador');
+  chk(!correr('1.500$ ✅', { extra: { numero: JC } }).envios.some(e => /NO CUADRA/.test(e.texto || '')), 'en el grupo de un CLIENTE no es la suma de un cobrador');
+  // 4) cual corte contesta
+  C1 = hace(1, 'Corte');
+  chk(!avisos(suma('1.500$', { recientes: [C1] })).length, 'si el bot no anoto ese corte (llego antes de guardarse): no compara');
+  C1 = hace(1, 'Corte', { autor_numero: OTRO });
+  chk(!avisos(suma('1.500$', { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1490, { autor: '990000088' })] } })).length, 'el corte lo pidio OTRO cobrador: no compara');
+  C1 = hace(3, 'Corte');
+  let S1 = hace(2, '1.490$ ✅🚛');
+  chk(!avisos(suma('2,490$ ✅', { recientes: [C1, S1], sinBanco: { cortesBot: [corteBot(C1, 1490)] } })).length, 'la 2da suma despues del corte (ej. el total del dia) no se compara con el corte');
+  C1 = hace(25, 'Corte');
+  chk(!avisos(suma('1.500$', { recientes: [C1], sinBanco: { cortesBot: [corteBot(C1, 1490)] } })).length, 'un corte de hace mas de 20 min: no compara');
+  // dos "corte" seguidos sin suma en medio: su suma es la de los dos
+  C1 = hace(3, 'Corte'); let C2 = hace(2, 'Corte');
+  const dos = { recientes: [C1, C2], sinBanco: { cortesBot: [corteBot(C1, 1490), corteBot(C2, 0, { n: 0, detalle: 'no hay cobros en este corte' })] } };
+  chk(!avisos(suma('1.490$', dos)).length, 'dos "corte" seguidos (1490 + 0): la suma 1.490$ cuadra');
+  C1 = hace(3, 'Corte'); C2 = hace(2, 'Corte');
+  t = (avisos(suma('1.600$', { recientes: [C1, C2], sinBanco: { cortesBot: [corteBot(C1, 1490), corteBot(C2, 0, { n: 0 })] } }))[0] || {}).texto || '';
+  chk(/Bot: 1490\$ \(2 cortes: 1490\$ \+ 0\$\)/.test(t), '...y si no cuadra lo dice', '-> ' + JSON.stringify(t));
+  // un corte de SOLO GASTOS: el cobrador los resta de su corte anterior ("3.620$" y despues "3.615$")
+  const gastos = () => { const C0 = hace(60, 'Reporte'), S0 = hace(59, '3,620$ ✅🚛'), G = hace(2, 'Reporte');
+    return { recientes: [C0, S0, G], sinBanco: { cortesBot: [corteBot(C0, 3620, { n: 6 }), corteBot(G, -5, { n: 1, detalle: '1 gasto' })] } }; };
+  chk(!avisos(suma('3.615$ ✅🚛', gastos())).length, 'corte de solo gastos (-5$): 3620 - 5 = 3615 cuadra');
+  t = (avisos(suma('3.700$', gastos()))[0] || {}).texto || '';
+  chk(/Bot: 3615\$ \(corte anterior 3620\$ - 5\$ de gastos\)/.test(t), '...y si no cuadra muestra la cuenta', '-> ' + JSON.stringify(t));
+  // 5) el CIERRE DEL DIA
+  const cierreBot = (fila, total, extra) => corteBot(fila, total, Object.assign({ tipo: 'cierre', hora: '', detalle: 'RST cobrados hoy: 8' }, extra || {}));
+  let X = hace(1, 'Cierre del día');
+  chk(!avisos(suma('3,220$ ✅', { recientes: [X], sinBanco: { cortesBot: [cierreBot(X, 3220)] } })).length, 'cierre: el total del cobrador cuadra');
+  X = hace(1, 'Cierre del día');
+  t = (avisos(suma('3,300$ ✅', { recientes: [X], sinBanco: { cortesBot: [cierreBot(X, 3220)] } }))[0] || {}).texto || '';
+  chk(/⚠️ El cierre del día de PICHINCHA NO CUADRA:\n• Bot: 3220\$ \(RST cobrados hoy: 8\)\n• Alguien escribió: 3300\$/.test(t), 'cierre: si no cuadra, avisa', '-> ' + JSON.stringify(t));
+  X = hace(1, 'Cierre del día');
+  chk(!avisos(suma('3,300$ ✅', { recientes: [X], sinBanco: { cortesBot: [cierreBot(X, 3220, { yaComparado: true })] } })).length, 'cierre ya comparado con la suma de antes: no compara otra vez');
+  X = hace(1, 'Cierre del día', { autor_rol: 'kelvin', autor_numero: null });
+  chk(avisos(suma('3,300$ ✅', { recientes: [X], sinBanco: { cortesBot: [cierreBot(X, 3220, { autor: '', equipo: true })] } })).length === 1, 'cierre pedido por Kelvin: vale la suma de cualquier cobrador');
+  // el cierre en si: anota su suma y compara la que el cobrador escribio ANTES de pedirlo (no la que contesto un corte)
+  const CIERRE = (rst) => ({ corte: { n_rst: 8, total_usd: rst, detalle: { cortes: [{ n: 1, hora: '18:39', cobrador: 'Juan Carlos', total: 2490, n_rst: 8 }], suma_cortes: 2490, sin_cortar_usd: 0, sin_cortar_rst: 0, rst_dia_usd: rst, rst_dia_n: 8 } } });
+  const antesDelCierre = () => ({ recientes: [hace(8, 'Corte'), hace(7.9, '500$ ✅🚛'), hace(3, '2,490$ ✅')] });
+  p = suma('Corte del día', Object.assign(antesDelCierre(), CIERRE(2490)));
+  const rs = p.envios.flatMap(e => e.redisSet || []).filter(r => r.clave === 'sinBanco:' + PICH.grupo_jid);
+  const cb = rs.length ? JSON.parse(rs[rs.length - 1].valor).cortesBot : [];
+  chk(!avisos(p).length && /CIERRE DEL DÍA/.test(p.envios[0].texto) && cb.length === 1 && cb[0].tipo === 'cierre' && cb[0].total === 2490 && cb[0].yaComparado === true,
+      'cierre: el total que escribio antes ("2,490$") cuadra; el bot anota su suma (ya comparada)', '-> ' + JSON.stringify(cb));
+  p = suma('Corte del día', Object.assign(antesDelCierre(), CIERRE(2400)));
+  t = p.envios[0].texto;
+  chk(/CIERRE DEL DÍA[\s\S]*⚠️ El cierre del día de PICHINCHA NO CUADRA:\n• Bot: 2400\$ \(RST cobrados hoy: 8\)\n• Juan Carlos escribió: 2490\$/.test(t), '...y si no cuadra, el aviso va despues del cierre', '-> ' + JSON.stringify(t));
+  p = suma('Cierre del día', Object.assign({ recientes: [hace(9, 'Corte'), hace(8, '300$ ✅🚛')] }, CIERRE(600)));
+  const cb2 = JSON.parse((p.envios.flatMap(e => e.redisSet || []).filter(r => r.clave === 'sinBanco:' + PICH.grupo_jid).pop() || { valor: '{}' }).valor).cortesBot || [];
+  chk(!avisos(p).length && cb2.length === 1 && !cb2[0].yaComparado, 'cierre: la suma que contesto un corte ("300$") no es el total del dia: espera la que venga', '-> ' + JSON.stringify(cb2));
+  // 6) el corte anota su suma (tambien el de 0$)
+  p = suma('Corte', { corte: { cobrador: PICH.grupo_jid, n_rst: 3, total_usd: 1490, detalle: { cobradores: [{ cobrador: JC, nombre: 'Juan Carlos', n_rst: 3, total_usd: 1490 }] } } });
+  const cb3 = JSON.parse((p.envios.flatMap(e => e.redisSet || []).filter(r => r.clave === 'sinBanco:' + PICH.grupo_jid).pop() || { valor: '{}' }).valor).cortesBot || [];
+  chk(cb3.length === 1 && cb3[0].tipo === 'corte' && cb3[0].total === 1490 && cb3[0].autor === '990000077' && cb3[0].detalle === '3 RST',
+      'el corte anota la suma del bot en sinBanco:<grupo del banco>', '-> ' + JSON.stringify(cb3));
+  p = suma('Corte', { corte: {} });
+  const cb4 = JSON.parse((p.envios.flatMap(e => e.redisSet || []).filter(r => r.clave === 'sinBanco:' + PICH.grupo_jid).pop() || { valor: '{}' }).valor).cortesBot || [];
+  chk(cb4.length === 1 && cb4[0].total === 0, '...tambien el corte de 0$', '-> ' + JSON.stringify(cb4));
+  // 7) "Redis Leer Sin Banco" lee la llave tambien en los grupos de bancos
+  const nodoR = nodo(wf, 'Redis Leer Sin Banco');
+  chk(/\['cliente', 'destino'\]/.test(nodoR.parameters.key), '"Redis Leer Sin Banco" tambien lee en los grupos de bancos');
+}
+
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
