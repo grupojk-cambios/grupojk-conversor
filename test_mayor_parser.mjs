@@ -355,6 +355,17 @@ console.log('=== 12) "$ 100" seguido de "Bs 102185" en la linea siguiente (Adria
       '-> usd=' + r2.monto_usd + ' local=' + r2.monto_local + ' ' + r2.moneda);
 }
 
+console.log('=== 13) "Codig. 871984" con cedula de Guayas (09...) en BOLIVARES EFECTIVO (Yildreth, 11/12) ===');
+{
+  // la cedula de Guayas empieza por 09 (parece un celular) y "Codig." no se reconocia: el RST quedaba como "otro" y no sumaba en el corte
+  const BOL = { tipo: 'destino', nombre: 'BOLIVARES EFECTIVO', grupo_jid: '120363000000000555@g.us', operadora_whatsapp: '593990000003' };
+  for (const cod of ['Codig. 871984', 'Codig 871984', 'Codi: 871984', 'Código 871984', 'Cod. 871984']) {
+    const f = entender(bloque('Produbanco', '', 'Cédula 0912345678', 'Monto $160', cod), { numero: '593990000044' }, BOL);
+    const r = (((f || {}).datos || {}).registros || [])[0] || {};
+    chk(f && f.tipo === 'rst' && r.monto_usd === 160 && ((r.datos || {}).codigos || []).join() === '871984', '"' + cod + '" con cedula 09...: RST de 160$ con su codigo', '-> ' + (f && f.tipo) + ' ' + JSON.stringify(r.datos && r.datos.codigos));
+  }
+}
+
 console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

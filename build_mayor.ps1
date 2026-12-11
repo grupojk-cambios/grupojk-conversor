@@ -535,7 +535,9 @@ function efectivoDe(bloque, b, x){
 }
 
 // ---------- un registro (un bloque del mensaje) ----------
-const RX_ES_RST = /(\brst\b|clave|codigo|\bcod\b|\botp\b|primero|segundo|\bc\.?\s?[12]\s*[:.]|\b[12]\s?(?:er|do)\b)/;
+// (11/12: "Codig. 871984" de Yildreth en BOLIVARES EFECTIVO no se leia como RST: solo valian "codigo" y "cod". Ahora tambien "codi"
+// y "codig", como ya los acepta codigosDe. Con una cedula de Guayas (empieza por 09) no habia otra pista y el RST se perdio del corte.)
+const RX_ES_RST = /(\brst\b|clave|codigo|\bcod(?:i|ig)?\b|\botp\b|primero|segundo|\bc\.?\s?[12]\s*[:.]|\b[12]\s?(?:er|do)\b)/;
 // ---------- RCT: ¿QUE TARJETA se retira? (Kelvin, 10/12: "se necesita saber que tarjeta es la que se va a retirar") ----------
 // El cliente pone el nombre de la persona (la tarjeta), casi siempre entre emojis:
 //   "⚠️⚠️ PICHINCHA ⚠️⚠️ / 🙎🏽‍♂️ LUIS 🙎🏽‍♂️ / Retira con tarjeta / Monto 500$"  (Julio E, 10/12)  -> "LUIS"
