@@ -1910,6 +1910,20 @@ if (motivoHF === 'borrado'){
   if (!RB.relevante || !RB.orig) return [];          // borro un saludo, una foto, algo del equipo o algo viejo: nada
   const o = RB.orig, esPedido = !RB.esRetiro;
   real = (MODO === 'real') && grupo.publicar === true;
+  // (Kelvin, 10/12) Mientras los PEDIDOS esten en ensayo, la pregunta "¿Lo anulamos?" no le llega al cliente y nadie contesta:
+  // un pedido borrado que NO esta pasado en ningun grupo se ANULA solo (sale del saldo y de los que esperan su pago).
+  // Caso real: Julio E mando un pedido de 4100$ por error, lo borro y lo mando de nuevo por 410$; quedaron los dos en el saldo.
+  if (esPedido && !RB.pasado && !(PEDIDOS_MODO === 'real' && real)){
+    const movs = movsDe(o.mensaje_id);
+    anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: o.mensaje_id });
+    filaPendiente = o.id; estadoFila = 'anulado';
+    const nEsp = pedidosEspera.length;
+    pedidosEspera = pedidosEspera.filter(p => p.mensaje_id !== String(o.mensaje_id));
+    if (pedidosEspera.length !== nEsp) redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+    const avisoA = '🗑️ ' + nombre + ' borró un pedido (' + hhmmB(o.fecha_mensaje) + '): ' + (RB.resumen || '') + '\nNo está pasado en ningún grupo: se ANULÓ solo'
+      + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + '.\n(Mientras los pedidos estén en ensayo, al cliente no se le pregunta "¿Lo anulamos?".)';
+    envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoA, vista: avisoA });
+  } else {
   const texto = (esPedido ? TEXTO_BORRADO_PEDIDO : TEXTO_BORRADO_RST).replace('{resumen}', RB.resumen || '');
   // (como los demas pedidos, lo de un PEDIDO en REAL sigue siendo solo vista previa; el de un RST si sale)
   const pend = { estado: 'pregunta', id: o.id, mensaje_id: o.mensaje_id, fecha_mensaje: o.fecha_mensaje, tipo: o.tipo, texto: String(o.texto || '').slice(0, 1500),
@@ -1926,6 +1940,7 @@ if (motivoHF === 'borrado'){
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   const f = fotoComprobante();
   if (f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: '', soloEnsayo: true, vista: '' });
+  }
 }
 else if (!pendiente && respuesta && RB.caso === 'respuesta' && RB.relevante && RB.orig){
   // ---------- EL CLIENTE CONTESTA "¿Lo anulamos?" ----------
@@ -2954,7 +2969,8 @@ if (!real){
   // cliente no se rechace despues como "repetido" (mismo banco y mismo codigo). No se ve desde afuera.
   // Igual 'confirmar_banco' (la pregunta del banco mal escrito) y el 'verificar' de un "no": son los que dicen si el retiro
   // sigue esperando la respuesta. Un "si" en ensayo deja la fila en 'ensayo' (no se publico nada de verdad).
-  const anotar = filaEditada || estadoFila === 'confirmar_banco' || (pendiente && respuesta === 'no');
+  // (y el 'anulado' de un pedido borrado, 10/12: esa fila ya no debe juntarse con otros pedazos ni contar)
+  const anotar = filaEditada || estadoFila === 'confirmar_banco' || (pendiente && respuesta === 'no') || estadoFila === 'anulado';
   // El contador de "sin banco" SI se anota en ensayo: asi la vista previa muestra el recordatorio firme cuando toca.
   const vigFoto = (envios.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
   // La foto que iria a Captures USDT: en ensayo la vista previa sale CON la foto (la vista va en el pie), para ver que se pasaria (08/12).

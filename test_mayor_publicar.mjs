@@ -2072,11 +2072,23 @@ console.log('=== 40) PEDIDO / RST BORRADO: "¿Lo anulamos?" (Fermin, 08/12) ==='
   const fb = entender('', { borrado: true, id: 'ORIG1' });
   chk(fb && fb.mensaje_id === 'BORRADO-ORIG1' && fb.datos.borrado_id === 'ORIG1' && fb.tipo === 'otro', 'el borrado se anota como una fila aparte (BORRADO-<id>)', '-> ' + (fb && fb.mensaje_id));
 
-  // b) ENSAYO, no estaba pasado: vista previa con la pregunta y lo que pasaria con un SI
-  let r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [] });
-  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /Vimos que borraste este pedido: USDT 500\$/.test(r.envios[0].texto) && /ya fue anotado para despacharte\. ¿Lo anulamos\?/.test(r.envios[0].texto)
-      && /Si dice SÍ → no lo encuentro pasado/.test(r.envios[0].texto), 'ENSAYO: borro un pedido sin pasar -> vista previa: la pregunta y "se ANULA"', '-> ' + (r.envios[0] || {}).texto);
-  chk(!r.envios[0].redisSet, 'ENSAYO: no se deja la pregunta pendiente (el cliente no la vio)');
+  // b) pedido borrado sin pasar, con los PEDIDOS en ensayo (Kelvin, 10/12): nadie le pregunta al cliente -> se ANULA solo
+  //    (caso Julio E: 4100$ por error, lo borro y lo mando de nuevo por 410$)
+  const SALDO_PED = { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: -500, hoy: [{ id: 1, fecha: hace(30), tipo: 'pedido', forma: 'rst', monto_usd: 500, detalle: 'BINANCE 500', mensaje_id: 'ORIG1' }] } };
+  const ESPERA_B = { veces: [], pagosOtra: [], pedidosEspera: [{ mensaje_id: 'ORIG1', ts: Date.parse(ABIERTO) - 1800000, destino: 'BINANCE', jid: '1@g.us', textos: ['x'] }] };
+  let r = correr('', Object.assign({ extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [], sinBanco: ESPERA_B }, SALDO_PED));
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /borró un pedido \(\d\d:\d\d\): USDT 500\$\nNo está pasado en ningún grupo: se ANULÓ solo \(sale del saldo: pedido 500\$\)/.test(r.envios[0].texto)
+      && !/¿Lo anulamos\? Responde/.test(r.envios[0].texto), 'ENSAYO: borro un pedido sin pasar -> se ANULA solo (sin preguntarle a nadie)', '-> ' + (r.envios[0] || {}).texto);
+  chk(JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'ORIG1' }]) && r.envios[0].fila_id === 501 && r.envios[0].estado_fila === 'anulado',
+      '...sale del saldo y la fila queda "anulado"', '-> ' + JSON.stringify([r.envios[0].anulaciones, r.envios[0].fila_id, r.envios[0].estado_fila]));
+  chk(!(r.envios[0].redisSet || []).some(x => /^borrPend:/.test(x.clave)) && (r.envios[0].redisSet || []).some(x => /^sinBanco:/.test(x.clave) && JSON.parse(x.valor).pedidosEspera.length === 0),
+      '...no queda pregunta pendiente y sale de los pedidos que esperaban su pago');
+  // igual en un grupo en REAL (los RST si son reales, los pedidos no): el aviso sale directo a avisos con la anulacion
+  r = correr('', Object.assign({ modo: 'real', extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [] }, SALDO_PED));
+  chk(r.envios.every(e => e.jid === AVISOS) && r.envios.some(e => /se ANULÓ solo/.test(e.texto || '') && (e.anulaciones || []).length === 1), 'grupo en REAL (pedidos en ensayo): tambien se anula solo, nada al cliente');
+  // cuando los pedidos pasen a real, vuelve la pregunta al cliente
+  r = correr('', Object.assign({ modo: 'real', pedidosModo: 'real', extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [] }, SALDO_PED));
+  chk(!r.envios.some(e => e.anulaciones) && /Si dice SÍ → no lo encuentro pasado/.test(textos(r)), '(con PEDIDOS_MODO real: NO se anula solo, se pregunta "¿Lo anulamos?")');
 
   // c) ENSAYO, ya pasado en el grupo de Binance y con su comprobante: la vista previa sale con la foto del comprobante
   r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [OTRA_FOTO, COMP, PASADO], fotoComp: true });
