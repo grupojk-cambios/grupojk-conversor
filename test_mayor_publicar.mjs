@@ -111,6 +111,8 @@ function correr(texto, opciones) {
     let codigo = code('Decidir Publicacion');
     // (el modo de la prueba no depende del modo con que se construyo el workflow: sin "modo", es ensayo)
     codigo = codigo.replace(/const MODO = '\w+'/, "const MODO = '" + (o.modo || 'ensayo') + "'");
+    // (y los pedidos, con su propio interruptor: 10/12, "como en real pero en ensayo")
+    if (o.pedidosModo) codigo = codigo.replace(/const PEDIDOS_MODO = '\w+'/, "const PEDIDOS_MODO = '" + o.pedidosModo + "'");
     const envios = pasa ? new Function('$', codigo)($).map(i => i.json) : [];
     return { fila, pasa, envios };
   } finally { Date.now = real; }
@@ -2173,6 +2175,98 @@ console.log('=== 42) CONTABILIDAD (Kelvin, 10/12): plantilla de efectivo de Ana,
   chk(rp.envios.length >= 1 && !rp.envios.some(e => (e.movimientos || []).length), 'PROVEEDOR: su RST se ve, pero no se anota en el saldo');
   chk(!correr('', { grupo: PROV, foto: { tipo: 'comprobante', monto: 100, moneda: 'USD' }, extra: { imagen: true } }).pasa, 'PROVEEDOR: su foto no se trata como el pago de un cliente');
   chk(!correr('', { grupo: PROV, extra: { borrado: true, id: 'X9' } }).pasa, 'PROVEEDOR: sus borrados no se preguntan');
+}
+
+console.log('=== 43) PEDIDOS "COMO EN REAL" PERO EN ENSAYO (Kelvin, 10/12): publicar, sticker o pregunta, y lo que espera su pago ===');
+{
+  const PAISES = ['BINANCE', 'ZELLE', 'VENEZUELA', 'COLOMBIA'].map((nombre, i) => ({ grupo_jid: '1203630000000043' + String(10 + i) + '@g.us', nombre, tipo: 'destino', activo: true }));
+  const JID = nombre => PAISES.find(p => p.nombre === nombre).grupo_jid;
+  const T0 = new Date(ABIERTO).getTime();
+  const G = extra => Object.assign({}, GRUPO, { forma_pago: 'rst' }, extra || {});
+  const SALDO = hoy => ({ saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 0, hoy } });
+  const mov = (tipo, monto, detalle, mensaje_id) => ({ id: 900 + (++n), fecha: new Date(T0 - 20 * 60000).toISOString(), tipo, forma: 'rst', monto_usd: monto, detalle, mensaje_id: mensaje_id || ('M' + n) });
+  const CON = extra => Object.assign({ modo: 'real', destinos: DESTINOS.concat(PAISES), grupo: G() }, extra || {});
+  const TRC = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+  const PED = ['Binance TRC20', TRC, '150$'].join(SALTO);
+  const PICH = ['Pichincha código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO);
+  const vistas = q => q.envios.filter(e => e.jid === AVISOS).map(e => e.texto || '').join('\n');
+  // lo que sale de verdad POR EL PEDIDO (el sticker "RST Recibido" de un RST si sale en real: ese no cuenta)
+  const fuera = q => q.envios.filter(e => e.jid !== AVISOS && (e.etapa === 'pedido_pais' || PAISES.some(p => p.grupo_jid === e.jid)
+    || /pedido-aprobado|pedido-pagado|esperando-su-pago/.test(e.sticker || '') || /Zelle o para Binance|20 dígitos|Por dónde paga/.test(e.texto || '')));
+  const estado = q => { const r = q.envios.flatMap(e => e.redisSet || []).filter(x => /^sinBanco:/.test(x.clave)).pop(); return r ? JSON.parse(r.valor) : null; };
+
+  chk(/const PEDIDOS_MODO = 'ensayo'/.test(code('Decidir Publicacion')), 'el interruptor de los pedidos sigue en ENSAYO (lo cambia solo Kelvin)');
+
+  // 1) ya pagado (pago de 200$ antes): en real lo PUBLICARIA en BINANCE (2 mensajes) + sticker "Pedido aprobado"... pero HOY solo vista previa
+  let q = correr(PED, CON(SALDO([mov('pago', 200, 'RST Pichincha')])));
+  let t = vistas(q);
+  chk(fuera(q).length === 0, 'grupo en REAL: el pedido NO sale ni al grupo del pais ni al cliente (solo vista previa)', '-> ' + q.envios.map(e => e.etapa + '>' + (e.jid === AVISOS ? 'avisos' : e.jid)));
+  chk(/🤖 En real: lo PUBLICA en BINANCE \(en 2 mensajes\) \(ya está pagado\)/.test(t) && /🤖 En real: ➡️ al cliente: sticker "Pedido aprobado"/.test(t),
+      'pagado: "lo PUBLICA en BINANCE (en 2 mensajes)" + sticker "Pedido aprobado"', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+  // ...y con el interruptor en real, SI sale: los 2 mensajes a BINANCE y el sticker al cliente
+  let r = correr(PED, CON(Object.assign({ pedidosModo: 'real' }, SALDO([mov('pago', 200, 'RST Pichincha')]))));
+  const aB = r.envios.filter(e => e.etapa === 'pedido_pais');
+  chk(aB.length === 2 && aB.every(e => e.jid === JID('BINANCE')) && /^CLIENTE PRUEBA$/m.test(aB[1].texto) && sticker(r).some(e => e.jid === GRUPO.grupo_jid && /pedido-aprobado/.test(e.sticker)),
+      '(con PEDIDOS_MODO real: salen los 2 mensajes a BINANCE y el sticker al cliente)', '-> ' + r.envios.map(e => e.etapa + '>' + e.jid));
+  // ...pero NUNCA en un grupo que no esta en real
+  r = correr(PED, CON(Object.assign({ pedidosModo: 'real', grupo: G({ publicar: false }) }, SALDO([mov('pago', 200, 'RST Pichincha')]))));
+  chk(r.envios.every(e => e.jid === AVISOS), '(con PEDIDOS_MODO real, un grupo con publicar = false sigue solo en vista previa)');
+
+  // 2) sin pagar: sticker "Esperando su pago" y queda guardado para publicarlo cuando pague
+  q = correr(PED, CON(SALDO([])));
+  t = vistas(q);
+  const est = estado(q);
+  chk(fuera(q).length === 0 && /🤖 En real: ➡️ al cliente: sticker "Esperando su pago para procesar" \(se publica en BINANCE cuando pague\)/.test(t) && !/lo PUBLICA/.test(t),
+      'sin pagar: sticker "Esperando su pago" (y no se publica)', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+  chk(est && est.pedidosEspera.length === 1 && est.pedidosEspera[0].jid === JID('BINANCE') && est.pedidosEspera[0].textos.length === 2 && est.pedidosEspera[0].mensaje_id,
+      '...y queda guardado (Redis) con sus 2 mensajes para BINANCE', '-> ' + JSON.stringify(est && est.pedidosEspera.map(p => [p.destino, p.textos.length])));
+
+  // 3) llega el pago que lo cubre: se publicaria el pedido guardado + sticker "Pedido aprobado"; el RST sale normal a su banco
+  const ESPERA = { veces: [], pagosOtra: [], pedidosEspera: [{ mensaje_id: 'MPED1', ts: T0 - 20 * 60000, destino: 'BINANCE', jid: JID('BINANCE'), textos: ['DATOS DEL PEDIDO', '150\nCLIENTE PRUEBA\n145.5'] }] };
+  q = correr(PICH, CON(Object.assign({ sinBanco: ESPERA }, SALDO([mov('pedido', 150, 'BINANCE 150 → 145.50', 'MPED1')]))));
+  t = vistas(q);
+  chk(bancos(q).length === 1 && fuera(q).length === 0, 'pago que cubre un pedido: el RST sale a su banco, el pedido NO (vista previa)', '-> ' + q.envios.map(e => e.etapa));
+  chk(/🤖 En real: lo PUBLICA en BINANCE \(en 2 mensajes\) \(el pedido de las \d\d:\d\d, que esperaba este pago\):\nDATOS DEL PEDIDO\n— — —\n150\nCLIENTE PRUEBA\n145\.5/.test(t) && /sticker "Pedido aprobado"/.test(t),
+      '...la vista previa muestra los 2 mensajes guardados que se publicarian + sticker "Pedido aprobado"', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+  chk(estado(q) && estado(q).pedidosEspera.length === 0, '...y se borra de los que esperan');
+  r = correr(PICH, CON(Object.assign({ sinBanco: ESPERA, pedidosModo: 'real' }, SALDO([mov('pedido', 150, 'BINANCE 150 → 145.50', 'MPED1')]))));
+  chk(r.envios.filter(e => e.etapa === 'pedido_pais' && e.jid === JID('BINANCE')).map(e => e.texto).join('|') === 'DATOS DEL PEDIDO|150\nCLIENTE PRUEBA\n145.5' && sticker(r).some(e => e.citar === 'MPED1' && /pedido-aprobado/.test(e.sticker)),
+      '(con PEDIDOS_MODO real: publica lo guardado y el sticker cita el pedido)');
+  // un pago que NO alcanza: no publica nada
+  q = correr(PICH, CON(Object.assign({ sinBanco: ESPERA }, SALDO([mov('pedido', 500, 'BINANCE 500', 'MPED1')]))));
+  chk(!/lo PUBLICA/.test(vistas(q)) && estado(q) === null, 'si el pago no alcanza: no publica nada y lo guardado sigue igual');
+  // pedido de antes (sin texto guardado): lo pasa el equipo
+  q = correr(PICH, CON(SALDO([mov('pedido', 150, 'BINANCE 150 → 145.50', 'MVIEJO')])));
+  chk(/🤖 En real: con este pago ya pasaría el pedido de las \d\d:\d\d \(BINANCE 150 → 145\.50\), pero no lo tengo listo para publicar/.test(vistas(q)), 'pedido sin texto guardado: lo dice y lo pasa el equipo');
+
+  // 4) con duda: NO se publica; se le pregunta al cliente (citando su pedido)
+  q = correr(['pagos.prueba@example.com', 'Ana Prueba', '200$'].join(SALTO), CON(SALDO([mov('pago', 300, 'RST Pichincha')])));
+  t = vistas(q);
+  chk(fuera(q).length === 0 && /🤖 En real: ➡️ al cliente \(citando su pedido\): "¿Este pedido es para Zelle o para Binance\?"/.test(t) && /🤖 En real: NO se publica todavía \(espera lo que conteste el cliente\)/.test(t) && !/lo PUBLICA/.test(t),
+      'correo sin decir Zelle o Binance: le pregunta y NO publica (aunque este pagado)', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+  q = correr(['Banco de Venezuela', '0102000000000000001', 'Maria Prueba', 'CI 10000001', '100$', 'Bs 101.898,50'].join(SALTO), CON(SALDO([mov('pago', 300, 'RST Pichincha')])));
+  t = vistas(q);
+  chk(/🤖 En real: ➡️ al cliente \(citando su pedido\): "La cuenta de Venezuela debe tener 20 dígitos/.test(t) && !/lo PUBLICA/.test(t), 'cuenta de Venezuela de 19 digitos: le pide revisarla y NO publica', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+
+  // 5) fiado del dia: se publica + sticker "Pedido aprobado" (el pedido esta aprobado, aunque se cobre despues)
+  q = correr(PED, CON(Object.assign({ grupo: G({ permite_fiado: true, limite_fiado_usd: 2000 }) }, SALDO([]))));
+  t = vistas(q);
+  chk(/🤖 En real: lo PUBLICA en BINANCE \(en 2 mensajes\) \(fiado del día\)/.test(t) && /sticker "Pedido aprobado"/.test(t) && !/Esperando su pago/.test(t), 'fiado del dia: lo publica + sticker "Pedido aprobado"', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+
+  // 8) no se sabe COMO PAGA (Kelvin, 10/12: no se supone RST, se le pregunta al cliente)
+  q = correr(PED, CON(Object.assign({ grupo: G({ forma_pago: null }) }, SALDO([]))));
+  t = vistas(q);
+  chk(fuera(q).length === 0 && /🤖 En real: ➡️ al cliente \(citando su pedido\): "¿Por dónde paga este pedido\? ¿Con qué método paga\?"/.test(t) && /NO se publica todavía/.test(t) && !/lo PUBLICA|Esperando su pago/.test(t),
+      'no se sabe si paga con RST o por cuenta: le pregunta "¿Por dónde paga...?" y NO publica', '-> ' + JSON.stringify(t.split(SALTO).filter(l => /🤖/.test(l))));
+  // ...pero en el EFECTIVO (MONEY) la forma no cambia el precio: no se pregunta
+  chk(!/Por dónde paga/.test(code('Decidir Publicacion').match(/const sinFormaP = [^\n]*/)[0]) && /caja !== 'MONEY'/.test(code('Decidir Publicacion').match(/const sinFormaP = [^\n]*/)[0]), '(en el efectivo, la recarga y el recibo no se pregunta como paga)');
+
+  // 6) PROVEEDOR: no lleva saldo, no se decide solo
+  q = correr(PED, CON(Object.assign({ grupo: G({ proveedor: true }) }, SALDO([]))));
+  chk(/🤖 En real: es de un PROVEEDOR/.test(vistas(q)) && !/lo PUBLICA|Esperando su pago/.test(vistas(q)), 'PROVEEDOR: no publica ni manda sticker (lo pasa el equipo)');
+  // 7) en un grupo en ENSAYO (publicar = false) se ve igual la vista previa "🤖 En real"
+  q = correr(PED, CON(Object.assign({ grupo: G({ publicar: false }) }, SALDO([mov('pago', 200, 'RST Pichincha')]))));
+  chk(q.envios.every(e => e.jid === AVISOS) && /🤖 En real: lo PUBLICA en BINANCE/.test(vistas(q)), 'grupo en ensayo: misma vista previa "🤖 En real"');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');

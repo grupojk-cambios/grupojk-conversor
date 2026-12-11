@@ -1123,6 +1123,9 @@ const TEXTO_BORRADO_REGISTRO_RST = '📝 Este es el retiro que borraste:';
 const TEXTO_BORRADO_YA_PEDIDO = 'Ese pedido ya fue procesado, por eso no se puede anular.';
 const TEXTO_BORRADO_YA_RST = 'Ese retiro ya fue pasado al banco, por eso no se puede anular.';
 const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
+// Kelvin, 10/12: al PUBLICAR un pedido en el grupo del pais va "Pedido aprobado" (como en el detal); "Pedido pagado" es para
+// despues, cuando se le devuelve al cliente el capture del pago hecho.
+const STICKER_APROBADO = '__STICKER_BASE__sticker-pedido-aprobado.webp';
 // Despues del "sí" a "¿Su retiro es de Guayaquil?" (no puso el banco), un recordatorio. Si en 7 dias ya van VECES_OBLIGATORIO
 // retiros suyos sin el nombre del banco (contando este), el recordatorio es mas firme (pedido de Kelvin, 27/11).
 const TEXTO_PONER_BANCO = 'Por favor, siempre colócale el nombre del banco.';
@@ -1148,7 +1151,8 @@ const solEstado = (grupo.tipo === 'cliente' && leidoTmp && leidoTmp.estado) ? le
 // "Redis Leer Sin Banco": cuando (en los ultimos 7 dias) este cliente mando un RST SIN el nombre del banco (sinBanco:<grupo>).
 // Desde el 28/11 la misma llave guarda tambien los PAGOS EN OTRA MONEDA del dia (foto leida con IA: 160.000 COP), para reconocer
 // el RECIBO a Ecuador: { veces: [...], pagosOtra: [{ ts, monto, moneda }] } (antes era solo la lista de veces: se acepta igual).
-let vecesSinBanco = [], pagosOtra = [], tasaCerrada = null;
+// (10/12) y los PEDIDOS QUE ESPERAN SU PAGO, listos para publicar: { mensaje_id, ts, destino, jid, textos } (ver "PEDIDOS: LO QUE HARIA EN REAL")
+let vecesSinBanco = [], pagosOtra = [], tasaCerrada = null, pedidosEspera = [];
 try {
   const raw = $('Redis Leer Sin Banco').first().json.sinBanco;
   const l = raw ? ((typeof raw === 'string') ? JSON.parse(raw) : raw) : [];
@@ -1156,8 +1160,10 @@ try {
   pagosOtra = (Array.isArray(l) ? [] : (l.pagosOtra || [])).filter(p => p && Date.now() - p.ts < 86400000);
   const tc = Array.isArray(l) ? null : (l.tasaCerrada || null);
   if (tc && tc.vence_en && Date.parse(tc.vence_en) > Date.now()) tasaCerrada = tc;
-} catch(e){ vecesSinBanco = []; pagosOtra = []; tasaCerrada = null; }
-const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), pagosOtra: pagosOtra.slice(-10), tasaCerrada: tasaCerrada || null });
+  pedidosEspera = (Array.isArray(l) ? [] : (l.pedidosEspera || [])).filter(p => p && p.mensaje_id && Date.now() - p.ts < 86400000);
+} catch(e){ vecesSinBanco = []; pagosOtra = []; tasaCerrada = null; pedidosEspera = []; }
+const estadoSinBanco = () => JSON.stringify({ veces: vecesSinBanco.slice(-20), pagosOtra: pagosOtra.slice(-10), tasaCerrada: tasaCerrada || null,
+                                              pedidosEspera: pedidosEspera.slice(-10) });
 const redisSiempre = [];       // lo que se anota en Redis tambien en ENSAYO (el contador de "sin banco")
 const destinos = {};          // nombre del grupo (sin acentos) -> su id, solo los de la tabla
 try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[quitar(g.nombre)] = g.grupo_jid; } } catch(e){}
@@ -1531,7 +1537,15 @@ const STICKER_ESPERANDO = '__STICKER_BASE__sticker-esperando-su-pago-para-proces
 // Lo que se le diria al cliente cuando el pedido no trae el monto (Kelvin, 28/11: "que mande el monto en $") o solo trae un correo.
 const TEXTO_PEDIR_MONTO = 'Por favor, indíquenos el monto en dólares ($) de este pedido.';
 const TEXTO_ZELLE_O_BINANCE = '¿Este pedido es para Zelle o para Binance?';
-let SALDO = { corrido: 0, hoy: [], error: false };
+const TEXTO_CUENTA_VE = 'La cuenta de Venezuela debe tener 20 dígitos. Por favor, revísela y envíela de nuevo.';
+// Kelvin, 10/12: si no se sabe como paga (RST o por cuenta), NO se supone: se le pregunta al cliente
+const TEXTO_COMO_PAGA = '¿Por dónde paga este pedido? ¿Con qué método paga?';
+// ---------- PEDIDOS "COMO EN REAL" (Kelvin, 10/12: "programa esto como si estuviera en real pero déjalo en ensayo aún") ----------
+// El bot decide lo que haria DE VERDAD con cada pedido: publicarlo en el grupo del pais (ya pagado, o con fiado), el sticker
+// "Esperando su pago" (y publicarlo cuando llegue el pago) o preguntarle al cliente (si hay duda). Mientras PEDIDOS_MODO no sea
+// 'real', todo eso sale SOLO como vista previa en avisos ("🤖 En real: ..."), aun en los grupos que ya estan en real para los RST.
+const PEDIDOS_MODO = 'ensayo';
+let SALDO ={ corrido: 0, hoy: [], error: false };
 try {
   const s = $('Saldo del Cliente').first().json || {};
   let hoy = s.hoy;
@@ -2438,6 +2452,7 @@ else if (grupo.tipo === 'cliente'){
     const destino = (pais === 'Venezuela') ? (p.banco === 'Banesco' ? 'BANESCO' : 'VENEZUELA') : GRUPO_PAIS_D[pais];
     return Object.assign({}, p, { pais, moneda: p.moneda || MONEDA_PAIS_D[pais] || null, datos: Object.assign({}, p.datos || {}, { destino_sugerido: destino, candidatos: [], pais_por_tasa: true }) });
   });
+  let planPedido = null;          // lo que haria EN REAL con este pedido (se decide abajo, cuando ya se sabe si esta pagado)
   if (pedidos.length){
     const grupoDe = p => (p.datos && p.datos.destino_sugerido) || '';
     const nombres = [...new Set(pedidos.map(grupoDe).filter(Boolean))];
@@ -2468,7 +2483,7 @@ else if (grupo.tipo === 'cliente'){
     const noCargados = nombres.filter(n => !destinos[quitar(n)]);
     if (noCargados.length) notas.push('⚠️ No hay grupo ' + unir(noCargados) + ' en la tabla de grupos.');
     // Venezuela: toda cuenta tiene 20 digitos (protocolo de pedidos). El Pago Movil por ahora SI se acepta (Kelvin, 27/11).
-    for (const p of pedidos.filter(p => p.datos && p.datos.cuenta_ve_digitos)) notas.push('⚠️ La cuenta de Venezuela tiene ' + p.datos.cuenta_ve_digitos + ' dígitos (deben ser 20): hay que pedirle que la revise.');
+    for (const p of pedidos.filter(p => p.datos && p.datos.cuenta_ve_digitos)) notas.push('⚠️ La cuenta de Venezuela tiene ' + p.datos.cuenta_ve_digitos + ' dígitos (deben ser 20): hay que pedirle que la revise.\n➡️ al cliente: "' + TEXTO_CUENTA_VE + '"');
     const cabecera = juntado ? ' (junté ' + juntado.n + ' mensajes' + (juntado.completaDe ? '; completa el de las ' + juntado.completaDe : '') + ')'
                    : (porPago && porPago.completa) ? ' (completa el de las ' + porPago.completa + ' con su ' + porPago.de + ')' : '';
     const caja = (pedidos.length === 1 && nombres.length === 1 && (nombres[0] === 'BINANCE' || nombres[0] === 'ZELLE' || nombres[0] === 'ECUADOR' || nombres[0] === 'EURO')) ? nombres[0]
@@ -2499,6 +2514,25 @@ else if (grupo.tipo === 'cliente'){
         + nombre.toUpperCase() + '\n' + (forma || 'RST o CUENTA (?)') + '\n\n' + textoPedido + (notas.length ? '\n\n' + notas.join('\n') : '');
     }
     envios.push({ etapa: 'pedido', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
+    // ---------- EN REAL (10/12): el texto que iria al grupo del pais y las dudas que frenan la publicacion ----------
+    // Duda = toda nota con ⚠️, o con una pregunta al cliente ("➡️ al cliente: ..."). Con duda NO se publica: se le pregunta al
+    // cliente (si la nota trae la pregunta) o lo revisa el equipo.
+    // Si no se sabe COMO PAGA (RST o por cuenta), no se supone: se le pregunta (Kelvin, 10/12). De eso depende la 2da linea y el
+    // precio (Binance, Zelle, Ecuador, Euro). No importa en el efectivo (MONEY), la recarga ni el recibo a Ecuador (sin %).
+    try {
+    const notasTodas = rec ? notas.concat(rec.notas) : pedidoCaja ? notas.concat(pedidoCaja.notas) : notas;
+    const dudasP = notasTodas.filter(x => /^⚠️/.test(x) || /➡️ al cliente/.test(x));
+    const sinFormaP = !rec && !forma && caja !== 'MONEY' && !(pedidos[0].datos && pedidos[0].datos.recarga);
+    if (sinFormaP) dudasP.push('⚠️ No sé cómo paga (RST o por cuenta).\n➡️ al cliente: "' + TEXTO_COMO_PAGA + '"');
+    if (nombres.length > 1) dudasP.push('⚠️ Va a ' + nombres.length + ' grupos (' + unir(nombres) + '): lo pasa el equipo.');
+    else if (!nombres.length && !dudasP.length) dudasP.push('⚠️ No sé a qué grupo va.');
+    if (SALDO.error) dudasP.push('⚠️ No pude leer el saldo: no sé si ya está pagado.');
+    const destinoP = nombres.length === 1 ? nombres[0] : '';
+    planPedido = {
+      destino: destinoP, jid: destinoP ? (destinos[quitar(destinoP)] || '') : '', dudas: dudasP,
+      textos: rec ? [nombre.toUpperCase() + '\n' + rec.texto] : pedidoCaja ? pedidoCaja.msgs.slice() : [nombre.toUpperCase() + '\n' + forma + '\n\n' + textoPedido]
+    };
+    } catch(e){ planPedido = { error: String(e && e.message || e) }; }   // (que un error aqui nunca tumbe los RST)
     // ---------- PEDIDO CORREGIDO / REENVIADO (30/11): misma cuenta y mismo monto en $ que ya se anoto hoy ----------
     // Caso real: el cliente manda el pedido solo en $ (sin Bs), la operadora le pide el monto en Bs y el cliente reenvia el
     // MISMO pedido completo agregando los Bs. Si ya estaba anotado hoy con la misma cuenta y el mismo monto en $ (sin forma
@@ -2544,11 +2578,13 @@ else if (grupo.tipo === 'cliente'){
       const notaCor = corregidos.map(c => 'ℹ️ Mismo pedido de las ' + c.hora + ' (cuenta ··' + c.tag + ', ' + fmt2(c.usd) + '$): ya estaba anotado en el saldo, no se sumó dos veces.').join('\n');
       const ultEnv = envios[envios.length - 1];
       if (ultEnv && ultEnv.etapa === 'pedido'){ ultEnv.texto += '\n\n' + notaCor; ultEnv.vista = ultEnv.texto; }
+      if (planPedido) planPedido.corregido = corregidos.map(c => c.hora);
     }
   }
   // ---------- SALDO DEL DIA (vista previa): pago + pedidos / pedidos + pago ----------
   // Solo sale cuando importa: hay un pedido nuevo, un pago que libera pedidos o que llega con pedidos esperando, o algo raro en la
   // foto. Un RST cualquiera sin pedidos de por medio se anota callado (si no, en modo real cada RST mandaria un aviso de mas).
+  let fiadoOkP = false, liberadosP = [];      // (para "PEDIDOS: LO QUE HARIA EN REAL", abajo)
   const antesS = SALDO.hoy, despuesS = antesS.concat(nuevos), cubAS = cubiertos(antesS), cubDS = cubiertos(despuesS);
   const hayEsperando = [...cubDS.values()].some(v => v === false);
   const importa = nuevos.some(m => m.tipo === 'pedido') || antesS.some(m => m.tipo === 'pedido' && cubAS.get(m) === false) || hayEsperando || !!fotoNota
@@ -2569,6 +2605,7 @@ else if (grupo.tipo === 'cliente'){
     const bloqueadoPorAyer = permiteFiado && bloquearAyer && deudaAyer > 1;
     const bloqueadoPorTope = permiteFiado && !bloqueadoPorAyer && limiteFiado !== null && deudaTotalDespues > limiteFiado + 0.5;
     const fiadoOk = permiteFiado && !bloqueadoPorAyer && !bloqueadoPorTope;
+    fiadoOkP = fiadoOk;
     const lineas = [];
     for (const m of nuevos.filter(m => m.tipo === 'pago')) lineas.push('💵 Pago: ' + fmt2(m.monto_usd) + '$ (' + m.detalle + ')');
     for (const m of nuevos.filter(m => m.tipo === 'pedido')){
@@ -2580,6 +2617,7 @@ else if (grupo.tipo === 'cliente'){
       lineas.push(pref + m.detalle + ' = ' + fmt2(m.monto_usd) + '$');
     }
     const liberados = antes.filter(m => m.tipo === 'pedido' && cubA.get(m) === false && cubD.get(m) === true);
+    liberadosP = liberados;
     if (liberados.length) lineas.push((permiteFiado ? '✅ Con este pago quedó cubierto: ' : '✅ Con este pago ya pasarían: ') + liberados.map(m => m.detalle + ' (' + horaDe(m.fecha) + ', ' + fmt2(Number(m.monto_usd)) + '$)').join('; '));
     if (fotoNota) lineas.push(fotoNota);
     if (nuevos.length){
@@ -2591,7 +2629,6 @@ else if (grupo.tipo === 'cliente'){
       } else {
         if (bloqueadoPorAyer) lineas.push('⚠️ Fiado pausado: arrastra ' + fmt2(deudaAyer) + '$ de días anteriores. Requiere pago o autorización de Kelvin.');
         else if (bloqueadoPorTope) lineas.push('⚠️ Superó el tope de fiado (' + fmt2(limiteFiado) + '$, quedaría debiendo ' + fmt2(deudaTotalDespues) + '$). Requiere pago o autorización de Kelvin.');
-        lineas.push('➡️ al cliente: sticker "Esperando su pago para procesar"');
       }
     }
     // Cierre automatico de tasa por 1 HORA cuando el cliente manda un PAGO + menciona el pais destino (30/11):
@@ -2626,6 +2663,66 @@ else if (grupo.tipo === 'cliente'){
     const vistaSaldo = lineas.join('\n');
     envios.push({ etapa: 'saldo', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vistaSaldo, vista: vistaSaldo });
   }
+  // ---------- PEDIDOS: LO QUE HARIA EN REAL (Kelvin, 10/12) ----------
+  // 1) pedido con duda -> NO se publica: se le pregunta al cliente (citando su pedido) o lo revisa el equipo.
+  // 2) pedido pagado (o con fiado del dia) -> se PUBLICA en el grupo del pais + sticker "Pedido aprobado" (Kelvin, 10/12: el
+  //    "Pedido pagado" es para despues, cuando se le devuelve el capture del pago hecho).
+  // 3) pedido sin pagar -> sticker "Esperando su pago para procesar" y queda guardado (pedidosEspera); cuando un pago lo
+  //    cubre (4), se publica ese texto guardado y se le manda el sticker "Pedido aprobado".
+  // Mientras PEDIDOS_MODO no sea 'real' (o el grupo no este en real), todo esto es solo vista previa en avisos.
+  const pedidoReal = PEDIDOS_MODO === 'real' && real;
+  const enReal = '🤖 En real: ';
+  const publicarPedido = (destino, jid, textos, citarCliente, sticker, por) => {
+    textos.forEach((t, i) => envios.push({ etapa: 'pedido_pais', tipo: 'texto', jid, texto: t, soloEnsayo: !pedidoReal,
+      vista: i ? '' : enReal + 'lo PUBLICA en ' + destino + (textos.length > 1 ? ' (en ' + textos.length + ' mensajes)' : '') + ' ' + por }));
+    if (sticker) envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_APROBADO, citar: citarCliente, soloEnsayo: !pedidoReal,
+                               vista: enReal + '➡️ al cliente: sticker "Pedido aprobado"' });
+  };
+  const notaReal = t => envios.push({ etapa: 'nota', tipo: 'texto', jid: GRUPO_AVISOS, texto: '', soloEnsayo: true, vista: enReal + t });
+  const pedNuevos = nuevos.filter(m => m.tipo === 'pedido');
+  try {
+  if (planPedido && planPedido.error) notaReal('⚠️ no pude armar lo del pedido (' + planPedido.error + '): lo pasa el equipo.');
+  else if (planPedido){
+    const P = planPedido;
+    const alCliente = x => { const m = String(x).match(/➡️ al cliente([^:\n]*): "([\s\S]*)"\s*$/); return m ? { texto: m[2], espera: /3 min/.test(m[1]) } : null; };
+    const preguntas = P.dudas.map(alCliente).filter(Boolean);
+    const delEquipo = P.dudas.filter(x => !alCliente(x)).map(x => x.replace(/^⚠️\s*/, '').split('\n')[0]);
+    if (P.corregido) notaReal('es el mismo pedido de las ' + P.corregido.join(', ') + ': NO se publica otra vez (si aquel no salió, lo pasa el equipo).');
+    else if (PROVEEDOR) notaReal('es de un PROVEEDOR (sin saldo): no se publica solo, lo pasa el equipo.');
+    else if (P.dudas.length){
+      for (const q of preguntas) envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: q.texto, citar: fila.mensaje_id, soloEnsayo: !pedidoReal,
+        vista: enReal + (q.espera ? 'si en 3 min no lo completa, ' : '') + '➡️ al cliente (citando su pedido): "' + q.texto + '"' });
+      notaReal('NO se publica todavía' + (delEquipo.length ? ' (lo revisa el equipo: ' + delEquipo.join(' / ') + ')' : ' (espera lo que conteste el cliente)') + '.');
+    } else if (!pedNuevos.length) notaReal('no pude pasar el pedido a $ para el saldo: NO se publica, lo pasa el equipo.');
+    else {
+      const pagado = pedNuevos.every(m => cubDS.get(m) === true);
+      if (pagado) publicarPedido(P.destino, P.jid, P.textos, fila.mensaje_id, true, '(ya está pagado)');
+      else if (fiadoOkP) publicarPedido(P.destino, P.jid, P.textos, fila.mensaje_id, true, '(fiado del día)');
+      else {
+        envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_ESPERANDO, citar: fila.mensaje_id, soloEnsayo: !pedidoReal,
+                      vista: enReal + '➡️ al cliente: sticker "Esperando su pago para procesar" (se publica en ' + P.destino + ' cuando pague)' });
+        pedidosEspera = pedidosEspera.filter(p => p.mensaje_id !== String(fila.mensaje_id));
+        pedidosEspera.push({ mensaje_id: String(fila.mensaje_id), ts: Date.now(), destino: P.destino, jid: P.jid, textos: P.textos });
+        redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+      }
+    }
+  }
+  // 4) un pago que cubre pedidos que esperaban: se publican (uno por mensaje del cliente, cuando TODO ese mensaje queda cubierto)
+  if (liberadosP.length && !PROVEEDOR){
+    let cambio = false;
+    for (const id of [...new Set(liberadosP.map(m => String(m.mensaje_id || '')))]){
+      const todos = despuesS.filter(m => m.tipo === 'pedido' && String(m.mensaje_id || '') === id);
+      if (!todos.every(m => cubDS.get(m) === true)) continue;
+      const pe = pedidosEspera.find(p => p.mensaje_id === id);
+      const m0 = todos[0] || liberadosP.find(m => String(m.mensaje_id || '') === id);
+      if (!pe){ notaReal('con este pago ya pasaría el pedido de las ' + horaDe(m0.fecha) + ' (' + m0.detalle + '), pero no lo tengo listo para publicar (tenía una duda o es de antes del 10/12): lo pasa el equipo.'); continue; }
+      publicarPedido(pe.destino, pe.jid, pe.textos, pe.mensaje_id, true, '(el pedido de las ' + horaDe(m0.fecha) + ', que esperaba este pago):\n' + pe.textos.join('\n— — —\n'));
+      pedidosEspera = pedidosEspera.filter(p => p.mensaje_id !== id);
+      cambio = true;
+    }
+    if (cambio) redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 7 * 24 * 3600 });
+  }
+  } catch(e){ notaReal('⚠️ no pude decidir lo del pedido (' + String(e && e.message || e) + '): lo pasa el equipo.'); }   // (los RST siguen igual)
 } else if (esCierreDia(grupo, fila)){
   // ---------- CIERRE / REPORTE TOTAL DEL DIA POR BANCO (Kelvin, 30/11) ----------
   // Suma Corte 1 + Corte 2 + ... + pendiente sin cortar, y lo compara contra la suma directa de TODOS los RST cobrados hoy.
@@ -2872,7 +2969,7 @@ if (!real){
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
 const soloVista = envios.filter(e => e.soloEnsayo);
 if (soloVista.length){
-  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + notaAudio + soloVista.map(e => e.vista).join('\n\n');
+  const vista = '🧪 ENSAYO — ' + cabeceraVista + '\n\n' + notaAudio + soloVista.map(e => e.vista).filter(Boolean).join('\n\n');
   const vigSolo = (soloVista.find(e => e.vigila && e.vigila.mensaje_id_fijo) || {}).vigila;
   salida.push({ json: { etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: estadoFila || 'ensayo', grupo_destino: grupoDestinoFila, vigila: vigSolo || undefined } });
 }
