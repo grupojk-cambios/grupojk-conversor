@@ -119,7 +119,10 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
       { banco: 'Guayaquil', usd: 300, cod: ['1096', '9629'], tel: '0990000021', ced: '0950000001', destino: 'GUAYAQUIL' }],
     // 30/11: cedula de Guayas 096... sin etiqueta en Produbanco (3er digito 6, modulo 10 valido)
     ['Produbanco\nRst\n\nMonto 90$\n\n0960000016\n\ncódigo 180226',
-      { banco: 'Produbanco', usd: 90, cod: ['180226'], ced: '0960000016', destino: 'PRODUBANCO' }]
+      { banco: 'Produbanco', usd: 90, cod: ['180226'], ced: '0960000016', destino: 'PRODUBANCO' }],
+    // 12/12: doble dos puntos ("Código::  8401.") -> antes no reconocia el codigo
+    ['Banco: Pichincha.\nTlf:  0960000022\nMonto:  100 $.\nCódigo::  8401.',
+      { banco: 'Pichincha', usd: 100, cod: ['8401'], tel: '0960000022', destino: 'PICHINCHA' }]
   ];
   for (const [texto, esp] of casos) {
     const r = entender(texto);

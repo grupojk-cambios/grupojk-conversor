@@ -286,14 +286,15 @@ function cedulaValida(n){
   return (10 - (suma % 10)) % 10 === Number(s[9]);
 }
 function codigosDe(b){
-  const t = b.replace(/\bc\.?\s?([12])\s*[:.]?\s*/g, 'codigo ').replace(/\b([12])\s?(?:er|ro|do|ero|da)\b/g, 'codigo ');
+  const t = b.replace(/\bc\.?\s?([12])\s*[:.\-=]*\s*/g, 'codigo ').replace(/\b([12])\s?(?:er|ro|do|ero|da)\b/g, 'codigo ');
   const out = [];
   // Hasta 8 digitos: el codigo de Bolivariano puede tener 6 u 8 (protocolo, seccion 9).
   // "cod" lleva [a-z]* para aguantar como lo escriba cada quien: cod, cod., codi, codig, codigo, codigos.
   // Antes solo valia "cod" o "codigo" exactos y "primer codi: 1648" se perdia entero (Antonio, 26/11):
   // de un Guayaquil con sus dos codigos solo se leia el segundo y el bot avisaba que faltaba uno.
   // Solo letras, no \w: con \w* un "cod1648" pegado se comeria los digitos del propio codigo.
-  for (const m of t.matchAll(/(?:clave|c[oó]d[a-z]*|primero|segundo|luego|despues)\s*[:.]?\s*(\d{3,8})(?!\d)/g)) out.push(m[1]);
+  // [:.\-=]* aguanta signos repetidos como "Código::  8401." (12/12).
+  for (const m of t.matchAll(/(?:clave|c[oó]d[a-z]*|primero|segundo|luego|despues)\s*[:.\-=]*\s*(\d{3,8})(?!\d)/g)) out.push(m[1]);
   return out;
 }
 // Un RST a veces trae su codigo sin etiqueta ("Banco Pichincha 7396 Tlf ... Monto 500"): se toma el
@@ -624,8 +625,8 @@ function entenderBloque(bloque){
     // JEP: "OTP: 796988" es el codigo y "Clave: 1111" es la clave de la TARJETA (en los demas bancos "clave" es el codigo).
     let clave = null;
     if (bancoRst === 'jep'){
-      const otp = (b.match(/\botp\s*[:.]?\s*(\d{3,8})(?!\d)/) || [])[1];
-      clave = (b.match(/\bclave(?:\s+(?:de\s+(?:la\s+)?)?tarjeta)?\s*[:.]?\s*(\d{3,6})(?!\d)/) || [])[1] || null;
+      const otp = (b.match(/\botp\s*[:.\-=]*\s*(\d{3,8})(?!\d)/) || [])[1];
+      clave = (b.match(/\bclave(?:\s+(?:de\s+(?:la\s+)?)?tarjeta)?\s*[:.\-=]*\s*(\d{3,6})(?!\d)/) || [])[1] || null;
       if (otp) cods = [otp];
       else if (clave) cods = cods.filter(c => c !== clave);
     }
@@ -1163,6 +1164,11 @@ const TEXTO_BORRADO_REGISTRO_PEDIDO = '📝 Este es el pedido que borraste:';
 const TEXTO_BORRADO_REGISTRO_RST = '📝 Este es el retiro que borraste:';
 const TEXTO_BORRADO_YA_PEDIDO = 'Ese pedido ya fue procesado, por eso no se puede anular.';
 const TEXTO_BORRADO_YA_RST = 'Ese retiro ya fue pasado al banco, por eso no se puede anular.';
+// (Kelvin, 12/12) Un retiro que el bot YA publico en el banco y el cliente edita o anula: se le contesta a esa publicacion
+// en el grupo del banco para que nadie lo cobre (caso Julio E: el mismo RCT de LUIS 500$ quedo publicado dos veces en PICHINCHA).
+const TEXTO_BANCO_NO_COBRAR = '⚠️ NO COBRAR ⚠️\n{cual}\n{porque}\nSi ya lo cobraron, avisen aquí.';
+const NO_COBRAR_EDITO = 'El cliente lo editó: se le pidió que lo mande de nuevo. Cobren solo el que llegue corregido.';
+const NO_COBRAR_ANULO = 'El cliente lo anuló.';
 const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
 // Kelvin, 10/12: al PUBLICAR un pedido en el grupo del pais va "Pedido aprobado" (como en el detal); "Pedido pagado" es para
 // despues, cuando se le devuelve al cliente el capture del pago hecho.
@@ -1183,6 +1189,8 @@ const filaId = ($('Guardar en Supabase').first().json || {}).id;
 if (!filaId) return [];
 // "Redis Leer Publicacion" lee UNA clave y su significado depende del grupo: en un grupo de DESTINO es la publicacion
 // que el banco cito (mayorPub:<id>); en un grupo de CLIENTE es el permiso de JEP de ese cliente (jepPend:<grupo>).
+// (12/12) Si en el grupo del CLIENTE llega una edicion o un borrado, es donde quedo publicado ese mensaje (pubCli:<grupo>:<id>,
+// sin "estado"): eso lo usa "Revisar Borrado" (RB.pubs) para el "NO COBRAR".
 let leido = null;
 try { const raw = $('Redis Leer Publicacion').first().json.pub; if (raw) leido = (typeof raw === 'string') ? JSON.parse(raw) : raw; } catch(e){ leido = null; }
 const pub = (grupo.tipo === 'cliente') ? null : leido;
@@ -1237,7 +1245,8 @@ try {
     const r = it.json || {};
     if (!dentroDe30(r)) continue;
     // 'confirmar_banco': esperando que el cliente diga si el banco mal escrito es el que creemos; todavia no se publico.
-    if (!r.mensaje_id || r.mensaje_id === fila.mensaje_id || r.estado === 'verificar' || r.estado === 'danado' || r.estado === 'confirmar_banco') continue;
+    // (12/12) 'anulado': ya no vale (lo borro y dijo "si"); si lo vuelve a mandar no es repetido.
+    if (!r.mensaje_id || r.mensaje_id === fila.mensaje_id || r.estado === 'verificar' || r.estado === 'danado' || r.estado === 'confirmar_banco' || r.estado === 'anulado') continue;
     let d = r.datos;
     if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
     for (const x of ((d && Array.isArray(d.registros)) ? d.registros : [])){
@@ -1969,6 +1978,38 @@ const hhmmB = iso => { const t = Date.parse(iso || ''); return t ? new Date(t - 
 const fotoComprobante = () => (RB.comprobante_id && FOTO_B64) ? FOTO_B64 : null;
 const movsDe = mid => SALDO.hoy.filter(m => m && String(m.mensaje_id || '') === String(mid || ''));
 const descMovs = ms => ms.map(m => (m.tipo === 'pago' ? 'pago' : 'pedido') + ' ' + fmt2(Number(m.monto_usd)) + '$').join(', ');
+// ---------- "NO COBRAR" (Kelvin, 12/12) ----------
+// Donde quedo PUBLICADO por el bot un retiro del cliente: lo anoto "Armar Mapa" en Redis (pubCli) y "Cobro de lo Publicado"
+// dice si ya lo cobraron. Sin eso (publicado antes del 12/12, o ya vencido en Redis) el grupo sale del nombre que quedo en
+// la fila (grupo_destino), sin poder citar la publicacion.
+let VIG_PUB = [];
+try { VIG_PUB = $('Cobro de lo Publicado').all().map(i => i.json).filter(v => v && v.mensaje_id); } catch(e){ VIG_PUB = []; }
+const noCobrarVig = [];        // las publicaciones viejas que pasan a 'verificar' en vigilancia_rst_mayor ("Armar No Cobrar")
+function publicadoDe(o){
+  let ps = (Array.isArray(RB.pubs) ? RB.pubs : []).filter(p => p && p.grupo_jid);
+  if (!ps.length && o && o.grupo_destino){
+    ps = String(o.grupo_destino).split(',').map(s => s.trim()).filter(Boolean)
+           .map(nom => ({ grupo_jid: destinos[quitar(nom)] || '', mensaje_id: '', destino: nom })).filter(p => p.grupo_jid);
+  }
+  return ps.map(p => Object.assign({}, p, { destino: String(p.destino || 'el banco'),
+    cobro: p.mensaje_id ? String((VIG_PUB.find(v => v.grupo_jid === p.grupo_jid && String(v.mensaje_id) === String(p.mensaje_id)) || {}).cobro || '') : '' }));
+}
+// El "NO COBRAR" citando cada publicacion vieja (si la cita falla, "Reenviar sin Cita" lo manda igual: por eso dice cual es).
+function avisarNoCobrar(o, ps, porque){
+  let regs = o.registros;
+  if (!Array.isArray(regs)){ let d = o.datos; if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } } regs = (d && d.registros) || []; }
+  const r0 = regs[0] || {};
+  const monto = (o.monto_usd !== null && o.monto_usd !== undefined) ? o.monto_usd : r0.monto_usd;
+  const cual = [nombre.toUpperCase(), String(r0.banco || o.banco || ''), String((r0.datos || {}).tarjeta || ''),
+                (monto !== null && monto !== undefined) ? fmt2(Number(monto)) + '$' : ''].filter(Boolean).join(' · ')
+             + (o.fecha_mensaje ? ' (' + hhmmB(o.fecha_mensaje) + ')' : '');
+  const t = TEXTO_BANCO_NO_COBRAR.replace('{cual}', cual).replace('{porque}', porque);
+  for (const p of ps){
+    envios.push({ etapa: 'banco', tipo: 'texto', jid: p.grupo_jid, texto: t, citar: p.mensaje_id || undefined,
+                  vista: '➡️ a ' + p.destino + (p.mensaje_id ? ' (citando la publicación vieja)' : ' (sin poder citarla)') + ': "' + t + '"' });
+    if (p.mensaje_id) noCobrarVig.push({ grupo_jid: p.grupo_jid, mensaje_id: p.mensaje_id });
+  }
+}
 if (motivoHF === 'borrado'){
   // ---------- EL CLIENTE BORRO UN PEDIDO O UN RST: se le pregunta si lo anulamos ----------
   if (!RB.relevante || !RB.orig) return [];          // borro un saludo, una foto, algo del equipo o algo viejo: nada
@@ -1990,15 +2031,24 @@ if (motivoHF === 'borrado'){
   } else {
   const texto = (esPedido ? TEXTO_BORRADO_PEDIDO : TEXTO_BORRADO_RST).replace('{resumen}', RB.resumen || '');
   // (como los demas pedidos, lo de un PEDIDO en REAL sigue siendo solo vista previa; el de un RST si sale)
+  // (12/12: tambien donde lo publico el bot, para el "NO COBRAR" si dice que si)
   const pend = { estado: 'pregunta', id: o.id, mensaje_id: o.mensaje_id, fecha_mensaje: o.fecha_mensaje, tipo: o.tipo, texto: String(o.texto || '').slice(0, 1500),
-                 banco: o.banco || null, monto_usd: o.monto_usd, autor_rol: o.autor_rol, estado_fila: o.estado || '', registros: o.registros || [] };
+                 banco: o.banco || null, monto_usd: o.monto_usd, autor_rol: o.autor_rol, estado_fila: o.estado || '', registros: o.registros || [],
+                 grupo_destino: o.grupo_destino || '', pubs: Array.isArray(RB.pubs) ? RB.pubs : [] };
   envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, soloEnsayo: esPedido, vista: '➡️ al cliente: "' + texto + '"',
                 redisSet: [{ clave: 'borrPend:' + grupo.grupo_jid, valor: JSON.stringify(pend), ttl: 6 * 3600 }] });
   const movs = movsDe(o.mensaje_id);
-  const siDice = RB.pasado
-    ? 'ya está pasado en ' + RB.pasado.grupo_nombre + (RB.pasado.fecha_mensaje ? ' (' + hhmmB(RB.pasado.fecha_mensaje) + ')' : '') + ': NO se anula. Se le reescribe ' + (esPedido ? 'el pedido' : 'el retiro')
+  // Un retiro que publico el bot y todavia no cobran SI se puede anular (12/12): se avisa "NO COBRAR" en el banco.
+  const ps = esPedido ? [] : publicadoDe(o);
+  const cobradoP = ps.find(p => p.cobro === 'cobrado');
+  const pasadoB = RB.pasado || (cobradoP ? { grupo_nombre: cobradoP.destino + ' (ya lo COBRARON)', fecha_mensaje: '' } : null);
+  const siDice = pasadoB
+    ? 'ya está pasado en ' + pasadoB.grupo_nombre + (pasadoB.fecha_mensaje ? ' (' + hhmmB(pasadoB.fecha_mensaje) + ')' : '') + ': NO se anula. Se le reescribe ' + (esPedido ? 'el pedido' : 'el retiro')
       + (esPedido ? (RB.comprobante_id ? ', se le manda el comprobante' + (fotoComprobante() ? ' (la foto de abajo)' : ' (no pude bajar la foto)') : ' (no encontré comprobante citándolo)') + ', el sticker "Pedido pagado"' : '')
       + ' y "' + (esPedido ? TEXTO_BORRADO_YA_PEDIDO : TEXTO_BORRADO_YA_RST) + '"'
+    : ps.length
+    ? 'está publicado en ' + ps.map(p => p.destino).join(', ') + ' y todavía no lo cobran: se ANULA, ahí se avisa "NO COBRAR"' + (ps.every(p => p.mensaje_id) ? ' citando la publicación' : ' (sin poder citarla)')
+      + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + ' y se le dice "' + TEXTO_BORRADO_ANULADO_RST + '"'
     : 'no lo encuentro pasado en ningún grupo de banco/país: se ANULA' + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + ' y se le dice "' + (esPedido ? TEXTO_BORRADO_ANULADO_PEDIDO : TEXTO_BORRADO_ANULADO_RST) + '"';
   const aviso = '🗑️ ' + nombre + ' borró ' + (esPedido ? 'un pedido' : 'un retiro') + ' (' + hhmmB(o.fecha_mensaje) + '): ' + (RB.resumen || '') + '\nSi dice SÍ → ' + siDice + '\nSi dice NO → "' + TEXTO_BORRADO_NO + '"';
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
@@ -2012,28 +2062,35 @@ else if (!pendiente && respuesta && RB.caso === 'respuesta' && RB.relevante && R
   real = (MODO === 'real') && grupo.publicar === true;
   const limpiar = [{ clave: 'borrPend:' + grupo.grupo_jid, valor: JSON.stringify({ estado: 'usado' }), ttl: 60 }];
   const soloEnsayo = esPedido;
+  // (12/12) un retiro publicado por el bot que todavia no cobran SI se anula, con el "NO COBRAR" en el banco
+  const ps = esPedido ? [] : publicadoDe(o);
+  const cobradoP = ps.find(p => p.cobro === 'cobrado');
+  const pasadoR = RB.pasado || (cobradoP ? { grupo_nombre: cobradoP.destino + ' (ya lo COBRARON)', fecha_mensaje: '' } : null);
   let aviso;
   if (respuesta === 'no'){
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BORRADO_NO, citar: fila.mensaje_id, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + TEXTO_BORRADO_NO + '"' });
     aviso = '🗑️ ' + nombre + ' dijo que NO anulemos ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '): queda como estaba.';
-  } else if (!RB.pasado){
+  } else if (!pasadoR){
     anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: o.mensaje_id });
     filaPendiente = o.id; estadoFila = 'anulado';
     const t = esPedido ? TEXTO_BORRADO_ANULADO_PEDIDO : TEXTO_BORRADO_ANULADO_RST;
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: t, citar: fila.mensaje_id, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + t + '"' });
+    if (ps.length) avisarNoCobrar(o, ps, NO_COBRAR_ANULO);
     const movs = movsDe(o.mensaje_id);
-    aviso = '🗑️ ' + nombre + ' borró ' + (esPedido ? 'un pedido' : 'un retiro') + ' (' + (RB.resumen || '') + ') y dijo que SÍ lo anulemos. No estaba pasado en ningún grupo: quedó ANULADO'
+    aviso = '🗑️ ' + nombre + ' borró ' + (esPedido ? 'un pedido' : 'un retiro') + ' (' + (RB.resumen || '') + ') y dijo que SÍ lo anulemos. '
+          + (ps.length ? 'Estaba publicado en ' + ps.map(p => p.destino).join(', ') + ' sin cobrar: ahí se avisó "NO COBRAR"' + (ps.every(p => p.mensaje_id) ? ' citándolo' : ' (sin poder citarlo: revisen cuál es)') + ' y quedó ANULADO'
+                       : 'No estaba pasado en ningún grupo: quedó ANULADO')
           + (movs.length ? ' (sale del saldo: ' + descMovs(movs) + ')' : '') + '. Fila ' + o.id + ' → anulado.';
   } else {
     const reg = (esPedido ? TEXTO_BORRADO_REGISTRO_PEDIDO : TEXTO_BORRADO_REGISTRO_RST) + '\n\n' + String(o.texto || '').trim();
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: reg, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + reg + '"' });
     const f = fotoComprobante();
-    if (esPedido && f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: 'Comprobante', soloEnsayo, vista: '➡️ al cliente: la foto del comprobante (de ' + RB.pasado.grupo_nombre + ')' });
+    if (esPedido && f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: 'Comprobante', soloEnsayo, vista: '➡️ al cliente: la foto del comprobante (de ' + pasadoR.grupo_nombre + ')' });
     if (esPedido) envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_PAGADO, soloEnsayo, vista: '➡️ al cliente: sticker "Pedido pagado"' });
     const t = esPedido ? TEXTO_BORRADO_YA_PEDIDO : TEXTO_BORRADO_YA_RST;
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: t, soloEnsayo, vista: '➡️ al cliente: "' + t + '"' });
-    aviso = '🗑️ ' + nombre + ' quería anular ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '), pero ya está pasado en ' + RB.pasado.grupo_nombre
-          + (RB.pasado.fecha_mensaje ? ' (' + hhmmB(RB.pasado.fecha_mensaje) + ')' : '') + ': NO se anuló.' + (esPedido && !f ? ' (no encontré la foto del comprobante: mándasela tú)' : '');
+    aviso = '🗑️ ' + nombre + ' quería anular ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '), pero ya está pasado en ' + pasadoR.grupo_nombre
+          + (pasadoR.fecha_mensaje ? ' (' + hhmmB(pasadoR.fecha_mensaje) + ')' : '') + ': NO se anuló.' + (esPedido && !f ? ' (no encontré la foto del comprobante: mándasela tú)' : '');
   }
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
 }
@@ -2046,11 +2103,29 @@ else if (datos.editado_id){
   real = (MODO === 'real') && grupo.publicar === true;
   filaEditada = orig.id;
   estadoFila = 'verificar';
+  // (12/12) la fila conserva DONDE quedo publicado (antes se borraba y un borrado despues creia que no estaba pasado)
+  grupoDestinoFila = String(orig.grupo_destino || '');
   envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_CLIENTE_EDITO, citar: idEditado,
                 vista: '➡️ al cliente (citando el mensaje que editó): "' + TEXTO_CLIENTE_EDITO + '"' });
   const queEs = (orig.tipo === 'beneficiario') ? 'una cuenta' : 'un retiro';
-  const aviso = '✏️ ' + nombre + ' editó ' + queEs + ' que ya había mandado' + (orig.banco ? ' (' + orig.banco + ')' : '') +
+  let aviso = '✏️ ' + nombre + ' editó ' + queEs + ' que ya había mandado' + (orig.banco ? ' (' + orig.banco + ')' : '') +
                 '. WhatsApp no deja leer las ediciones, así que se le pidió que lo mande de nuevo; la fila ' + orig.id + ' queda en verificar.';
+  // (Kelvin, 12/12) Si el bot YA lo habia publicado en el banco, el viejo no se cobra: "NO COBRAR" citando la publicacion,
+  // sale del saldo (el reenvio trae su propio pago) y en la vigilancia pasa a 'verificar'. Si ya lo cobraron, solo se avisa.
+  const ps = (orig.tipo === 'beneficiario') ? [] : publicadoDe(orig);
+  const cobradoP = ps.find(p => p.cobro === 'cobrado');
+  if (cobradoP){
+    aviso += '\n⚠️ OJO: ya estaba publicado en ' + cobradoP.destino + ' y YA LO COBRARON. Si lo manda de nuevo, avisen en ' + cobradoP.destino + ' que NO se cobra otra vez.';
+  } else if (ps.length && real){
+    avisarNoCobrar(orig, ps, NO_COBRAR_EDITO);
+    const movs = movsDe(orig.mensaje_id);
+    anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: orig.mensaje_id });
+    aviso += '\nYa estaba PUBLICADO en ' + ps.map(p => p.destino).join(', ') + ': ahí se avisó que NO cobren el viejo'
+           + (ps.every(p => p.mensaje_id) ? ' (citándolo)' : ' (sin poder citarlo: revisen cuál es)')
+           + (movs.length ? ' y sale del saldo (' + descMovs(movs) + ')' : '') + '. Solo se cobra el que mande corregido.';
+  } else if (ps.length || grupoDestinoFila){
+    aviso += '\n⚠️ OJO: ya estaba publicado en ' + (ps.length ? ps.map(p => p.destino).join(', ') : grupoDestinoFila) + '. Si lo manda de nuevo, avisen ahí que el primero NO se cobra.';
+  }
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
 }
 else if (pendiente && respuesta === 'no'){
@@ -3126,7 +3201,7 @@ if (!real){
   // (si la foto no sale, "Fallo la Cita?" -> "Reenviar sin Cita" manda la vista en texto)
   const conFoto = envios.find(e => e.tipo === 'imagen' && e.base64);
   const fotoVista = conFoto ? { tipo: 'imagen', base64: conFoto.base64, mimetype: conFoto.mimetype, caption: vista.length > 1000 ? vista.slice(0, 997) + '…' : vista, captures: conFoto.captures } : {};
-  return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '',
+  return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: (filaEditada && grupoDestinoFila) ? grupoDestinoFila : '',
                     vigila: vigFoto || undefined,
                     redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined }, fotoVista) }];
 }
@@ -3148,6 +3223,8 @@ if (cortes.length && salida.length) salida[0].json.cortes = cortes;
 if (entregas.length && salida.length) salida[0].json.entregas = entregas;
 // y las anulaciones de movimientos ("Armar Anulacion" -> "Anular Movimiento")
 if (anulaciones.length && salida.length) salida[0].json.anulaciones = anulaciones;
+// y las publicaciones viejas con "NO COBRAR" (12/12): pasan a 'verificar' en la vigilancia ("Armar No Cobrar" -> "Marcar No Cobrar")
+if (noCobrarVig.length && salida.length) salida[0].json.noCobrar = noCobrarVig;
 return salida;
 '@
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -3183,12 +3260,17 @@ const d = fila.datos || {};
 const VACIO = [{ json: { caso: '' } }];
 if (grupo.tipo !== 'cliente') return VACIO;
 const leerJson = x => { if (!x) return null; if (typeof x === 'string'){ try { return JSON.parse(x); } catch(e){ return null; } } return x; };
+// (12/12) Donde publico el bot el mensaje editado o borrado: "Armar Mapa" lo anota en Redis (pubCli:<grupo>:<id>) y aqui
+// lo lee "Redis Leer Publicacion". Con eso "Cobro de lo Publicado" ve si ya lo cobraron y "Decidir Publicacion" avisa "NO COBRAR".
+const pubsRedis = () => { try { const p = leerJson($('Redis Leer Publicacion').first().json.pub); return (p && Array.isArray(p.pubs)) ? p.pubs.filter(x => x && x.grupo_jid) : []; } catch(e){ return []; } };
+if (d.editado_id) return [{ json: { caso: '', pubs: pubsRedis() } }];
 let caso = '', orig = null;
 if (d.borrado_id){
   caso = 'borrado';
   try { orig = $('Fila Borrada').all().map(i => i.json).find(r => r && r.id && String(r.mensaje_id) === String(d.borrado_id)) || null; } catch(e){ orig = null; }
   if (orig) orig = { id: orig.id, mensaje_id: String(orig.mensaje_id), fecha_mensaje: orig.fecha_mensaje, tipo: orig.tipo, texto: String(orig.texto || ''), banco: orig.banco,
-                     monto_usd: orig.monto_usd, autor_rol: orig.autor_rol, estado: orig.estado, registros: ((leerJson(orig.datos) || {}).registros) || [] };
+                     monto_usd: orig.monto_usd, autor_rol: orig.autor_rol, estado: orig.estado, registros: ((leerJson(orig.datos) || {}).registros) || [],
+                     grupo_destino: String(orig.grupo_destino || ''), pubs: pubsRedis() };
 } else {
   let p = null;
   try { p = leerJson($('Redis Leer Borrado').first().json.borrado); } catch(e){ p = null; }
@@ -3206,8 +3288,14 @@ if (!relevante) return [{ json: { caso, relevante: false, orig } }];
 // ---------- ¿YA SE PASO? ----------
 const regs = Array.isArray(orig.registros) ? orig.registros : [];
 const esRetiro = orig.tipo !== 'beneficiario';
+const pubs = Array.isArray(orig.pubs) ? orig.pubs : [];
+// (en la respuesta, "orig" es la pregunta guardada: su estado es 'pregunta' y el de la fila va en estado_fila)
+const estadoOrig = String((caso === 'respuesta' ? orig.estado_fila : orig.estado) || '');
+// (12/12) Un retiro que el cliente EDITO despues de publicado (o que el banco pidio verificar) ya no vale: al editarlo se aviso
+// "NO COBRAR" y se le pidio de nuevo. Borrarlo despues no cambia nada: no se le pregunta (caso Julio E).
+if (esRetiro && estadoOrig === 'verificar' && orig.grupo_destino) return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
 // Lo publico el PROPIO bot (modo real): eso ya esta en el banco.
-const yaPublicado = orig.estado === 'publicado';
+const yaPublicado = estadoOrig === 'publicado' || !!orig.grupo_destino || pubs.length > 0;
 // Las "huellas" del pedido: los codigos del RST, o los numeros largos (cuenta, cedula, telefono, ID de Binance) y los correos.
 const juntar = s => String(s || '').replace(/(\d)[ .\-](?=\d)/g, '$1');
 const largos = s => [...juntar(s).matchAll(/\d{7,}/g)].map(m => m[0]);
@@ -3239,7 +3327,9 @@ if (encontrado){
   // El comprobante: la foto que el equipo puso en ese grupo CITANDO esa publicacion.
   const comp = rastro.find(r => r.tipo === 'captura' && r.grupo_jid === encontrado.grupo_jid && String(((leerJson(r.datos) || {}).cita_id) || '') === pasado.mensaje_id);
   if (comp) comprobante_id = String(comp.mensaje_id);
-} else if (yaPublicado){
+} else if (yaPublicado && !esRetiro){
+  // (12/12: un RETIRO publicado por el bot no cuenta como "ya pasado" mientras no lo cobren: se anula con el "NO COBRAR";
+  //  eso lo decide "Decidir Publicacion" con lo que trae "Cobro de lo Publicado")
   pasado = { grupo_jid: '', grupo_nombre: 'el grupo del banco (lo publicó el bot)', mensaje_id: '', fecha_mensaje: '' };
 }
 // La foto solo se baja cuando se va a usar: al avisar el borrado (vista previa) o cuando el cliente dijo "si".
@@ -3351,7 +3441,9 @@ $armarMapaCode = @'
 // a este cliente y a este RST", para poder avisarle al cliente cuando el banco responda "Verificar" o "se dañó".
 // Tambien se anota lo que el envio dejaba pendiente (redisSet): el permiso de JEP del cliente ("esperando",
 // "en_cajero"...). Todo se guarda con su propio tiempo de vida (ttl, en segundos; por defecto 7 dias).
-const out = [];
+// (12/12) Y al reves: de cada mensaje del CLIENTE, en que grupo y con que id quedo publicado (pubCli:<grupo>:<id>, 3 dias),
+// para contestarle "NO COBRAR" a esa publicacion si el cliente lo edita o lo borra (caso Julio E).
+const out = [], porCliente = {};
 const entradas = $input.all();
 for (let i = 0; i < entradas.length; i++){
   let acc = null;
@@ -3360,8 +3452,13 @@ for (let i = 0; i < entradas.length; i++){
   const id = (r.key && r.key.id) || (r.data && r.data.key && r.data.key.id) || '';
   if (!acc || !id || r.error) continue;
   if (acc.mapa) out.push({ json: { clave: 'mayorPub:' + id, valor: JSON.stringify(acc.mapa), ttl: 7 * 24 * 3600 } });
+  if (acc.mapa && acc.etapa === 'banco' && acc.mapa.cliente_jid && acc.mapa.id_msg_cliente){
+    const k = 'pubCli:' + acc.mapa.cliente_jid + ':' + acc.mapa.id_msg_cliente;
+    (porCliente[k] = porCliente[k] || []).push({ grupo_jid: acc.jid, mensaje_id: id, destino: String(acc.mapa.destino || ''), banco: String(acc.mapa.banco || '') });
+  }
   for (const s of (acc.redisSet || [])) out.push({ json: { clave: s.clave, valor: s.valor, ttl: s.ttl || 7 * 24 * 3600 } });
 }
+for (const k of Object.keys(porCliente)) out.push({ json: { clave: k, valor: JSON.stringify({ pubs: porCliente[k] }), ttl: 3 * 24 * 3600 } });
 return out;
 '@
 
@@ -3613,7 +3710,7 @@ $nodes = @(
     # ¿El mensaje que cito el banco es una publicacion nuestra? Esa es toda la autorizacion para contestarle al cliente.
     # Una sola lectura con dos significados segun el grupo: en uno de DESTINO, la publicacion que citaron (mayorPub:<id>);
     # en uno de CLIENTE, el permiso de JEP de ese cliente (jepPend:<grupo>). "Decidir Publicacion" los separa.
-    parameters = @{ operation = 'get'; key = "={{ (`$('Cuando lo Llama el Bot').first().json.grupo.tipo === 'cliente') ? ('jepPend:' + `$('Cuando lo Llama el Bot').first().json.grupo.grupo_jid) : ('mayorPub:' + ((`$('Decidir').first().json.datos || {}).cita_id || 'sin-cita')) }}"; keyType = 'string'; propertyName = 'pub'; options = @{} }
+    parameters = @{ operation = 'get'; key = "={{ (() => { const G = `$('Cuando lo Llama el Bot').first().json.grupo; const d = `$('Decidir').first().json.datos || {}; if (G.tipo !== 'cliente') return 'mayorPub:' + (d.cita_id || 'sin-cita'); const ref = d.editado_id || d.borrado_id; return ref ? ('pubCli:' + G.grupo_jid + ':' + ref) : ('jepPend:' + G.grupo_jid); })() }}"; keyType = 'string'; propertyName = 'pub'; options = @{} }
     id = 'c1d2e3f4-0011-4b00-8b00-mayor0000011'; name = 'Redis Leer Publicacion'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1232,300)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
@@ -3660,7 +3757,7 @@ $nodes = @(
     # Lo que se publico en los grupos de BANCO / PAIS desde que el cliente mando lo que borro (hasta 3 dias despues): ahi se ve si
     # ya se paso y con que comprobante. Solo se consulta con un borrado o con la respuesta corta a "¿Lo anulamos?"; si no, nada.
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 1000; filterType = 'string'
-                    filterString = '={{ (() => { const d = $("Decidir").first().json || {}; const G = $("Cuando lo Llama el Bot").first().json.grupo || {}; let desde = null; if (G.tipo === "cliente") { if ((d.datos || {}).borrado_id) { const f = $("Fila Borrada").first().json || {}; if (f.fecha_mensaje) desde = f.fecha_mensaje; } else if (String(d.texto || "").length <= 40) { try { const raw = $("Redis Leer Borrado").first().json.borrado; const p = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : null; if (p && p.estado === "pregunta" && p.fecha_mensaje) desde = p.fecha_mensaje; } catch (e) {} } } const jids = $("Grupos Destino").all().map(i => i.json).filter(g => g && g.grupo_jid).map(g => String.fromCharCode(34) + g.grupo_jid + String.fromCharCode(34)); if (!desde || !jids.length) return "id=eq.-1"; const hasta = new Date(Date.parse(desde) + 3 * 86400000).toISOString(); return "grupo_jid=in.(" + jids.join(",") + ")&fecha_mensaje=gte." + desde + "&fecha_mensaje=lte." + hasta + "&tipo=in.(rst,rct,mixto,beneficiario,captura,otro)&order=fecha_mensaje.asc"; })() }}' }
+                    filterString = '={{ (() => { const d = $("Decidir").first().json || {}; const G = $("Cuando lo Llama el Bot").first().json.grupo || {}; let desde = null; if (G.tipo === "cliente") { if ((d.datos || {}).borrado_id) { const f = $("Fila Borrada").first().json || {}; if (f.fecha_mensaje) desde = f.fecha_mensaje; } else if (String(d.texto || "").length <= 40) { try { const raw = $("Redis Leer Borrado").first().json.borrado; const p = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : null; if (p && p.estado === "pregunta" && p.fecha_mensaje) desde = p.fecha_mensaje; } catch (e) {} } } const jids = $("Grupos Destino").all().map(i => i.json).filter(g => g && g.grupo_jid).map(g => String.fromCharCode(34) + g.grupo_jid + String.fromCharCode(34)); if (!desde || !jids.length) return "id=eq.-1"; const t0 = Date.parse(desde); if (!t0) return "id=eq.-1"; desde = new Date(t0).toISOString(); const hasta = new Date(Date.parse(desde) + 3 * 86400000).toISOString(); return "grupo_jid=in.(" + jids.join(",") + ")&fecha_mensaje=gte." + desde + "&fecha_mensaje=lte." + hasta + "&tipo=in.(rst,rct,mixto,beneficiario,captura,otro)&order=fecha_mensaje.asc"; })() }}' }
     id = 'c1d2e3f4-0057-4b00-8b00-mayor0000057'; name = 'Rastro en Bancos'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1936,660)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
