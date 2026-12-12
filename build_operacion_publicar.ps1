@@ -571,9 +571,21 @@ function limpiarNotasBot(t){
 function montoDelBloque(t){
   const s = String(t);
   const m = s.match(/\$[ \t]*([0-9]+(?:[.,][0-9]{1,2})?)/) || s.match(/([0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:\$|usd|dolares|dolar)/i);
-  if (!m) return null;
-  const v = parseFloat(String(m[1]).replace(',', '.'));
-  return isNaN(v) ? null : v;
+  if (m){
+    const v = parseFloat(String(m[1]).replace(',', '.'));
+    if (!isNaN(v)) return v;
+  }
+  // Respaldo: linea que trae SOLO el monto sin signo $ (ej. "20", "35,50", "20 vip").
+  // Nunca empieza en 0 (evita 0102/0105) y maximo 4 digitos enteros (evita cedulas).
+  const lineas = s.split('\n').map(l => l.trim()).filter(Boolean);
+  for (let i = lineas.length - 1; i >= 0; i--){
+    const m2 = lineas[i].match(/^(?:monto\s*:?\s*)?([1-9][0-9]{0,3}(?:[.,][0-9]{1,2})?)(?:[ \t]+vip)?$/i);
+    if (m2){
+      const v2 = parseFloat(String(m2[1]).replace(',', '.'));
+      if (!isNaN(v2) && v2 > 0) return v2;
+    }
+  }
+  return null;
 }
 
 const CLAVES_CUENTA = ['bancolombia','nequi','pago movil','banco','cuenta','titular','cedula','cc ',' ci ',
