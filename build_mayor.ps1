@@ -3340,7 +3340,7 @@ const monto = (orig.monto_usd !== null && orig.monto_usd !== undefined) ? orig.m
 const partes = esRetiro ? [String(r0.banco || orig.banco || 'RST'), (monto !== null && monto !== undefined) ? monto + '$' : ''] : [String(r0.pais || ''), (monto !== null && monto !== undefined) ? monto + '$' : ''];
 let resumen = partes.filter(Boolean).join(' ').trim();
 if (!resumen || resumen.split(' ').length < 2) resumen = String(orig.texto || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 80) || resumen;
-return [{ json: { caso, relevante: true, orig, esRetiro, pasado, comprobante_id: usarFoto ? comprobante_id : '', resumen } }];
+return [{ json: { caso, relevante: true, orig, esRetiro, pasado, comprobante_id: usarFoto ? comprobante_id : '', resumen, pubs } }];
 '@
 $revisarBorradoCode = $revisarBorradoCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
 
@@ -3417,6 +3417,23 @@ for (const it of $input.all()){
     if (vistos.has(k)) continue;
     vistos.add(k);
     out.push({ json: a });
+  }
+}
+return out;
+'@
+$armarNoCobrarCode = @'
+// (Kelvin, 12/12) Las publicaciones viejas a las que el bot les contesto "NO COBRAR" (el cliente edito o anulo ese retiro):
+// "Decidir Publicacion" las trae en "noCobrar" ({ grupo_jid, mensaje_id } del grupo del BANCO). "Marcar No Cobrar" las pasa
+// a 'verificar' en vigilancia_rst_mayor (solo si seguian 'pendiente'): asi no suman en el corte ni salen en las alertas.
+// Si el cobrador igual le pone ✅ (ya lo habia cobrado), su reaccion lo vuelve a 'cobrado'.
+const out = [], vistos = new Set();
+for (const it of $input.all()){
+  for (const a of ((it.json || {}).noCobrar || [])){
+    if (!a || !a.grupo_jid || !a.mensaje_id) continue;
+    const k = a.grupo_jid + '|' + a.mensaje_id;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push({ json: { grupo_jid: a.grupo_jid, mensaje_id: a.mensaje_id } });
   }
 }
 return out;
@@ -3767,6 +3784,14 @@ $nodes = @(
     executeOnce = $true
   },
   [ordered]@{
+    # (12/12) Si el bot YA publico el retiro que el cliente edito o borro: ¿ya lo cobraron? (su fila en vigilancia_rst_mayor).
+    # Solo consulta cuando "Revisar Borrado" trae publicaciones (pubs); si no, una consulta que no trae nada.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $false; limit = 20; filterType = 'string'
+                    filterString = '={{ (() => { const rb = $("Revisar Borrado").first().json || {}; const ps = (rb.pubs || (rb.orig || {}).pubs || []).filter(p => p && p.grupo_jid && p.mensaje_id); if (!ps.length) return "id=eq.-1"; const q = x => String.fromCharCode(34) + x + String.fromCharCode(34); return "grupo_jid=in.(" + [...new Set(ps.map(p => q(p.grupo_jid)))].join(",") + ")&mensaje_id=in.(" + ps.map(p => q(p.mensaje_id)).join(",") + ")"; })() }}' }
+    id = 'c1d2e3f4-0059-4b00-8b00-mayor0000059'; name = 'Cobro de lo Publicado'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2288,660)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
     # ¿Cuantas veces (7 dias) este cliente mando un RST SIN el nombre del banco? (sinBanco:<grupo>, 27/11). Decide si el
     # recordatorio despues del "sí" es "Por favor, siempre colócale el nombre del banco." o "Es obligatorio...".
     # executeOnce: "Retiros Recientes" sale con una fila por mensaje reciente y esta lectura se hace UNA sola vez.
@@ -3882,6 +3907,25 @@ $nodes = @(
                     filterString = '={{ "grupo_jid=eq." + $json.grupo_jid + "&mensaje_id=eq." + $json.mensaje_id + "&estado=eq.ok" }}'; dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = 'anulado' } ) } }
     id = 'c1d2e3f4-0044-4b00-8b00-mayor0000044'; name = 'Anular Movimiento'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-580)
+    onError = 'continueRegularOutput'; credentials = $supaCred
+  },
+  [ordered]@{
+    # (12/12) Las publicaciones viejas a las que se les contesto "NO COBRAR" (el cliente edito o anulo el retiro).
+    parameters = @{ jsCode = $armarNoCobrarCode }
+    id = 'c1d2e3f4-0060-4b00-8b00-mayor0000060'; name = 'Armar No Cobrar'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-740)
+  },
+  [ordered]@{
+    # Las pasa a 'verificar' en vigilancia_rst_mayor (solo las que seguian 'pendiente'). Filtro MANUAL: puede haber varias.
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( @{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $json.grupo_jid }}' },
+                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $json.mensaje_id }}' },
+                                                 @{ keyName = 'cobro'; condition = 'eq'; keyValue = 'pendiente' } ) }
+                    dataToSend = 'defineBelow'
+                    fieldsUi = @{ fieldValues = @(
+                      @{ fieldId = 'cobro'; fieldValue = 'verificar' },
+                      @{ fieldId = 'cobro_en'; fieldValue = '={{ new Date().toISOString() }}' },
+                      @{ fieldId = 'cobro_emoji'; fieldValue = 'NO COBRAR' } ) } }
+    id = 'c1d2e3f4-0061-4b00-8b00-mayor0000061'; name = 'Marcar No Cobrar'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-740)
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
@@ -4011,7 +4055,8 @@ $connections = [ordered]@{
   'Redis Leer Borrado'     = @{ main = @( ,@( @{ node='Fila Borrada'; type='main'; index=0 } ) ) }
   'Fila Borrada'           = @{ main = @( ,@( @{ node='Rastro en Bancos'; type='main'; index=0 } ) ) }
   'Rastro en Bancos'       = @{ main = @( ,@( @{ node='Revisar Borrado'; type='main'; index=0 } ) ) }
-  'Revisar Borrado'        = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
+  'Revisar Borrado'        = @{ main = @( ,@( @{ node='Cobro de lo Publicado'; type='main'; index=0 } ) ) }
+  'Cobro de lo Publicado'  = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
   'Redis Leer Sin Banco'   = @{ main = @( ,@( @{ node='Leer Tasas'; type='main'; index=0 } ) ) }
   'Leer Tasas'             = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }
@@ -4024,11 +4069,12 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='Enviar'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='Enviar'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 } ) ) }
   'Armar Movimientos'      = @{ main = @( ,@( @{ node='Guardar Movimientos'; type='main'; index=0 } ) ) }
   'Armar Corte'            = @{ main = @( ,@( @{ node='Guardar Corte'; type='main'; index=0 } ) ) }
   'Armar Entrega'          = @{ main = @( ,@( @{ node='Guardar Entrega'; type='main'; index=0 } ) ) }
   'Armar Anulacion'        = @{ main = @( ,@( @{ node='Anular Movimiento'; type='main'; index=0 } ) ) }
+  'Armar No Cobrar'        = @{ main = @( ,@( @{ node='Marcar No Cobrar'; type='main'; index=0 } ) ) }
   'Enviar'                 = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
   'Fallo la Cita?'         = @{ main = (
       @( ,@( @{ node='Reenviar sin Cita'; type='main'; index=0 } ) ) +

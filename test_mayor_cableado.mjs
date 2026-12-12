@@ -184,7 +184,9 @@ console.log('=== 5) El workflow del mayor ===');
   chk(JSON.stringify(sale('Grupos Destino')) === '["Retiros Recientes"]' && JSON.stringify(sale('Retiros Recientes')) === '["Redis Leer Borrado"]'
       // (08/12: los borrados) Redis Leer Borrado -> Fila Borrada -> Rastro en Bancos -> Revisar Borrado
       && JSON.stringify(sale('Redis Leer Borrado')) === '["Fila Borrada"]' && JSON.stringify(sale('Fila Borrada')) === '["Rastro en Bancos"]'
-      && JSON.stringify(sale('Rastro en Bancos')) === '["Revisar Borrado"]' && JSON.stringify(sale('Revisar Borrado')) === '["Redis Leer Sin Banco"]'
+      && JSON.stringify(sale('Rastro en Bancos')) === '["Revisar Borrado"]' && JSON.stringify(sale('Revisar Borrado')) === '["Cobro de lo Publicado"]'
+      // (12/12: el "NO COBRAR") Revisar Borrado -> Cobro de lo Publicado -> Redis Leer Sin Banco
+      && JSON.stringify(sale('Cobro de lo Publicado')) === '["Redis Leer Sin Banco"]'
       && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Formas de Pago Vistas"]'
       && JSON.stringify(sale('Formas de Pago Vistas')) === '["Saldo del Cliente"]' && JSON.stringify(sale('Saldo del Cliente')) === '["Corte del Cobrador"]'
       && JSON.stringify(sale('Corte del Cobrador')) === '["¿Foto de Pago?"]'
@@ -194,9 +196,24 @@ console.log('=== 5) El workflow del mayor ===');
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true
       && gm.parameters.tableId === 'movimientos_mayor' && gm.parameters.operation === 'create' && gm.onError === 'continueRegularOutput'
-      && JSON.stringify(sale('Decidir Publicacion')) === '["Enviar","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
+      && JSON.stringify(sale('Decidir Publicacion')) === '["Enviar","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
       && JSON.stringify(sale('Armar Anulacion')) === '["Anular Movimiento"]' && nodo(mayor, 'Anular Movimiento').parameters.tableId === 'movimientos_mayor' && nodo(mayor, 'Anular Movimiento').onError === 'continueRegularOutput',
       'el saldo: lee saldo_mayor y anota/anula en movimientos_mayor (Decidir Publicacion -> Armar Movimientos/Armar Anulacion)');
+  // (12/12) "NO COBRAR": ve si ya cobraron la publicacion vieja y la pasa a 'verificar' en la vigilancia (filtro MANUAL, solo si seguia pendiente)
+  const cp = nodo(mayor, 'Cobro de lo Publicado'), mn = nodo(mayor, 'Marcar No Cobrar');
+  const condsMn = ((mn.parameters.filters || {}).conditions || []).map(c => c.keyName + '.' + c.condition + '.' + c.keyValue).join('&');
+  chk(cp.parameters.tableId === 'vigilancia_rst_mayor' && cp.parameters.operation === 'getAll' && cp.executeOnce === true && cp.alwaysOutputData === true && cp.onError === 'continueRegularOutput' && !!cp.credentials
+      && /id=eq\.-1/.test(cp.parameters.filterString)
+      && JSON.stringify(sale('Armar No Cobrar')) === '["Marcar No Cobrar"]' && mn.parameters.tableId === 'vigilancia_rst_mayor' && mn.parameters.operation === 'update'
+      && mn.parameters.filterType === 'manual' && /grupo_jid\.eq\./.test(condsMn) && /mensaje_id\.eq\./.test(condsMn) && /cobro\.eq\.pendiente/.test(condsMn)
+      && mn.onError === 'continueRegularOutput' && !!mn.credentials,
+      'NO COBRAR: "Cobro de lo Publicado" lee la vigilancia y "Marcar No Cobrar" pasa a verificar solo lo pendiente (filtro manual)', '-> ' + condsMn);
+  // Redis Leer Publicacion: en el grupo del cliente, una edicion o un borrado leen donde quedo publicado (pubCli)
+  chk(/pubCli:/.test(nodo(mayor, 'Redis Leer Publicacion').parameters.key) && /jepPend:/.test(nodo(mayor, 'Redis Leer Publicacion').parameters.key),
+      '"Redis Leer Publicacion": en el grupo del cliente lee pubCli con una edicion/borrado y jepPend con lo demas');
+  // Rastro en Bancos: la fecha va en ISO (con "+00:00" el + se volvia espacio en la URL y la consulta fallaba: caso Julio E 12/12)
+  chk(/toISOString\(\)/.test(nodo(mayor, 'Rastro en Bancos').parameters.filterString) && /desde = new Date\(t0\)\.toISOString\(\)/.test(nodo(mayor, 'Rastro en Bancos').parameters.filterString),
+      '"Rastro en Bancos": la fecha "desde" va en ISO (sin el + que se rompia en la URL)');
   // el corte del cobrador (27/11): lee corte_pendiente SOLO si el mensaje es un corte, y guarda el corte en cortes_cobradores
   const cc = nodo(mayor, 'Corte del Cobrador'), gc = nodo(mayor, 'Guardar Corte');
   const ge = nodo(mayor, 'Guardar Entrega');

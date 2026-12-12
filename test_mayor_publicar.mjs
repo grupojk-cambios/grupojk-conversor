@@ -101,6 +101,7 @@ function correr(texto, opciones) {
       if (nombre === 'Rastro en Bancos') return { all: () => (o.rastro || [{}]).map(json => ({ json })) };
       if (nombre === 'Redis Leer Borrado') return { first: () => ({ json: { borrado: o.borrPend ? JSON.stringify(o.borrPend) : null } }) };
       if (nombre === 'Revisar Borrado') { if (!rbRes) rbRes = new Function('$', code('Revisar Borrado'))($); return { first: () => rbRes[0] }; }
+      if (nombre === 'Cobro de lo Publicado') return { all: () => (o.vigPub || [{}]).map(json => ({ json })) };
       if (nombre === 'Hace Falta Publicar?') return { first: () => hfRes[0] };
       if (nombre === 'Descargar Foto' && o.fotoComp) return { first: () => ({ json: { base64: 'Q09NUA==', mimetype: 'image/jpeg' } }) };
       if (nombre === 'Descargar Foto') { if (!o.foto || o.sinFoto) throw new Error('el nodo Descargar Foto no corrio'); return { first: () => ({ json: { base64: 'QkFTRTY0', mimetype: 'image/jpeg' } }) }; }
@@ -2421,6 +2422,97 @@ console.log('=== 45) LA SUMA DEL COBRADOR vs LA DEL BOT (Kelvin, 10/12): avisa e
   // 7) "Redis Leer Sin Banco" lee la llave tambien en los grupos de bancos
   const nodoR = nodo(wf, 'Redis Leer Sin Banco');
   chk(/\['cliente', 'destino'\]/.test(nodoR.parameters.key), '"Redis Leer Sin Banco" tambien lee en los grupos de bancos');
+}
+
+console.log('');
+console.log('=== 46) "NO COBRAR" (Kelvin, 12/12): un retiro que el bot YA publico y el cliente lo edita o lo borra ===');
+{
+  // Caso real (Julio E, 12/12): el RCT de LUIS 500$ se publico en PICHINCHA, Julio lo edito, lo mando de nuevo (se publico OTRA vez)
+  // y borro el primero; el bot dijo "no estaba pasado" y "no se va a cobrar", pero seguia en PICHINCHA (se podia cobrar 2 veces).
+  const hace = min => new Date(Date.parse(ABIERTO) - min * 60000).toISOString();
+  const PJ = ID('PICHINCHA');
+  const editar = id => ({ mensaje: { secretEncryptedMessage: { targetMessageKey: { id } } } });
+  const LUIS = { id: 9054, mensaje_id: 'LUIS1', grupo_jid: GRUPO.grupo_jid, fecha_mensaje: hace(1), tipo: 'rct', autor_rol: 'cliente', estado: 'publicado', grupo_destino: 'PICHINCHA',
+                 monto_usd: 500, banco: 'Pichincha', texto: 'PICHINCHA\nLUIS\nRetira con tarjeta\nMonto 500$',
+                 datos: { registros: [{ tipo: 'rct', banco: 'Pichincha', monto_usd: 500, datos: { tarjeta: 'LUIS', telefono: null } }] } };
+  const PUB = { pubs: [{ grupo_jid: PJ, mensaje_id: 'PUBLUIS1', destino: 'PICHINCHA', banco: 'Pichincha' }] };
+  const SALDO_L = { saldo: { grupo_jid: GRUPO.grupo_jid, hoy: [{ id: 497, fecha: hace(1), tipo: 'pago', forma: 'rst', monto_usd: 500, detalle: 'RCT Pichincha', mensaje_id: 'LUIS1' }] } };
+  const COBRADO = [{ id: 1, grupo_jid: PJ, mensaje_id: 'PUBLUIS1', cobro: 'cobrado' }];
+  const textos = r => r.envios.map(e => e.texto || '').join('\n');
+  const RX_NO_COBRAR = /^⚠️ NO COBRAR ⚠️\n[^\n]+ · Pichincha · LUIS · 500\$ \(\d\d:\d\d\)\n/;
+
+  // a) EDITA el RCT ya publicado (REAL): "NO COBRAR" en PICHINCHA citando la publicacion, sale del saldo y la vigilancia pasa a verificar
+  let r = correr('', Object.assign({ modo: 'real', recientes: [LUIS], pub: PUB, extra: editar('LUIS1') }, SALDO_L));
+  const nc = r.envios.find(e => e.jid === PJ);
+  chk(!!nc && nc.etapa === 'banco' && nc.citar === 'PUBLUIS1' && RX_NO_COBRAR.test(nc.texto) && /El cliente lo editó: se le pidió que lo mande de nuevo\. Cobren solo el que llegue corregido\.\nSi ya lo cobraron, avisen aquí\.$/.test(nc.texto),
+      'EDITA un retiro ya publicado: "NO COBRAR" en PICHINCHA citando la publicacion vieja', '-> ' + JSON.stringify(nc && [nc.citar, nc.texto]));
+  chk(JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'LUIS1' }]) && JSON.stringify(r.envios[0].noCobrar) === JSON.stringify([{ grupo_jid: PJ, mensaje_id: 'PUBLUIS1' }]),
+      '...sale del saldo (el reenvio trae su pago) y la publicacion vieja pasa a verificar', '-> ' + JSON.stringify([r.envios[0].anulaciones, r.envios[0].noCobrar]));
+  chk(r.envios.every(e => e.fila_id === 9054 && e.estado_fila === 'verificar' && e.grupo_destino === 'PICHINCHA'),
+      '...la fila queda en verificar SIN perder donde estaba publicada', '-> ' + JSON.stringify(r.envios.map(e => [e.fila_id, e.estado_fila, e.grupo_destino])));
+  chk(r.envios.some(e => e.jid === AVISOS && /Ya estaba PUBLICADO en PICHINCHA: ahí se avisó que NO cobren el viejo \(citándolo\) y sale del saldo \(pago 500\$\)\. Solo se cobra el que mande corregido\./.test(e.texto))
+      && r.envios.some(e => e.etapa === 'cliente' && /envíe los datos de nuevo/.test(e.texto)), '...y en avisos lo dice; al cliente se le pide de nuevo como siempre', '-> ' + textos(r).slice(0, 300));
+  // b) si ya lo habian cobrado: nada al banco, no sale del saldo, solo el aviso fuerte
+  r = correr('', Object.assign({ modo: 'real', recientes: [LUIS], pub: PUB, vigPub: COBRADO, extra: editar('LUIS1') }, SALDO_L));
+  chk(!r.envios.some(e => e.jid === PJ) && !r.envios.some(e => e.anulaciones || e.noCobrar) && /OJO: ya estaba publicado en PICHINCHA y YA LO COBRARON\. Si lo manda de nuevo, avisen en PICHINCHA que NO se cobra otra vez\./.test(textos(r)),
+      '...si YA lo cobraron: nada al banco ni al saldo, solo el aviso', '-> ' + textos(r).slice(0, 200));
+  // c) publicado ANTES de esto (sin la publicacion en Redis): el "NO COBRAR" va al grupo por su nombre, sin citar
+  r = correr('', Object.assign({ modo: 'real', recientes: [LUIS], extra: editar('LUIS1') }, SALDO_L));
+  const nc2 = r.envios.find(e => e.jid === PJ);
+  chk(!!nc2 && !nc2.citar && RX_NO_COBRAR.test(nc2.texto) && !r.envios.some(e => e.noCobrar) && /sin poder citarlo: revisen cuál es/.test(textos(r)),
+      '...sin la publicacion guardada: "NO COBRAR" igual (por el nombre del grupo, sin citar)', '-> ' + JSON.stringify(nc2 && nc2.citar));
+  // d) grupo en ENSAYO: nada sale; la vista avisa y la fila conserva el grupo
+  r = correr('', Object.assign({ recientes: [LUIS], pub: PUB, extra: editar('LUIS1') }, SALDO_L));
+  chk(r.envios.length === 1 && r.envios[0].jid === AVISOS && /OJO: ya estaba publicado en PICHINCHA\. Si lo manda de nuevo, avisen ahí que el primero NO se cobra\./.test(r.envios[0].texto)
+      && r.envios[0].estado_fila === 'verificar' && r.envios[0].grupo_destino === 'PICHINCHA' && !r.envios[0].anulaciones, 'ENSAYO: solo la vista con el aviso; la fila conserva el grupo', '-> ' + JSON.stringify([r.envios.length, r.envios[0].grupo_destino]));
+  // e) un retiro sin publicar (no tiene grupo): la edicion sigue como antes
+  r = correr('', { modo: 'real', recientes: [Object.assign({}, LUIS, { estado: 'confirmar_banco', grupo_destino: '' })], extra: editar('LUIS1') });
+  chk(!r.envios.some(e => e.jid === PJ) && !/OJO|PUBLICADO/.test(textos(r)) && !r.envios.some(e => e.anulaciones), '...si no estaba publicado: como antes (sin NO COBRAR)');
+
+  // f) despues BORRA el que edito (ya en verificar, con su grupo): no se le pregunta nada (ya se aviso NO COBRAR)
+  r = correr('', { modo: 'real', extra: { borrado: true, id: 'LUIS1' }, filaBorrada: Object.assign({}, LUIS, { estado: 'verificar' }), rastro: [], pub: PUB });
+  chk(r.envios.length === 0, 'BORRA el retiro que ya edito: nada (ya se aviso NO COBRAR y se le pidio de nuevo)', '-> ' + textos(r).slice(0, 120));
+  // g) BORRA un retiro publicado (sin editar): se le pregunta; si dice SI se anula con el NO COBRAR
+  r = correr('', Object.assign({ modo: 'real', extra: { borrado: true, id: 'LUIS1' }, filaBorrada: LUIS, rastro: [], pub: PUB }, SALDO_L));
+  const preg = r.envios.find(e => e.jid === GRUPO.grupo_jid);
+  const pend = preg && JSON.parse(preg.redisSet[0].valor);
+  chk(!!preg && /¿Lo anulamos\?/.test(preg.texto) && pend.grupo_destino === 'PICHINCHA' && JSON.stringify(pend.pubs) === JSON.stringify(PUB.pubs)
+      && /Si dice SÍ → está publicado en PICHINCHA y todavía no lo cobran: se ANULA, ahí se avisa "NO COBRAR" citando la publicación \(sale del saldo: pago 500\$\)/.test(textos(r)) && !r.envios.some(e => e.jid === PJ),
+      'BORRA un retiro publicado: se le pregunta (y se guarda donde estaba publicado)', '-> ' + textos(r).slice(0, 260));
+  // h) contesta SI: se anula, "NO COBRAR" en PICHINCHA citando la publicacion
+  r = correr('si', Object.assign({ modo: 'real', borrPend: pend, rastro: [] }, SALDO_L));
+  const nc3 = r.envios.find(e => e.jid === PJ);
+  chk(!!nc3 && nc3.citar === 'PUBLUIS1' && RX_NO_COBRAR.test(nc3.texto) && /El cliente lo anuló\./.test(nc3.texto)
+      && r.envios.some(e => e.jid === GRUPO.grupo_jid && e.texto === 'Listo ✅ Ese retiro quedó anulado, no se va a cobrar.')
+      && JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'LUIS1' }]) && JSON.stringify(r.envios[0].noCobrar) === JSON.stringify([{ grupo_jid: PJ, mensaje_id: 'PUBLUIS1' }])
+      && r.envios.every(e => e.fila_id === 9054 && e.estado_fila === 'anulado')
+      && /Estaba publicado en PICHINCHA sin cobrar: ahí se avisó "NO COBRAR" citándolo y quedó ANULADO \(sale del saldo: pago 500\$\)/.test(textos(r)),
+      '...dice SI: se ANULA y en PICHINCHA "NO COBRAR" citando la publicacion', '-> ' + textos(r).slice(0, 300));
+  // i) contesta SI pero ya lo cobraron: no se anula
+  r = correr('si', Object.assign({ modo: 'real', borrPend: pend, rastro: [], vigPub: COBRADO }, SALDO_L));
+  chk(!r.envios.some(e => e.jid === PJ || e.anulaciones) && /Ese retiro ya fue pasado al banco, por eso no se puede anular\./.test(textos(r)) && /ya está pasado en PICHINCHA \(ya lo COBRARON\): NO se anuló/.test(textos(r)),
+      '...dice SI pero ya lo cobraron: NO se anula', '-> ' + textos(r).slice(0, 200));
+
+  // j) "Armar Mapa": de cada publicacion tambien se guarda pubCli:<grupo del cliente>:<mensaje del cliente> (3 dias)
+  const armar = (respuestas, accs) => new Function('$input', '$', code('Armar Mapa'))({ all: () => respuestas.map(json => ({ json })) },
+    () => ({ itemMatching: i => ({ json: accs[i] }) })).map(i => i.json);
+  const mapaDe = d => ({ etapa: 'banco', jid: ID(d), mapa: { cliente_jid: GRUPO.grupo_jid, id_msg_cliente: 'MSG7', fila_id: 7, banco: 'x', destino: d } });
+  const out = armar([{ key: { id: 'P1' } }, { key: { id: 'P2' } }, { key: { id: 'S1' } }], [mapaDe('PICHINCHA'), mapaDe('GUAYAQUIL'), { etapa: 'cliente', jid: GRUPO.grupo_jid, tipo: 'sticker' }]);
+  const pc = out.filter(x => /^pubCli:/.test(x.clave));
+  chk(pc.length === 1 && pc[0].clave === 'pubCli:' + GRUPO.grupo_jid + ':MSG7' && pc[0].ttl === 3 * 24 * 3600
+      && JSON.stringify(JSON.parse(pc[0].valor).pubs.map(p => [p.grupo_jid, p.mensaje_id, p.destino])) === JSON.stringify([[ID('PICHINCHA'), 'P1', 'PICHINCHA'], [ID('GUAYAQUIL'), 'P2', 'GUAYAQUIL']])
+      && out.filter(x => /^mayorPub:/.test(x.clave)).length === 2, '"Armar Mapa" guarda tambien DONDE quedo publicado cada mensaje del cliente (pubCli)', '-> ' + JSON.stringify(pc));
+  chk(!armar([{ error: { message: 'x' } }], [mapaDe('PICHINCHA')]).some(x => /^pubCli:/.test(x.clave)), '...si el envio fallo, no');
+  // k) "Armar No Cobrar": una por publicacion
+  const anc = new Function('$input', code('Armar No Cobrar'))({ all: () => [{ json: { noCobrar: [{ grupo_jid: PJ, mensaje_id: 'A' }, { grupo_jid: PJ, mensaje_id: 'A' }, { grupo_jid: PJ, mensaje_id: '' }] } }, { json: {} }] }).map(i => i.json);
+  chk(JSON.stringify(anc) === JSON.stringify([{ grupo_jid: PJ, mensaje_id: 'A' }]), '"Armar No Cobrar": una por publicacion (sin repetir ni vacias)', '-> ' + JSON.stringify(anc));
+
+  // l) un RST ANULADO no hace "repetido" al que lo vuelve a mandar
+  const PICH = ['Banco: Pichincha', 'Código: 4321', 'Teléfono: 0990000009', 'Monto: 150'].join(SALTO);
+  const viejo = estado => ({ id: 931, mensaje_id: 'MSGRST9', tipo: 'rst', banco: 'Pichincha', estado, fecha_mensaje: hace(1),
+                             datos: { n_registros: 1, registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 150, datos: { codigos: ['4321'], telefono: '0990000009' } }] } });
+  chk(!correr(PICH, { modo: 'real', recientes: [viejo('publicado')] }).envios.some(e => DEST_DE(e.jid)), '(el mismo RST ya publicado SI es repetido: no se publica)');
+  chk(correr(PICH, { modo: 'real', recientes: [viejo('anulado')] }).envios.some(e => DEST_DE(e.jid)), 'un RST que se ANULO no hace "repetido": el que lo manda de nuevo se publica');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
