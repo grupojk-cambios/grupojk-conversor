@@ -3569,15 +3569,25 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   // (la SUMA del cobrador despues de su corte, "1,724$ ✅🚛": solo monto y emojis, sin palabras, no es un cobro. Un mensaje CON palabras
   // y un ✅ si lo es: "995$ / Apertura del día ✅", 10/12)
   if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?)\b/.test(tn) || (/[✅🚛]/u.test(txt) && !/\p{L}/u.test(txt))) return [];
+  // Lee montos en formato ingles (8,511.25), latino (8.511,25) o miles enteros (8,500 / 8.500).
+  const aNumCobro = raw => {
+    const s = String(raw || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
+    if (!s) return null;
+    const ult = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+    if (ult === -1) return parseFloat(s);
+    const dec = s.slice(ult + 1);
+    const v = (dec.length === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, ult).replace(/[.,]/g, '') + '.' + dec);
+    return isNaN(v) ? null : v;
+  };
   let mVal = null;
   const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
   const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
   // el numero al principio, con o sin el "-" y el "$" de un gasto (Kelvin, 04/12: "-11", "-11$", "-$11", "-11 GASTO", "11 GASTO",
   // "11" y en la 2da linea "GASTO"). Despues del numero: nada, "$", "/", un salto de linea o la palabra "gasto" ("23 de Julio" no es un monto).
-  const mIni = txt.match(/^\s*[-–−]?\s*\$?\s*(\d+(?:[.,]\d{1,2})?)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
+  const mIni = txt.match(/^\s*[-–−]?\s*\$?\s*(\d[\d.,]*)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
-  else if (mUsd){ const s = (mUsd[1] || mUsd[2]).replace(/[.,]+$/, ''); mVal = parseFloat(s.replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.')); }
-  else if (mIni) mVal = parseFloat(mIni[1].replace(',', '.'));
+  else if (mUsd) mVal = aNumCobro(mUsd[1] || mUsd[2]);
+  else if (mIni) mVal = aNumCobro(mIni[1]);
   if (!(mVal > 0)) return [];
   // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
   // Se anota en NEGATIVO: el corte lo resta. (monto_de_resumen lee el "-": sql/mayor_gastos_corte.sql)
