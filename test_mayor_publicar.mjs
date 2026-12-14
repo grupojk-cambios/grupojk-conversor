@@ -2483,6 +2483,7 @@ console.log('=== 46) "NO COBRAR" (Kelvin, 12/12): un retiro que el bot YA public
   r = correr('si', Object.assign({ modo: 'real', borrPend: pend, rastro: [] }, SALDO_L));
   const nc3 = r.envios.find(e => e.jid === PJ);
   chk(!!nc3 && nc3.citar === 'PUBLUIS1' && RX_NO_COBRAR.test(nc3.texto) && /El cliente lo anuló\./.test(nc3.texto)
+      && r.envios.some(e => e.jid === PJ && e.tipo === 'reaccion' && e.reaccionar_id === 'PUBLUIS1' && e.emoji === '❌')
       && r.envios.some(e => e.jid === GRUPO.grupo_jid && e.texto === 'Listo ✅ Ese retiro quedó anulado, no se va a cobrar.')
       && JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'LUIS1' }]) && JSON.stringify(r.envios[0].noCobrar) === JSON.stringify([{ grupo_jid: PJ, mensaje_id: 'PUBLUIS1' }])
       && r.envios.every(e => e.fila_id === 9054 && e.estado_fila === 'anulado')

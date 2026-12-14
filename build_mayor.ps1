@@ -2007,7 +2007,12 @@ function avisarNoCobrar(o, ps, porque){
   for (const p of ps){
     envios.push({ etapa: 'banco', tipo: 'texto', jid: p.grupo_jid, texto: t, citar: p.mensaje_id || undefined,
                   vista: '➡️ a ' + p.destino + (p.mensaje_id ? ' (citando la publicación vieja)' : ' (sin poder citarla)') + ': "' + t + '"' });
-    if (p.mensaje_id) noCobrarVig.push({ grupo_jid: p.grupo_jid, mensaje_id: p.mensaje_id });
+    if (p.mensaje_id){
+      // (Kelvin, 14/12): ademas del "NO COBRAR", el bot le pone reaccion ❌ directo a la publicacion en el grupo del banco.
+      envios.push({ etapa: 'banco', tipo: 'reaccion', jid: p.grupo_jid, reaccionar_id: p.mensaje_id, emoji: '❌',
+                    vista: '➡️ reacción ❌ a esa publicación en ' + p.destino });
+      noCobrarVig.push({ grupo_jid: p.grupo_jid, mensaje_id: p.mensaje_id });
+    }
   }
 }
 if (motivoHF === 'borrado'){
@@ -3943,12 +3948,12 @@ $nodes = @(
     id = 'c1d2e3f4-0013-4b00-8b00-mayor0000013'; name = 'Decidir Publicacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3256,300)
   },
   [ordered]@{
-    # UN nodo para texto, sticker e imagen (la foto del pago que va a Captures USDT, 08/12: el mismo formato de build_liberar_noche.ps1).
+    # UN nodo para texto, sticker, imagen y reaccion (❌ al anular un RST publicado, 14/12).
     # En modo ensayo el unico destino es el grupo de avisos.
-    parameters = @{ method = 'POST'; url = '={{ "http://evolution-api:8080/message/" + ($json.tipo === "sticker" ? "sendSticker" : $json.tipo === "imagen" ? "sendMedia" : "sendText") + "/BOT%20JK%20Kelvin" }}'
+    parameters = @{ method = 'POST'; url = '={{ "http://evolution-api:8080/message/" + ($json.tipo === "sticker" ? "sendSticker" : $json.tipo === "imagen" ? "sendMedia" : $json.tipo === "reaccion" ? "sendReaction" : "sendText") + "/BOT%20JK%20Kelvin" }}'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
-                    jsonBody = '={{ JSON.stringify($json.tipo === "sticker" ? { number: $json.jid, sticker: $json.sticker } : $json.tipo === "imagen" ? { number: $json.jid, mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ($json.caption || ""), fileName: "pago.jpg" } : Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
+                    jsonBody = '={{ JSON.stringify($json.tipo === "sticker" ? { number: $json.jid, sticker: $json.sticker } : $json.tipo === "imagen" ? { number: $json.jid, mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ($json.caption || ""), fileName: "pago.jpg" } : $json.tipo === "reaccion" ? { key: { remoteJid: $json.jid, fromMe: true, id: $json.reaccionar_id }, reaction: ($json.emoji || "❌") } : Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
                     options = @{ timeout = 60000 } }
     id = 'c1d2e3f4-0014-4b00-8b00-mayor0000014'; name = 'Enviar'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3432,300)
     onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
