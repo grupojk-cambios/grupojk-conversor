@@ -2064,7 +2064,7 @@ const bloques = bloquesDeCuentas(ro.mensajesAprobar || [], nombre, cuentasTexto,
 const base = filaBase(ro.registro, jid, nombre, ro.idImagen);
 return bloques.map((b, i) => ({ json: Object.assign({}, base, {
   estado: 'en_espera',
-  cuentas: [{ id: b.idCuenta || '', texto: b.texto, monto: b.monto }],
+  cuentas: [{ id: b.idCuenta || '', texto: b.texto, monto: b.monto, vip: Boolean(b.vip) }],
   id_msgs_grupo: [],
   fuera_de_horario: true,
   publicado_en: null,

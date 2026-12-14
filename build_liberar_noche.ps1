@@ -68,9 +68,10 @@ for (const r of filas){
   const op = ops[donde[clave]];
   const c = listaDe(r.cuentas)[0] || {};
   const monto = (typeof c.monto === 'number') ? c.monto : null;
-  // La misma cabecera que de dia: "nombre - $monto".
-  op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto,
-                  cuenta: op.nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
+  const esVip = Boolean(c.vip || /\bvip\b/i.test(String(c.texto || '')));
+  // La misma cabecera que de dia: "nombre - $monto" (o "nombre - $monto VIP").
+  op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip,
+                  cuenta: op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
 }
 return ops.map(o => ({ json: o }));
 '@
