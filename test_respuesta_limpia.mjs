@@ -66,13 +66,29 @@ console.log('=== 3) Lo de antes sigue igual ===');
   chk(r.length === 1 && r[0].output === '', 'una respuesta vacia pasa como venia');
 }
 
+console.log('=== 3b) [SILENCIO] = no se manda nada (charla personal, 14/12) ===');
+{
+  let r = separar('[SILENCIO]');
+  chk(r.length === 0, '"[SILENCIO]" -> ningun mensaje', '-> ' + JSON.stringify(textos(r)));
+  r = separar(' [silencio]. ');
+  chk(r.length === 0, 'en minuscula, con espacios o con un punto', '-> ' + JSON.stringify(textos(r)));
+  r = separar('SILENCIO');
+  chk(r.length === 0, 'sin corchetes tambien');
+  r = separar('[SILENCIO] Igualmente 🙌');
+  chk(r.length === 1 && r[0].output === 'Igualmente 🙌', 'si trae otra frase, se quita la marca y se manda el resto', '-> ' + JSON.stringify(textos(r)));
+  r = separar('Hay que guardar silencio en la iglesia');
+  chk(r.length === 1, 'la palabra "silencio" dentro de una frase normal no calla al bot');
+}
+
 console.log('=== 4) Lo que dice el prompt ===');
 {
   const prompt = nodo('AI Agent').parameters.options.systemMessage;
   chk(/responde EXACTAMENTE "Solo remesas de JK\." y nada mas/.test(prompt), 'fuera de tema: "Solo remesas de JK." exacto, sin nada mas');
   chk(/LA CHARLA CORTA NO ES FUERA DE TEMA/.test(prompt) && /"De verdad\?"/.test(prompt), 'la charla corta ("De verdad?", "En serio?") no es fuera de tema');
   chk(/"De verdad\?" \/ "En serio\?".*-> "Sí, así es 👍"/.test(prompt), 'y trae el ejemplo de como contestarla');
-  chk(/IMAGEN SIN DATOS:.*NO es fuera de tema: responde SOLO "Recibí la imagen 👍 Dime, ¿qué necesitas\?"/.test(prompt), 'una imagen que no es comprobante ni cuenta NO es fuera de tema');
+  chk(/IMAGEN SIN DATOS:.*NO es fuera de tema: responde SOLO "Recibí la imagen 👍 ¿En qué puedo ayudarle\?"/.test(prompt), 'una imagen que no es comprobante ni cuenta NO es fuera de tema');
+  chk(/CHARLA PERSONAL = NO CONTESTES/.test(prompt) && /responde EXACTAMENTE \[SILENCIO\]/.test(prompt), 'charla personal de un conocido -> [SILENCIO] (14/12)');
+  chk(/"Siguen haciendo envios\?" -> "Sí, seguimos haciendo envíos 👍/.test(prompt), '"¿ya no esta haciendo envios?" tiene su ejemplo (no va al asesor)');
   chk(!/recarga/i.test(prompt.split('LA CHARLA CORTA')[0].split('- Fuera de tema')[1] || ''), 'las recargas NO se ponen como fuera de tema (Kelvin puede venderlas)');
 }
 

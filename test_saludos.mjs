@@ -111,7 +111,8 @@ console.log('=== 5) EL PROMPT DE LA IA ===');
 {
   const sys = nodo('AI Agent').parameters.options.systemMessage;
   chk(/json\.reglaSaludo/.test(sys), 'el prompt incluye la regla de saludo del turno');
-  chk(/"Buenas tardes" -> "Buenas tardes 👋 Dime, ¿qué necesitas\?"/.test(sys) && /"Buen provecho" -> "Igualmente/.test(sys), 'y trae ejemplos de buenas tardes, buen provecho y bendiciones');
+  chk(!/Dime,? ¿?qué necesitas/.test(sys.replace(/PROHIBIDO tambien "Dime, ¿qué necesitas\?" \/ "Dime qué necesitas"/, '')), 'ya no dice "Dime, ¿qué necesitas?" (Kelvin, 14/12) salvo en la prohibicion');
+  chk(/"Buenas tardes" -> "Buenas tardes 👋 ¿En qué puedo ayudarle hoy\?"/.test(sys) && /"Buen provecho" -> "Igualmente/.test(sys), 'y trae ejemplos de buenas tardes, buen provecho y bendiciones');
   chk(!/😊/.test(sys.slice(sys.indexOf('Ejemplos (cliente -> tu)'))), 'sin el emoji prohibido 😊 (el tono de Kelvin)');
   chk(/Nunca uses 😊/.test(sys), 'la regla de tono de Kelvin sigue ahi');
 }
