@@ -286,7 +286,11 @@ function cedulaValida(n){
   return (10 - (suma % 10)) % 10 === Number(s[9]);
 }
 function codigosDe(b){
-  const t = b.replace(/\bc\.?\s?([12])\s*[:.\-=]*\s*/g, 'codigo ').replace(/\b([12])\s?(?:er|ro|do|ero|da)\b/g, 'codigo ');
+  // "COD 1: 1234 / COD 2: 5678", "Código 2: 5678", "cod1: 1234", "clave 2 5678": el 1 / 2 es el NUMERO del codigo, no el codigo.
+  // Antes el "1" quedaba pegado a "cod" y no se leia ninguno de los dos (Guayaquil del 12/12: el equipo lo paso tal cual y el bot
+  // habria pedido un codigo). Solo si despues viene un codigo de 4 a 8 digitos ("cod 1234" sigue siendo el codigo 1234).
+  const t = b.replace(/\b(?:c[oó]d[a-z]*|clave)\s*(?:n[°º.]?|#)?\s*[12]\s*(?:[:.\-=)]+\s*|\s+)(?=\d{4,8}(?!\d))/g, 'codigo ')
+    .replace(/\bc\.?\s?([12])\s*[:.\-=]*\s*/g, 'codigo ').replace(/\b([12])\s?(?:er|ro|do|ero|da)\b/g, 'codigo ');
   const out = [];
   // Hasta 8 digitos: el codigo de Bolivariano puede tener 6 u 8 (protocolo, seccion 9).
   // "cod" lleva [a-z]* para aguantar como lo escriba cada quien: cod, cod., codi, codig, codigo, codigos.

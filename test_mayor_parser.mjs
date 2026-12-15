@@ -122,7 +122,14 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
       { banco: 'Produbanco', usd: 90, cod: ['180226'], ced: '0960000016', destino: 'PRODUBANCO' }],
     // 12/12: doble dos puntos ("Código::  8401.") -> antes no reconocia el codigo
     ['Banco: Pichincha.\nTlf:  0960000022\nMonto:  100 $.\nCódigo::  8401.',
-      { banco: 'Pichincha', usd: 100, cod: ['8401'], tel: '0960000022', destino: 'PICHINCHA' }]
+      { banco: 'Pichincha', usd: 100, cod: ['8401'], tel: '0960000022', destino: 'PICHINCHA' }],
+    // 12/12: "COD 1: #### / COD 2: ####" con el $ adelante -> el 1 / 2 se pegaba a "cod" y no se leia ningun codigo
+    ['*Guayaquil*\nTeléfono 0960000023\nCOD 1: 2468\nCOD 2: 1357\n$300',
+      { banco: 'Guayaquil', usd: 300, cod: ['2468', '1357'], tel: '0960000023', destino: 'GUAYAQUIL' }],
+    ['Guayaquil\nCódigo 1: 2468\nCódigo 2: 1357\nTlf 0960000024\nMonto: $ 150',
+      { banco: 'Guayaquil', usd: 150, cod: ['2468', '1357'], tel: '0960000024' }],
+    ['Guayaquil\ncod1: 2468\ncod2 1357\nTlf 0960000025\n80$', { banco: 'Guayaquil', usd: 80, cod: ['2468', '1357'], tel: '0960000025' }],
+    ['Pichincha\nCOD 1: 2468\nTlf 0960000026\n$90', { banco: 'Pichincha', usd: 90, cod: ['2468'], tel: '0960000026' }]
   ];
   for (const [texto, esp] of casos) {
     const r = entender(texto);
