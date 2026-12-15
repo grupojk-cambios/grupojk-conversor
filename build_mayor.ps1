@@ -2346,7 +2346,10 @@ else if (grupo.tipo === 'cliente'){
     publicados.push({ k, destinoClave, estado: enBanco ? 'publicado' : (hoy ? 'cobrar_hoy' : 'en_cobrar_manana'), reg });
     envios.push({ etapa: 'banco', tipo: 'texto', jid, texto,
                   vista: '➡️ iría a ' + NOMBRE_GRUPO(destinoClave) + (enBanco ? '' : ' (fuera de horario)') + (jid ? '' : ' (grupo todavía no cargado en la tabla)') + ':\n' + vistaTexto,
-                  mapa: { cliente_jid: grupo.grupo_jid, cliente_nombre: nombre, id_msg_cliente: msgRef, banco: reg.banco, tipo: reg.tipo, fila_id: filaRef, destino: NOMBRE_GRUPO(destinoClave) },
+                  mapa: { cliente_jid: grupo.grupo_jid, cliente_nombre: nombre, id_msg_cliente: msgRef,
+                          autor_jid: String((((ent.data || {}).key || {}).participant) || ''),
+                          publicar: grupo.publicar === true,
+                          banco: reg.banco, tipo: reg.tipo, fila_id: filaRef, destino: NOMBRE_GRUPO(destinoClave) },
                   // Alerta de vencimiento y caja: RST se vigila para alerta y corte; RCT (sinAlerta) entra solo para caja/corte sin disparar alerta (30/11).
                   vigila: (enBanco && (reg.tipo === 'rst' || (reg.tipo === 'rct' && reg.monto_usd !== null && reg.monto_usd !== undefined))) ? { banco: k, recibido: fila.fecha_mensaje || new Date().toISOString(), resumen: nombre + ' · ' + String(reg.banco || '').toUpperCase() + (reg.tipo === 'rct' ? ' RCT' : '') + ' ' + fmtMonto(reg.monto_usd) + '$', sinAlerta: reg.tipo === 'rct' } : undefined,
                   redisSet: conPermisoJep ? [{ clave: 'jepPend:' + grupo.grupo_jid, valor: JSON.stringify({ estado: 'usado' }), ttl: 60 }] : undefined });
@@ -3519,8 +3522,10 @@ const quienMarca = [llave.participantAlt, llave.participant, llave.remoteJidAlt]
 const porNumero = (llave.fromMe === true) ? 'kelvin' : quienMarca.replace(/\D/g, '');
 const porNombre = String(ev.pushName || '').slice(0, 60);
 // Un "verificar" o "se dañó" ya pidio un RST nuevo: una ❌ o un "pendiente" que llegue DESPUES (en cualquier orden) no lo pisa.
+const esPropiaBot = llave.fromMe === true && String(llave.id || '').startsWith('3EB0');
 const salida = (mensajeId, cobro, emoji) => [{ json: { grupo_jid: grupoJid, mensaje_id: String(mensajeId), cobro, emoji, soloPendiente: cobro === 'pendiente' || cobro === 'no_cobrado',
-                                                      por: porNumero, por_nombre: porNombre } }];
+                                                      por: porNumero, por_nombre: porNombre, marca_ts: Date.now(),
+                                                      debeReaccionar: !esPropiaBot && (cobro === 'cobrado' || cobro === 'no_cobrado') } }];
 
 // 1) Una REACCION al mensaje (lo normal): WhatsApp la manda como un mensaje con reactionMessage; texto vacio = la quito.
 if (msg.reactionMessage){
@@ -3549,6 +3554,38 @@ if (!cobro) return [];
 return salida(cita, cobro, soloEmoji ? texto.slice(0, 16) : '');
 '@
 $entenderCobroCode = $entenderCobroCode.Replace('__PUBLICAR_COMUN__', $publicarJs)
+
+# ===================== CODIGO: DECIDIR REACCION AL CLIENTE (tras esperar 1 min, 15/12) =====================
+$decidirReaccionClienteCode = @'
+// Tras esperar 1 minuto desde que el cobrador marco un RST en el banco:
+// verifica como quedo la fila en vigilancia_rst_mayor (por si corrigio o quito el emoji)
+// y si era una publicacion del bot para un grupo con publicar=true, reacciona ✅ o ❌ al mensaje original del cliente.
+const cobroOrig = ($('Entender Cobro').first() || {}).json || {};
+let pub = null;
+try {
+  const raw = ($('Leer Pub Cobro').first() || {}).json.pub;
+  if (raw) pub = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+} catch(e){ pub = null; }
+if (!pub || !pub.cliente_jid || !pub.id_msg_cliente || pub.jep === 'solicitud' || pub.publicar !== true) return [];
+
+let vig = null;
+try {
+  const filas = $('Verificar Cobro Actual').all().map(i => i.json).filter(r => r && r.mensaje_id && !r.error);
+  vig = filas[0] || null;
+} catch(e){ vig = null; }
+if (!vig || !vig.cobro || vig.cobro === 'pendiente') return [];
+
+// Si el cobrador cambio la marca durante el minuto (cobro_en > marca_ts + 10s), esta ejecucion vieja se descarta sola
+// y deja que el Wait de la marca mas reciente envie el emoji final.
+const cobroEnMs = Date.parse(vig.cobro_en || '') || 0;
+const marcaTs = Number(cobroOrig.marca_ts) || 0;
+if (marcaTs > 0 && cobroEnMs > marcaTs + 10000) return [];
+
+const emoji = (vig.cobro === 'cobrado') ? '✅' : '❌';
+const key = { remoteJid: String(pub.cliente_jid), fromMe: false, id: String(pub.id_msg_cliente) };
+if (pub.autor_jid) key.participant = String(pub.autor_jid);
+return [{ json: { key, reaction: emoji, cliente_jid: pub.cliente_jid, cobro: vig.cobro } }];
+'@
 
 # ===================== CODIGO: VIGILAR VENCIMIENTO (RST que alguien pego a mano en el grupo de un banco) =====================
 $vigilarCode = @'
@@ -4023,6 +4060,43 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
+    # Solo inicia la espera de 1 min si es cobrado o no_cobrado (no si quito la reaccion o la puso el propio bot, 15/12).
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$("Entender Cobro").first().json.debeReaccionar }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0062-4b00-8b00-mayor0000062'; name = '¿Avisar Cobro Cliente?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(576,700)
+  },
+  [ordered]@{
+    # Espera 1 minuto por si el cobrador corrige o quita el emoji antes de reaccionar al cliente.
+    parameters = @{ amount = 1; unit = 'minutes' }
+    id = 'c1d2e3f4-0063-4b00-8b00-mayor0000063'; name = 'Esperar 1 Minuto'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(796,700)
+  },
+  [ordered]@{
+    # Busca en Redis a que cliente y mensaje original corresponde esta publicacion del banco.
+    parameters = @{ operation = 'get'; key = '={{ "mayorPub:" + $("Entender Cobro").first().json.mensaje_id }}'; keyType = 'string'; propertyName = 'pub'; options = @{} }
+    id = 'c1d2e3f4-0064-4b00-8b00-mayor0000064'; name = 'Leer Pub Cobro'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1016,700)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    # Revisa como quedo la fila en vigilancia_rst_mayor despues del minuto (por si el cobrador cambio o quito el emoji).
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "grupo_jid=eq." + $("Entender Cobro").first().json.grupo_jid + "&mensaje_id=eq." + $("Entender Cobro").first().json.mensaje_id }}' }
+    id = 'c1d2e3f4-0065-4b00-8b00-mayor0000065'; name = 'Verificar Cobro Actual'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1236,700)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $decidirReaccionClienteCode }
+    id = 'c1d2e3f4-0066-4b00-8b00-mayor0000066'; name = 'Decidir Reaccion Cliente'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1456,700)
+  },
+  [ordered]@{
+    # Reacciona ✅ (cobrado) o ❌ (no cobrado) sobre el mensaje original del cliente en su grupo.
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendReaction/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ key: $json.key, reaction: $json.reaction }) }}'
+                    options = @{ timeout = 30000 } }
+    id = 'c1d2e3f4-0067-4b00-8b00-mayor0000067'; name = 'Reaccionar al Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1676,700)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $evoHeaderCred
+  },
+  [ordered]@{
     # Un RST que alguien pego a mano en el grupo de su banco: se anota con su hora de vencimiento.
     parameters = @{ jsCode = $vigilarCode }
     id = 'c1d2e3f4-0022-4b00-8b00-mayor0000022'; name = 'Vigilar Vencimiento'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1056,900)
@@ -4054,6 +4128,12 @@ $connections = [ordered]@{
   'Transcribir Audio'      = @{ main = @( ,@( @{ node='Poner Texto del Audio'; type='main'; index=0 } ) ) }
   'Poner Texto del Audio'  = @{ main = @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) }
   'Entender Cobro'         = @{ main = @( ,@( @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
+  'Marcar Cobro'           = @{ main = @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 } ) ) }
+  '¿Avisar Cobro Cliente?' = @{ main = @( ,@( @{ node='Esperar 1 Minuto'; type='main'; index=0 } ) ) }
+  'Esperar 1 Minuto'       = @{ main = @( ,@( @{ node='Leer Pub Cobro'; type='main'; index=0 } ) ) }
+  'Leer Pub Cobro'         = @{ main = @( ,@( @{ node='Verificar Cobro Actual'; type='main'; index=0 } ) ) }
+  'Verificar Cobro Actual' = @{ main = @( ,@( @{ node='Decidir Reaccion Cliente'; type='main'; index=0 } ) ) }
+  'Decidir Reaccion Cliente' = @{ main = @( ,@( @{ node='Reaccionar al Cliente'; type='main'; index=0 } ) ) }
   'Vigilar Vencimiento'    = @{ main = @( ,@( @{ node='Anotar Vigilancia Manual'; type='main'; index=0 } ) ) }
   'Armar Vigilancia'       = @{ main = @( ,@( @{ node='Anotar Vigilancia Bot'; type='main'; index=0 } ) ) }
   'Entender Mensaje'       = @{ main = @( ,@( @{ node='Redis Leer Visto'; type='main'; index=0 } ) ) }

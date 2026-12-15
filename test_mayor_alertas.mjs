@@ -286,7 +286,7 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   const soloLee = n => (n.parameters.method === 'GET' && /^(={{\s*")?https:\/\/docs\.google\.com\/spreadsheets\//.test(String(n.parameters.url || '')))
     || /\/chat\/getBase64FromMediaMessage\//.test(String(n.parameters.url || ''));
   const mayorEnvia = mayor.nodes.filter(n => /httpRequest/.test(n.type) && !soloLee(n)).map(n => n.name).sort();
-  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Reenviar sin Cita']), 'en el workflow del mayor los reaccionar/anotar NO envian: solo "Enviar" y "Reenviar sin Cita"', '-> ' + mayorEnvia);
+  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "Enviar", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
   // ("Descargar Audio", 08/12, baja la nota de voz para pasarla a texto: tampoco envia nada)
   chk(JSON.stringify(mayor.nodes.filter(n => /httpRequest/.test(n.type) && soloLee(n)).map(n => n.name).sort()) === '["Descargar Audio","Descargar Foto","Leer Tasas"]', 'los otros pedidos HTTP del mayor solo LEEN: "Leer Tasas" (la hoja), "Descargar Foto" y "Descargar Audio"');
   const cobro = nodo(mayor, 'Marcar Cobro').parameters;
@@ -356,6 +356,29 @@ console.log('=== 7) PREPARAR MARCA (01/12): 2+ alertas en el mismo ciclo marcan 
       'dos alertas en el mismo ciclo: Preparar Marca devuelve ambos fila_id (102 y 101) sin perder el segundo', '-> ' + JSON.stringify(res));
   const sil = prep([{ json: { sinEnvio: true, fila_id: 205, resultado: 'vencido', cobro: 'vencido' } }], []);
   chk(sil.length === 1 && sil[0].fila_id === 205 && sil[0].alerta_resultado === 'vencido', 'fila silenciosa (vencido): pasa directo con su fila_id');
+}
+
+console.log('');
+console.log('=== 8) REACCION AL CLIENTE TRAS ESPERAR 1 MIN (15/12): ✅ cobrado / ❌ no cobrado ===');
+{
+  const decidir = (cobroOrig, pub, vig) => new Function('$', code(mayor, 'Decidir Reaccion Cliente'))(n => {
+    if (n === 'Entender Cobro') return { first: () => ({ json: cobroOrig }) };
+    if (n === 'Leer Pub Cobro') return { first: () => ({ json: { pub: pub ? JSON.stringify(pub) : null } }) };
+    if (n === 'Verificar Cobro Actual') return { all: () => (vig ? [{ json: vig }] : []) };
+    throw new Error(n);
+  }).map(i => i.json);
+  const T = Date.parse('2026-12-15T18:00:00Z');
+  const PUB = { cliente_jid: GRUPO_CLIENTE.grupo_jid, id_msg_cliente: 'MSGCLI9', autor_jid: '593990000001@s.whatsapp.net', publicar: true };
+  let res = decidir({ marca_ts: T }, PUB, { mensaje_id: 'PUB1', cobro: 'cobrado', cobro_en: new Date(T + 1000).toISOString() });
+  chk(res.length === 1 && res[0].reaction === '✅' && res[0].key.id === 'MSGCLI9' && res[0].key.participant === '593990000001@s.whatsapp.net', 'cobrado firme tras 1 min -> reacciona ✅ al mensaje del cliente', '-> ' + JSON.stringify(res));
+  res = decidir({ marca_ts: T }, PUB, { mensaje_id: 'PUB1', cobro: 'no_cobrado', cobro_en: new Date(T + 1000).toISOString() });
+  chk(res.length === 1 && res[0].reaction === '❌', 'no_cobrado firme tras 1 min -> reacciona ❌ al mensaje del cliente', '-> ' + JSON.stringify(res));
+  res = decidir({ marca_ts: T }, PUB, { mensaje_id: 'PUB1', cobro: 'pendiente', cobro_en: new Date(T + 20000).toISOString() });
+  chk(res.length === 0, 'si el cobrador quito la reaccion en ese minuto -> no manda nada');
+  res = decidir({ marca_ts: T }, PUB, { mensaje_id: 'PUB1', cobro: 'no_cobrado', cobro_en: new Date(T + 25000).toISOString() });
+  chk(res.length === 0, 'si el cobrador cambio de emoji a los 25s -> el Wait viejo se descarta solo');
+  res = decidir({ marca_ts: T }, Object.assign({}, PUB, { publicar: false }), { mensaje_id: 'PUB1', cobro: 'cobrado', cobro_en: new Date(T + 1000).toISOString() });
+  chk(res.length === 0, 'si el grupo del cliente esta en ensayo (publicar=false) -> no reacciona');
 }
 
 console.log('');

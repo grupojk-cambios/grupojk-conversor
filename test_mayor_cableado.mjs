@@ -138,7 +138,7 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
   const ENVIA = /sendText|sendMedia|sendSticker|sendWhatsAppAudio|sendReaction|sendPoll|sendList|sendButtons|message\/send/i;
   const tipoEnvia = n => /evolutionApi|telegram|slack|whatsApp|gmail|emailSend|sendEmail/i.test(n.type) || (/httpRequest/.test(n.type) && ENVIA.test(JSON.stringify(n.parameters)));
   const enviaMayor = mayor.nodes.filter(tipoEnvia).map(n => n.name).sort();
-  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Reenviar sin Cita']), 'solo dos nodos mandan mensajes: "Enviar" y "Reenviar sin Cita"', '-> ' + enviaMayor);
+  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'solo tres nodos mandan a WhatsApp: "Enviar", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + enviaMayor);
   // el destino de cada mensaje sale SIEMPRE del item que armo "Decidir Publicacion" (nunca un id escrito a mano)
   const enviar = nodo(mayor, 'Enviar').parameters, reenviar = nodo(mayor, 'Reenviar sin Cita').parameters;
   chk(/\$json\.jid/.test(enviar.jsonBody) && !/@g\.us|@s\.whatsapp\.net/.test(JSON.stringify(enviar)), '"Enviar": el destino sale del item (json.jid), sin ids escritos a mano');
@@ -149,7 +149,7 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
   const codigos = mayor.nodes.filter(n => n.type.endsWith('.code')).map(n => n.parameters.jsCode).join(String.fromCharCode(10));
   chk(!/\$helpers|httpRequest|fetch\(|axios|XMLHttpRequest/.test(codigos), 'ningun nodo de codigo hace llamadas a internet');
   const tipos = [...new Set(mayor.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
-  chk(tipos.every(t => ['stickyNote', 'executeWorkflowTrigger', 'code', 'redis', 'supabase', 'httpRequest', 'if', '@n8n/n8n-nodes-langchain.openAi'].includes(t)), 'y no hay ningun otro tipo de nodo (nada de correo, Telegram...)', '-> ' + tipos.join());
+  chk(tipos.every(t => ['stickyNote', 'executeWorkflowTrigger', 'code', 'redis', 'supabase', 'httpRequest', 'if', 'wait', '@n8n/n8n-nodes-langchain.openAi'].includes(t)), 'y no hay ningun otro tipo de nodo (nada de correo, Telegram...)', '-> ' + tipos.join());
   // La UNICA IA del mayor (27/11, pedido de Kelvin): "Leer Pago" solo LEE la foto que mando el cliente (como en el detal). No escribe a nadie.
   // (08/12) y "Transcribir Audio": Whisper pasa a texto la nota de voz. Tampoco escribe a nadie.
   const ias = mayor.nodes.filter(n => /openAi/i.test(n.type)).map(n => n.name + ':' + n.parameters.resource + '/' + n.parameters.operation).sort();
