@@ -704,7 +704,11 @@ function datosFirmes(texto){
 function tieneDatosDeCuenta(t){
   const s = String(t || '');
   if (/CUENTA bancaria/i.test(s)) return true;
-  return datosFirmes(s) || (pareceCuenta(s) && /[0-9]{6,}/.test(s.replace(/([0-9])[ .-](?=[0-9])/g, '$1')));
+  if (datosFirmes(s)) return true;
+  // Cuentas de bancos ecuatorianos pueden tener 8-9 digitos (ej. Guayaquil 38931682), nunca una cedula sola de Venezuela.
+  const sinCed = s.replace(/(c\.?\s?i\b\.?|c\.?\s?c\b\.?|c[eé]d(ula)?\b\.?|rif\b|dni\b|pasaporte|\b[ve]-)\s*:?\s*[0-9][0-9 .\-]*/gi, ' ');
+  if (/(guayaquil|pichincha|produbanco|pac[ií]fico|bolivariano|internacional|austro|machala)/i.test(s) && /[0-9]{8,}/.test(sinCed.replace(/([0-9])[ .-](?=[0-9])/g, '$1'))) return true;
+  return false;
 }
 
 // Las notas que escribe el bot no son del cliente. Con las citas hay que fijarse: si el cliente
@@ -1535,6 +1539,7 @@ if (estado === 'no_cuadra'){
 const enEspera = (estado === 'completo') && !hor.abierto;
 if (enEspera) NOTA.completo = 'ya tengo la captura del deposito y la cuenta destino de este cliente, pero estamos CERRADOS: la operacion queda guardada y se pasa a operaciones al abrir. Responde SOLO: "Recibido ✅ Se procesa ' + hor.cuandoAbre + '"';
 if (pideMisma && !propuestaNueva) NOTA.falta_cuenta = 'el cliente pidio usar la misma cuenta de la vez pasada, pero no la tengo registrada (o la vez pasada fueron varias cuentas). Responde SOLO: "Recibí tu comprobante! 🙌 Pásame los datos de la cuenta destino porfa (banco, número, titular y cédula)"';
+else if (estado === 'falta_cuenta' && pareceCuenta(textoAhora)) NOTA.falta_cuenta = 'ya tengo la captura del deposito, pero el cliente mando datos INCOMPLETOS (falta el numero de cuenta de 20 digitos o el telefono de pago movil). NO se aprueba todavia. Responde SOLO: "Recibí tu comprobante! 🙌 Te faltó el número de cuenta o teléfono de pago móvil, pásame los datos completos porfa."';
 // Regla Zelle: si el comprobante es de Zelle y NO trae nombre y apellido del titular que envia, pedirlo siempre.
 const esCapturaZelle = c => /\bzelle\b/i.test(String((c && c.texto) || '') + ' ' + String((c && c.banco) || ''));
 const tieneRemitenteZelle = () => {
