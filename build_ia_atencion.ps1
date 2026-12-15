@@ -623,7 +623,7 @@ const ahora = Date.now();
 // ===== HORARIO DE ATENCION (hora de Ecuador: UTC-5, sin horario de verano) =====
 // Lunes a sabado y domingo, como el workflow de apertura y cierre. Se cambia en build_v12.ps1
 // ($HORA_ABRE_SEMANA y compania), nunca aqui.
-const HORARIO_JK = { semana: [9, 18], domingo: [10, 14] };
+const HORARIO_JK = { semana: [9, 18.5], domingo: [10, 14.5] }; // +30 min de gracia para procesar pedidos el mismo dia (6:30 pm / 2:30 pm)
 function horarioDe(ms){
   const ec = new Date(ms - 5 * 3600000);
   const dow = ec.getUTCDay();

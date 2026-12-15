@@ -192,9 +192,9 @@ $VIGILAR_MONTO_WORKFLOW_ID = '5GUqzdpeeJBttqgd'
 # operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en Supabase y la
 # publica el workflow "Liberar operaciones de la noche" al abrir (9:05; el domingo 10:05).
 $HORA_ABRE_SEMANA = 9
-$HORA_CIERRA_SEMANA = 18
+$HORA_CIERRA_SEMANA = 18.5
 $HORA_ABRE_DOMINGO = 10
-$HORA_CIERRA_DOMINGO = 14
+$HORA_CIERRA_DOMINGO = 14.5
 
 # Codigo del horario, compartido por "Prep Debounce" y "Revisar Operacion".
 $horarioJs = @'
