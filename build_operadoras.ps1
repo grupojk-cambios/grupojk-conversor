@@ -1044,7 +1044,7 @@ const datos = (corte === -1 ? t : t.slice(corte + 2)).trim();
 if (!datos) return [];
 const nombre = String(p.nombre || 'el cliente');
 const nota = String(base.nota || '').replace(/\s+/g, ' ').trim();
-const mensaje = 'Disculpa 🙏 Nos indican: *' + nota + '*\n\n' + datos + '\n\nPor favor revisa estos datos, corrígelos y envíamelos de nuevo.';
+const mensaje = 'Disculpa 🙏 Nos indican: *' + nota + '*\n\n' + datos + '\n\nPor favor revisa estos datos, corrígelos y envíamelos en un *mensaje nuevo* (⚠️ *NO edites* el mensaje anterior).';
 return [{ json: { jid: String(p.jid), nombre, publicacion, idCaptura: String(p.idCaptura || ''), cabecera: cabecera || nombre,
                   datos, nota, mensaje, idNota: String(base.idNota || ''), jidGrupo: String(base.jidGrupo || ''),
                   confirmacion: 'Listo, le pedí a ' + nombre + ' que verifique y corrija los datos ✅' } }];
