@@ -2708,6 +2708,87 @@ return mensajes.map(m => ({ json: { ...base, output: m } }));
   ,[ordered]@{
     parameters = [ordered]@{
       jsCode = @'
+// Si el bot acaba de enviar las cuentas de ECUADOR (solo detal), programa el aviso de motivo de pago 1 min despues.
+let modo = 'detal', cuentas = [], out = '', jid = '';
+try { const cj = $('Code in JavaScript').first().json || {}; modo = cj.modo || 'detal'; cuentas = Array.isArray(cj.cuentas) ? cj.cuentas : []; } catch(e){}
+if (modo === 'mayor') return [];
+try { out = String($('AI Agent').first().json.output || ''); } catch(e){}
+try { jid = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
+if (!out || !jid) return [];
+
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const outN = norm(out);
+const ctaEc = cuentas.find(c => norm(c && c.Pais).indexOf('ecuador') !== -1);
+const numsEc = ctaEc ? (String(ctaEc.Datos || '').replace(/([0-9])[ .\-](?=[0-9])/g, '$1').match(/[0-9]{8,}/g) || []) : [];
+const outNums = out.replace(/([0-9])[ .\-](?=[0-9])/g, '$1');
+const envioCuentaEcuador = (numsEc.length > 0 && numsEc.some(n => outNums.indexOf(n) !== -1))
+  || /cuentas?\s+autorizadas?\s+para\s+ecuador/i.test(outN)
+  || (outN.indexOf('cuenta autorizada') !== -1 && /(pichincha|guayaquil|produbanco|pacifico)/i.test(outN));
+if (!envioCuentaEcuador) return [];
+
+const aviso = '🚨 *¡IMPORTANTE! LEER ANTES DE DEPOSITAR* 🚨\n\n'
+  + 'Por favor, coloca en el *motivo / concepto de pago* exactamente esto:\n'
+  + '👉 *Contactanos al 0961230380*\n\n'
+  + '⚠️ *De no colocar este motivo, corres el riesgo de perder tu dinero.*';
+return [{ json: { jid, aviso } }];
+'@
+    }
+    type = 'n8n-nodes-base.code'
+    typeVersion = 2
+    executeOnce = $true
+    position = @(
+      ,2560
+      ,128
+    )
+    id = 'ec01a000-0001-4a00-9a00-avisoec000001'
+    name = 'Detectar Cuenta Ecuador'
+  }
+  ,[ordered]@{
+    parameters = [ordered]@{
+      resume = 'timeInterval'
+      amount = 1
+      unit = 'minutes'
+    }
+    type = 'n8n-nodes-base.wait'
+    typeVersion = 1.1
+    position = @(
+      ,2800
+      ,128
+    )
+    id = 'ec01a000-0002-4a00-9a00-avisoec000002'
+    name = 'Esperar 1 min Aviso Ecuador'
+    webhookId = 'ec01a000-1002-4a00-9a00-avisoecwh0002'
+  }
+  ,[ordered]@{
+    parameters = [ordered]@{
+      instanceName = 'BOT JK Kelvin'
+      messageText = '={{ $json.aviso }}'
+      options_message = @{}
+      resource = 'messages-api'
+      remoteJid = '={{ $json.jid }}'
+    }
+    type = 'n8n-nodes-evolution-api.evolutionApi'
+    typeVersion = 1
+    position = @(
+      ,3040
+      ,128
+    )
+    id = 'ec01a000-0003-4a00-9a00-avisoec000003'
+    name = 'Enviar Aviso Motivo Ecuador'
+    retryOnFail = $true
+    maxTries = 3
+    waitBetweenTries = 3000
+    onError = 'continueRegularOutput'
+    credentials = [ordered]@{
+      evolutionApi = [ordered]@{
+        id = 'iUIvc9Sd8diFJaGU'
+        name = 'Evolution PARA n8n cambios JK'
+      }
+    }
+  }
+  ,[ordered]@{
+    parameters = [ordered]@{
+      jsCode = @'
 // Si la respuesta del bot indica que se necesita un asesor, arma la alerta. Si no, no hace nada.
 const out = String($json.output || '');
 if (!/asesor/i.test(out)) { return []; } // no es escalamiento -> no notificar
@@ -3179,6 +3260,39 @@ $connections = [ordered]@{
       ,@(
         ,[ordered]@{
           node = 'Enviar texto a WhatsApp'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Enviar texto a WhatsApp' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Detectar Cuenta Ecuador'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Detectar Cuenta Ecuador' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Esperar 1 min Aviso Ecuador'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Esperar 1 min Aviso Ecuador' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Enviar Aviso Motivo Ecuador'
           type = 'main'
           index = 0
         }

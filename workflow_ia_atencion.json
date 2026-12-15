@@ -645,6 +645,65 @@
                   },
                   {
                       "parameters":  {
+                                         "jsCode":  "// Si el bot acaba de enviar las cuentas de ECUADOR (solo detal), programa el aviso de motivo de pago 1 min despues.\r\nlet modo = \u0027detal\u0027, cuentas = [], out = \u0027\u0027, jid = \u0027\u0027;\r\ntry { const cj = $(\u0027Code in JavaScript\u0027).first().json || {}; modo = cj.modo || \u0027detal\u0027; cuentas = Array.isArray(cj.cuentas) ? cj.cuentas : []; } catch(e){}\r\nif (modo === \u0027mayor\u0027) return [];\r\ntry { out = String($(\u0027AI Agent\u0027).first().json.output || \u0027\u0027); } catch(e){}\r\ntry { jid = String($(\u0027Cuando lo Llama el Bot\u0027).first().json.body.data.key.remoteJid || \u0027\u0027); } catch(e){}\r\nif (!out || !jid) return [];\r\n\r\nconst norm = s =\u003e String(s || \u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027);\r\nconst outN = norm(out);\r\nconst ctaEc = cuentas.find(c =\u003e norm(c \u0026\u0026 c.Pais).indexOf(\u0027ecuador\u0027) !== -1);\r\nconst numsEc = ctaEc ? (String(ctaEc.Datos || \u0027\u0027).replace(/([0-9])[ .\\-](?=[0-9])/g, \u0027$1\u0027).match(/[0-9]{8,}/g) || []) : [];\r\nconst outNums = out.replace(/([0-9])[ .\\-](?=[0-9])/g, \u0027$1\u0027);\r\nconst envioCuentaEcuador = (numsEc.length \u003e 0 \u0026\u0026 numsEc.some(n =\u003e outNums.indexOf(n) !== -1))\r\n  || /cuentas?\\s+autorizadas?\\s+para\\s+ecuador/i.test(outN)\r\n  || (outN.indexOf(\u0027cuenta autorizada\u0027) !== -1 \u0026\u0026 /(pichincha|guayaquil|produbanco|pacifico)/i.test(outN));\r\nif (!envioCuentaEcuador) return [];\r\n\r\nconst aviso = \u0027🚨 *¡IMPORTANTE! LEER ANTES DE DEPOSITAR* 🚨\\n\\n\u0027\r\n  + \u0027Por favor, coloca en el *motivo / concepto de pago* exactamente esto:\\n\u0027\r\n  + \u0027👉 *Contactanos al 0961230380*\\n\\n\u0027\r\n  + \u0027⚠️ *De no colocar este motivo, corres el riesgo de perder tu dinero.*\u0027;\r\nreturn [{ json: { jid, aviso } }];"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "executeOnce":  true,
+                      "position":  [
+                                       2560,
+                                       128
+                                   ],
+                      "id":  "ec01a000-0001-4a00-9a00-avisoec000001",
+                      "name":  "Detectar Cuenta Ecuador"
+                  },
+                  {
+                      "parameters":  {
+                                         "resume":  "timeInterval",
+                                         "amount":  1,
+                                         "unit":  "minutes"
+                                     },
+                      "type":  "n8n-nodes-base.wait",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       2800,
+                                       128
+                                   ],
+                      "id":  "ec01a000-0002-4a00-9a00-avisoec000002",
+                      "name":  "Esperar 1 min Aviso Ecuador",
+                      "webhookId":  "ec01a000-1002-4a00-9a00-avisoecwh0002"
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $json.aviso }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "={{ $json.jid }}"
+                                     },
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3040,
+                                       128
+                                   ],
+                      "id":  "ec01a000-0003-4a00-9a00-avisoec000003",
+                      "name":  "Enviar Aviso Motivo Ecuador",
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  3000,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
                                          "jsCode":  "// Si la respuesta del bot indica que se necesita un asesor, arma la alerta. Si no, no hace nada.\r\nconst out = String($json.output || \u0027\u0027);\r\nif (!/asesor/i.test(out)) { return []; } // no es escalamiento -\u003e no notificar\r\nlet jid = \u0027\u0027;\r\ntry { jid = $(\u0027Cuando lo Llama el Bot\u0027).first().json.body.data.key.remoteJid || \u0027\u0027; } catch(e){}\r\nconst numero = String(jid).replace(/\\D/g,\u0027\u0027);\r\nlet msg = \u0027\u0027;\r\ntry { msg = $(\u0027Cuando lo Llama el Bot\u0027).first().json.mensajeCombinado || \u0027\u0027; } catch(e){}\r\nconst texto = \u0027*Cliente necesita atencion*\\n\\nNumero: +\u0027 + numero + \u0027\\nhttps://wa.me/\u0027 + numero + \u0027\\n\\nCliente escribio:\\n\u0027 + msg + \u0027\\n\\nBot respondio:\\n\u0027 + out;\r\nreturn [{ json: { alerta: texto, numeroCliente: numero } }];"
                                      },
                       "type":  "n8n-nodes-base.code",
@@ -1006,6 +1065,39 @@
                                                                ]
                                                            ]
                                               },
+                        "Enviar texto a WhatsApp":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Detectar Cuenta Ecuador",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Detectar Cuenta Ecuador":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Esperar 1 min Aviso Ecuador",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Esperar 1 min Aviso Ecuador":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "node":  "Enviar Aviso Motivo Ecuador",
+                                                                                 "type":  "main",
+                                                                                 "index":  0
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
                         "Detectar Asesor":  {
                                                 "main":  [
                                                              [
