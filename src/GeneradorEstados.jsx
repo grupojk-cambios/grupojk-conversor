@@ -21,6 +21,7 @@ export default function GeneradorEstados() {
   const [todosPaises, setTodosPaises] = useState([])
   const [paisOrigen, setPaisOrigen] = useState(null)
   const [modoGlobal, setModoGlobal] = useState(false)
+  const [modoNavidadVzla, setModoNavidadVzla] = useState(false)
   const [formatoGlobal, setFormatoGlobal] = useState('story') // 'story', 'square' o 'text'
   const [chunks, setChunks] = useState([])
   const [expandido, setExpandido] = useState(null)
@@ -30,6 +31,7 @@ export default function GeneradorEstados() {
   const [modoCalculo, setModoCalculo] = useState('detal') // 'detal' | 'mayor'
   const cardRefs = useRef([])
   const captureRefs = useRef([])
+  const navidadRef = useRef(null)
 
   useEffect(() => {
     const loadData = async () => {
@@ -343,6 +345,147 @@ export default function GeneradorEstados() {
     setTimeout(() => setCopiado(false), 2000);
   };
 
+  const descargarImagenNavidad = async () => {
+    const element = navidadRef.current
+    if (!element) return
+    try {
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        imageTimeout: 15000,
+        backgroundColor: '#022c22',
+        logging: false
+      })
+      const link = document.createElement('a')
+      link.href = canvas.toDataURL('image/png')
+      link.download = `JK_Promo_Navidena_VZLA_${Date.now()}.png`
+      link.click()
+    } catch (error) {
+      console.error('Error al generar la imagen navideña:', error)
+      alert('Hubo un error al descargar la imagen: ' + (error?.message || 'Error desconocido'))
+    }
+  }
+
+  // VISTA ESPECIAL: PROMO NAVIDEÑA VENEZUELA (DETAL)
+  if (modoNavidadVzla) {
+    const vzla = todosPaises.find(p => p.codigo === 'VES' && !String(p.nombre || '').toUpperCase().includes('EFECTIVO'))
+    const prov = vzla ? parseFloat(vzla.tasaProveedorEnvio !== undefined ? vzla.tasaProveedorEnvio : (vzla.tasaProveedor || 0)) : 0
+    const tasaNormal10 = prov > 0 ? (prov * 0.90).toFixed(2) : '0.00'
+    const tasaNavidena = vzla ? calcularTasaEnvio(vzla, 'detal').toFixed(2) : '0.00'
+
+    return (
+      <div style={{ color: 'white', maxWidth: '520px', margin: '0 auto', textAlign: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <button
+            onClick={() => setModoNavidadVzla(false)}
+            style={{
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.18)',
+              color: 'white',
+              padding: '0.6rem 1.2rem',
+              borderRadius: '0.8rem',
+              cursor: 'pointer',
+              fontWeight: 700
+            }}
+          >
+            ← Volver
+          </button>
+          <button
+            onClick={descargarImagenNavidad}
+            style={{
+              background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+              border: 'none',
+              color: 'white',
+              padding: '0.65rem 1.4rem',
+              borderRadius: '0.8rem',
+              cursor: 'pointer',
+              fontWeight: 800,
+              boxShadow: '0 4px 18px rgba(16,185,129,0.35)'
+            }}
+          >
+            📥 Descargar Imagen Navideña
+          </button>
+        </div>
+
+        <div
+          ref={navidadRef}
+          style={{
+            position: 'relative',
+            width: '100%',
+            maxWidth: '460px',
+            margin: '0 auto',
+            borderRadius: '1rem',
+            overflow: 'hidden',
+            boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+            userSelect: 'none'
+          }}
+        >
+          <img
+            src="./fondos/navidad-detal-vzla.jpg"
+            alt="Promo Navideña Venezuela"
+            crossOrigin="anonymous"
+            style={{ display: 'block', width: '100%', height: 'auto' }}
+          />
+          {/* Tasa Normal (10% tachada con X roja) */}
+          <div style={{
+            position: 'absolute',
+            left: '24%',
+            top: '67.5%',
+            transform: 'translate(-50%, -50%)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '0 0.4rem'
+          }}>
+            <span style={{
+              fontFamily: 'Manrope, Arial Black, sans-serif',
+              fontWeight: 900,
+              fontSize: 'clamp(1.7rem, 7vw, 2.35rem)',
+              color: '#ffffff',
+              letterSpacing: '0.02em',
+              textShadow: '0 3px 10px rgba(0,0,0,0.55)',
+              lineHeight: 1
+            }}>
+              {tasaNormal10}
+            </span>
+            <svg
+              viewBox="0 0 180 48"
+              preserveAspectRatio="none"
+              style={{ position: 'absolute', inset: '-4px -10px', width: 'calc(100% + 20px)', height: 'calc(100% + 8px)', pointerEvents: 'none' }}
+            >
+              <line x1="6" y1="8" x2="174" y2="40" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" />
+              <line x1="6" y1="40" x2="174" y2="8" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" />
+            </svg>
+          </div>
+          {/* Tasa Especial Navideña (6%) */}
+          <div style={{
+            position: 'absolute',
+            left: '71%',
+            top: '83.5%',
+            transform: 'translate(-50%, -50%)'
+          }}>
+            <span style={{
+              fontFamily: 'Manrope, Arial Black, sans-serif',
+              fontWeight: 900,
+              fontSize: 'clamp(1.85rem, 7.6vw, 2.55rem)',
+              color: '#ffffff',
+              letterSpacing: '0.02em',
+              textShadow: '0 4px 12px rgba(0,0,0,0.6)',
+              lineHeight: 1
+            }}>
+              {tasaNavidena}
+            </span>
+          </div>
+        </div>
+
+        <p style={{ color: 'var(--text-low)', fontSize: '0.82rem', marginTop: '1rem' }}>
+          Se actualiza automáticamente desde Google Sheets (10% tachado: <b>{tasaNormal10}</b> → Navideña 6%: <b>{tasaNavidena}</b>).
+        </p>
+      </div>
+    )
+  }
+
   // VISTA 1: SELECCIONAR PAIS DE ORIGEN
   if (!paisOrigen && !modoGlobal) {
     return (
@@ -413,6 +556,37 @@ export default function GeneradorEstados() {
           maxWidth: '900px',
           margin: '0 auto'
         }}>
+          {/* Promo Navideña Venezuela (Solo Detal) */}
+          {modoCalculo === 'detal' && (
+            <button
+              onClick={() => setModoNavidadVzla(true)}
+              style={{
+                background: 'linear-gradient(135deg, rgba(220, 38, 38, 0.16) 0%, rgba(16, 185, 129, 0.18) 100%)',
+                border: '2px solid #fbbf24',
+                borderRadius: '1rem',
+                padding: '1.15rem',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                transition: 'all 0.3s ease',
+                color: 'white',
+                gridColumn: '1 / -1',
+                boxShadow: '0 0 20px rgba(251, 191, 36, 0.18)'
+              }}
+            >
+              <span style={{ fontSize: '2.2rem', lineHeight: 1 }}>🎄</span>
+              <span style={{ fontWeight: 900, fontSize: '1.2rem', letterSpacing: '0.06em', color: '#fbbf24' }}>
+                PROMO NAVIDEÑA VENEZUELA (DETAL)
+              </span>
+              <span style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)' }}>
+                Tasa Normal 10% tachada → Tasa Especial Navideña 6% (lista para estados)
+              </span>
+            </button>
+          )}
+
           {/* Opción Pizarra Global de Primera */}
           <button
             onClick={() => {

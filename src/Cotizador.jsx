@@ -220,6 +220,7 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
 
   const esMayor = modo === 'mayor'
   const isEfectivoVen = (p) => p?.nombre?.toUpperCase().includes('EFECTIVO VENEZUELA') || p?.nombre?.toUpperCase().includes('EFECTIVO VEN');
+  const esPromoNavidenaVzla = Boolean(!esMayor && destino && destino.codigo === 'VES' && !isEfectivoVen(destino) && !tieneTasaVIP(destino) && Number(destino.margenEnvio) <= 6)
   const vipDisponible = !esMayor && destino && tieneTasaVIP(destino) && !isEfectivoVen(destino)
   const vipActivo = Boolean(vipDisponible && usarTasaVIP)
   const comisionVIPUSD = vipDisponible ? obtenerComisionVIP(destino) : 0
@@ -562,7 +563,9 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
     const totalDepMsg = (vipActivo && isCajaDolar(origen) && numMontoVIPMsg > 0)
       ? ` • Total a depositar: $${formatearMonto(numMontoVIPMsg + comisionVIPUSD)} USD`
       : '';
-    const lineaVIP = vipActivo ? `\n🔹 Modalidad: ⭐ Tasa VIP (+$${formatearMonto(comisionVIPUSD)} USD comisión${totalDepMsg})` : '';
+    const lineaVIP = vipActivo
+      ? `\n🔹 Modalidad: ⭐ Tasa VIP (+$${formatearMonto(comisionVIPUSD)} USD comisión${totalDepMsg})`
+      : (esPromoNavidenaVzla ? `\n🎄 Modalidad: Tasa Especial Navideña (sin comisión)` : '');
     const lineaMayor = esMayor && mayorExtrasDisponibles
       ? `\n🔹 Modalidad Mayor: ${tipoTasaMayor === 'mayor_rst' ? '⚡ RST' : tipoTasaMayor === 'mayor_volumen' ? '🚀 $1,000+ (Un solo pedido)' : '🏦 TASA 1 x CUENTA'}`
       : '';
@@ -1046,13 +1049,20 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
                 width: '100%',
                 maxWidth: '340px'
               }}>
-                <span style={{ fontSize: '0.65rem', color: vipActivo ? '#fbbf24' : 'var(--text-low)', textTransform: 'uppercase', letterSpacing: '0.12rem', marginBottom: '0.2rem', fontWeight: vipActivo ? 800 : 600 }}>
+                <span style={{ fontSize: '0.65rem', color: vipActivo ? '#fbbf24' : (esPromoNavidenaVzla ? '#fbbf24' : 'var(--text-low)'), textTransform: 'uppercase', letterSpacing: '0.12rem', marginBottom: '0.2rem', fontWeight: (vipActivo || esPromoNavidenaVzla) ? 800 : 600 }}>
                   {vipActivo
                     ? '⭐ Tasa VIP Aplicada'
-                    : (esMayor && mayorExtrasDisponibles
-                      ? (tipoTasaMayor === 'mayor_rst' ? '⚡ Tasa RST Aplicada' : tipoTasaMayor === 'mayor_volumen' ? '🚀 Tasa $1,000+ Aplicada' : '🏦 Tasa 1 x Cuenta Aplicada')
-                      : 'Tasa Aplicada')}
+                    : (esPromoNavidenaVzla
+                      ? '🎄 Tasa Especial Navideña'
+                      : (esMayor && mayorExtrasDisponibles
+                        ? (tipoTasaMayor === 'mayor_rst' ? '⚡ Tasa RST Aplicada' : tipoTasaMayor === 'mayor_volumen' ? '🚀 Tasa $1,000+ Aplicada' : '🏦 Tasa 1 x Cuenta Aplicada')
+                        : 'Tasa Aplicada'))}
                 </span>
+                {esPromoNavidenaVzla && tasaDisplay.valor > 0 && (
+                  <span style={{ fontSize: '0.78rem', color: '#f87171', textDecoration: 'line-through', fontWeight: 700, marginBottom: '0.15rem' }}>
+                    Tasa Normal: {formatearMonto(tasaDisplay.valor * (0.90 / (1 - (Number(destino.margenEnvio) || 6) / 100)), tasaDisplay.unidad)} {tasaDisplay.unidad}
+                  </span>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', width: '100%' }}>
                   <div style={{ fontSize: '1.4rem', fontWeight: 900, color: vipActivo ? '#fbbf24' : 'var(--primary-color)', fontFamily: 'Manrope, sans-serif' }}>
                      {tasaDisplay.base} = {formatearMonto(tasaDisplay.valor, tasaDisplay.unidad)} <span style={{ fontSize: '0.6em', color: 'var(--secondary-color)' }}>{tasaDisplay.unidad}</span>

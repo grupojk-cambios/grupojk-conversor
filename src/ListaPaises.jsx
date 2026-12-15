@@ -163,6 +163,8 @@ export default function ListaPaises({ modo = 'detal' }) {
             {paisesFiltrados.map((pais, idx) => {
               const tp = getTasa(pais)
               const esUSD = pais.codigo === 'USD'
+              const esNavidadVzla = !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
+              const tasaNormal10 = esNavidadVzla ? (tp * (0.90 / (1 - (Number(pais.margenEnvio) || 6) / 100))) : null
               return (
                 <div
                   key={pais.id}
@@ -174,7 +176,7 @@ export default function ListaPaises({ modo = 'detal' }) {
                     padding: '1.2rem 1rem',
                     borderBottom: idx < paisesFiltrados.length - 1 ? '1px solid var(--glass-border)' : 'none',
                     cursor: 'pointer',
-                    background: 'rgba(255,255,255,0.01)'
+                    background: esNavidadVzla ? 'rgba(251, 191, 36, 0.05)' : 'rgba(255,255,255,0.01)'
                   }}
                 >
                   {/* Bandera */}
@@ -183,18 +185,28 @@ export default function ListaPaises({ modo = 'detal' }) {
                   </div>
                   {/* Nombre + moneda */}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                       <p style={{ fontWeight: 700, color: 'white', fontSize: '0.95rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pais.nombre}</p>
                       <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '0.1rem 0.35rem', borderRadius: '0.3rem', flexShrink: 0 }}>
                         Mín: ${pais.montoMinimo || 20}
                       </span>
+                      {esNavidadVzla && (
+                        <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#fbbf24', background: 'rgba(251,191,36,0.15)', padding: '0.1rem 0.4rem', borderRadius: '0.3rem', flexShrink: 0 }}>
+                          🎄 Navideña
+                        </span>
+                      )}
                     </div>
                     <p style={{ fontSize: '0.72rem', color: 'var(--text-low)', marginTop: '1px' }}>{pais.moneda}</p>
                   </div>
                   {/* Código + tasa */}
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
                     <span className="badge badge-success" style={{ fontFamily: 'monospace', fontSize: '0.72rem', marginBottom: '0.3rem', display: 'inline-block' }}>{pais.codigo}</span>
-                    <p style={{ fontWeight: 800, color: 'var(--primary-color)', fontSize: '1rem', fontFamily: 'Manrope, sans-serif' }}>
+                    {esNavidadVzla && tasaNormal10 && (
+                      <p style={{ fontSize: '0.72rem', color: '#f87171', textDecoration: 'line-through', fontWeight: 700 }}>
+                        {formatearMonto(tasaNormal10, pais.codigo)}
+                      </p>
+                    )}
+                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: '1rem', fontFamily: 'Manrope, sans-serif' }}>
                       {formatearMonto(tp, pais.codigo)}
                     </p>
                     <p style={{ fontSize: '0.65rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>
@@ -232,6 +244,8 @@ export default function ListaPaises({ modo = 'detal' }) {
             {paisesFiltrados.map((pais, idx) => {
               const tp = getTasa(pais)
               const esUSD = pais.codigo === 'USD'
+              const esNavidadVzla = !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
+              const tasaNormal10 = esNavidadVzla ? (tp * (0.90 / (1 - (Number(pais.margenEnvio) || 6) / 100))) : null
               return (
                 <div
                   key={pais.id}
@@ -244,14 +258,15 @@ export default function ListaPaises({ modo = 'detal' }) {
                     borderBottom: idx < paisesFiltrados.length - 1 ? '1px solid var(--glass-border)' : 'none',
                     transition: 'all 0.2s',
                     alignItems: 'center',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
+                    background: esNavidadVzla ? 'rgba(251, 191, 36, 0.05)' : 'transparent'
                   }}
                   onMouseEnter={e => {
-                    e.currentTarget.style.background = 'rgba(16,185,129,0.04)'
+                    e.currentTarget.style.background = esNavidadVzla ? 'rgba(251, 191, 36, 0.09)' : 'rgba(16,185,129,0.04)'
                     e.currentTarget.style.transform = 'scale(1.005)'
                   }}
                   onMouseLeave={e => {
-                    e.currentTarget.style.background = 'transparent'
+                    e.currentTarget.style.background = esNavidadVzla ? 'rgba(251, 191, 36, 0.05)' : 'transparent'
                     e.currentTarget.style.transform = 'scale(1)'
                   }}
                 >
@@ -259,11 +274,16 @@ export default function ListaPaises({ modo = 'detal' }) {
                     <img src={getFlagUrl(pais)} alt={pais.nombre} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   </div>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <p style={{ fontWeight: 700, color: 'white', fontSize: '0.95rem' }}>{pais.nombre}</p>
                       <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '0.1rem 0.4rem', borderRadius: '0.3rem', flexShrink: 0 }}>
                         Mín: ${pais.montoMinimo || 20}
                       </span>
+                      {esNavidadVzla && (
+                        <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#fbbf24', background: 'rgba(251,191,36,0.15)', padding: '0.1rem 0.45rem', borderRadius: '0.3rem', flexShrink: 0 }}>
+                          🎄 Tasa Especial Navideña
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div style={{ color: 'var(--text-low)', fontSize: '0.875rem' }}>{pais.moneda}</div>
@@ -271,7 +291,12 @@ export default function ListaPaises({ modo = 'detal' }) {
                     <span className="badge badge-success" style={{ fontFamily: 'monospace' }}>{pais.codigo}</span>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <p style={{ fontWeight: 800, color: 'var(--primary-color)', fontSize: '1.1rem', fontFamily: 'Manrope, sans-serif' }}>
+                    {esNavidadVzla && tasaNormal10 && (
+                      <p style={{ fontSize: '0.78rem', color: '#f87171', textDecoration: 'line-through', fontWeight: 700 }}>
+                        {formatearMonto(tasaNormal10, pais.codigo)}
+                      </p>
+                    )}
+                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: '1.1rem', fontFamily: 'Manrope, sans-serif' }}>
                       {formatearMonto(tp, pais.codigo)}
                     </p>
                     <p style={{ fontSize: '0.7rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>
