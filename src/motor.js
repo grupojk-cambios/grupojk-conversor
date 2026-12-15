@@ -307,20 +307,14 @@ export function calcularConversion(paisOrigen, paisDestino, monto, paises, modo 
  * Calcula la conversión a la INVERSA (Cuanto necesito origen para que llegue exacto a destino)
  */
 export function calcularConversionInversa(paisOrigen, paisDestino, montoRecibir, paises, modo = 'detal') {
-  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo)
+  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares, origen, destino } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo)
   if (tasaDestinoDesdeDolares === 0) return 0;
 
-  // Tasa base del proveedor para el destino
-  const tBaseD = parseFloat(paisDestino.tasaProveedorEnvio !== undefined ? paisDestino.tasaProveedorEnvio : (paisDestino.tasaProveedor || 0));
-
-  // Matemática Aditiva para el reverso (ej: 100 de 102)
-  // Si la tasa procesada es menor a la del proveedor, significa que se restó un margen (ej. 1 -> 0.98)
-  // En el reverso, el usuario prefiere sumar ese mismo % (matemática aditiva) para resultados más "redondos".
-  if (tBaseD > 0 && tasaDestinoDesdeDolares < tBaseD) {
-    const margenTotalDecimal = (tBaseD - tasaDestinoDesdeDolares) / tBaseD;
-    // (Monto / TasaBase) * (1 + Margen%) * TasaOrigen
-    const res = (montoRecibir / tBaseD) * (1 + margenTotalDecimal) * tasaOrigenParaDolares;
-    return res;
+  // Matemática Aditiva para el reverso SOLO en cruces Caja Dólar -> Caja Dólar ($ a $, ej: 100 con 2% -> 102).
+  // En monedas locales (COP -> VES, USD -> VES, etc.) siempre se usa la inversa exacta para que escribir arriba o abajo cuadre al centavo.
+  if (isCajaDolar(origen) && isCajaDolar(destino) && tasaDestinoDesdeDolares < 1) {
+    const margenTotalDecimal = 1 - tasaDestinoDesdeDolares;
+    return montoRecibir * (1 + margenTotalDecimal) * tasaOrigenParaDolares;
   }
 
   const montoEnDolares = montoRecibir / tasaDestinoDesdeDolares

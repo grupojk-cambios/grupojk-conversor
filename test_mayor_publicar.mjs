@@ -1951,14 +1951,14 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 'no visible', moneda: 'USD', banco: 'Banco Pichincha' } }));
   chk(capt(p).length === 1 && p.envios.some(e => /no pude leer el monto en dólares/.test(e.texto || '')), 'pago sin monto legible: igual va a Captures y se avisa que no se leyó el monto');
   // Bs y pesos chilenos TAMBIEN van a Captures (Kelvin, 08/12: "si se pasan a captures igual"); la moneda sale del BANCO aunque la
-  // IA diga USD. Y el ABONO en $ es lo que dan a la tasa de RECIBO MAYOR de la hoja (la de los estados del mayor: Venezuela 1070,6 aqui)
+  // IA diga USD. Y el ABONO en $ es lo que dan a la tasa de RECIBO MAYOR de la hoja (la de los estados del mayor: Venezuela 1070,7 aqui)
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 21412, moneda: 'USD', banco: 'Banco de Venezuela', referencia: '9' } }));
   let mv = p.envios.flatMap(e => e.movimientos || []);
-  chk(capt(p).length === 1 && capt(p)[0].captures.moneda === 'VES' && sticker(p).length === 1 && mv.length === 1 && mv[0].tipo === 'pago' && mv[0].monto_usd === 20 && /21\.412 VES a 1070,6/.test(mv[0].detalle),
-      'Banco de Venezuela "21412 USD" (eran Bs): va a Captures como VES y el abono es 21412 ÷ 1070,6 = 20$ (tasa de recibo mayor)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.captures, e.movimientos])));
+  chk(capt(p).length === 1 && capt(p)[0].captures.moneda === 'VES' && sticker(p).length === 1 && mv.length === 1 && mv[0].tipo === 'pago' && mv[0].monto_usd === 20 && /21\.412 VES a 1070,7/.test(mv[0].detalle),
+      'Banco de Venezuela "21412 USD" (eran Bs): va a Captures como VES y el abono es 21412 ÷ 1070,7 = 20$ (tasa de recibo mayor)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.captures, e.movimientos])));
   p = correr('', CONC({ foto: { tipo: 'comprobante', monto: 21412, moneda: 'VES', banco: 'Banesco' } }));
-  chk(/💱 Pago en VES: 21\.412 VES ÷ 1070,6 \(tasa de recibo mayor de hoy\) = 20\$ de abono\./.test(p.envios[0].texto) && /💵 Pago: 20\$ \(foto de pago: 21\.412 VES a 1070,6, Banesco\)/.test(p.envios[0].texto),
-      '...y la vista previa dice la cuenta: 21412 VES ÷ 1070,6 = 20$ de abono', '-> ' + JSON.stringify(p.envios[0].texto));
+  chk(/💱 Pago en VES: 21\.412 VES ÷ 1070,7 \(tasa de recibo mayor de hoy\) = 20\$ de abono\./.test(p.envios[0].texto) && /💵 Pago: 20\$ \(foto de pago: 21\.412 VES a 1070,7, Banesco\)/.test(p.envios[0].texto),
+      '...y la vista previa dice la cuenta: 21412 VES ÷ 1070,7 = 20$ de abono', '-> ' + JSON.stringify(p.envios[0].texto));
   // la tasa es la de "📥 Recibo" de los estados del mayor: calcularConversionInversa(pais, Ecuador, 1, 'mayor') con el motor de la app
   {
     const filas = CSV_TASAS.split('\n').map(l => l.split(','));
@@ -1967,7 +1967,7 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
     const ve = pais(filas.find(r => r[0] === 'Venezuela')), ec = pais(filas.find(r => r[0] === 'Ecuador'));
     const motor = await import('./src/motor.js');
     const tEstado = motor.calcularConversionInversa(ve, ec, 1, [ve, ec], 'mayor');
-    chk(Math.abs(tEstado - 1070.6) < 0.05, 'la tasa 1070,6 es la misma que muestran los estados del mayor con el motor de la app', '-> ' + tEstado);
+    chk(Math.abs(tEstado - 1070.71) < 0.05, 'la tasa 1070,7 es la misma que muestran los estados del mayor con el motor de la app', '-> ' + tEstado);
   }
   p = correr('', CONC({ foto: { tipo: 'comprobante', monto: 42.3, moneda: 'USD', banco: 'BancoEstado' } }));
   chk(p.envios[0].tipo === 'imagen' && /➡️ en Captures USDT: esta foto del pago \(42300 CLP · BancoEstado\)/.test(p.envios[0].texto) && /no pude leer la tasa de recibo de Chile en la hoja: NO se anotó el abono/.test(p.envios[0].texto) && !p.envios.flatMap(e => e.movimientos || []).length,
