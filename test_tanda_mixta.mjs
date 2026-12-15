@@ -99,7 +99,7 @@ for (const p of ['Venezuela', 'Colombia', 'Chile', 'Brasil', 'México', 'Perú']
 const fVen = fin.filas.find(f => f.Pais === 'Venezuela');
 chk(fVen && fVen['Tasa Envio'] === 960 && fVen['Tasa Recibo'] === 980,
     'Venezuela conserva lo de Jesus', `-> ${fVen ? `${fVen['Tasa Envio']} / ${fVen['Tasa Recibo']}` : 'NO ESTA'}`);
-chk(/Jesus/.test(fin.resumen), 'el resumen dice que vino de Jesus', '');
+chk(/JESUS/i.test(fin.resumen), 'el resumen dice que vino de JESUS', '');
 
 console.log('');
 console.log('  --- borrador ---');

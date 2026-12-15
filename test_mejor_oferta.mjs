@@ -131,7 +131,7 @@ const soloRecibo = correr({ proveedores: [{ nombre: 'X', filas: [
   { pais: 'Perú', envio: null, recibo: 890 },
   { pais: 'Colombia', envio: 3100, recibo: null }
 ] }] });
-const okBorr = /Perú r 890/.test(soloRecibo.borrador) && /Colombia 3100/.test(soloRecibo.borrador);
+const okBorr = /ENVIO[\s\S]*Colombia 3100[\s\S]*RECIBIR[\s\S]*Perú 890/.test(soloRecibo.borrador);
 if (!okBorr) fallos++;
 console.log(`  ${okBorr ? 'OK   ' : 'FALLO'} borrador marca "r" si solo hay recibo -> ${JSON.stringify(soloRecibo.borrador)}`);
 

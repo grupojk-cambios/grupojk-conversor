@@ -67,7 +67,10 @@ const casos = [
   ['ELITE',                   'ELITE'],
   ['MIGUELACHO',              'MIGUELACHO'],   // sin alias: se queda igual
   ['CABALLO',                 'CABALLO'],
-  ['Unicambios',              'Unicambios']
+  ['Unicambios',              'UNICAMBIOS'],
+  ['Jesus',                   'JESUS'],
+  ['Cambios Rene',            'CAMBIOS RENE'],
+  ['Rene',                    'CAMBIOS RENE']
 ];
 for (const [entra, sale] of casos) {
   const r = M.nombreOficial(entra);

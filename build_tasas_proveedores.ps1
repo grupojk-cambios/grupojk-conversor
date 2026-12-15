@@ -51,11 +51,37 @@ $REGLAS_AUTO_JS = '[' + (($REGLAS_AUTO | ForEach-Object {
 # Las coincidencias NO distinguen mayusculas ni tildes.
 # Para agregar un proveedor, se agrega una linea y se vuelve a desplegar.
 $ALIAS_PROV = @(
-  @{ oficial = 'ELITE';  alias = @('corporacion grupo elite', 'corporacion elite', 'grupo elite') },
-  @{ oficial = 'SOLANO'; alias = @('activos x peru', 'activos peru') }
+  @{ oficial = 'ELITE';        alias = @('corporacion grupo elite', 'corporacion elite', 'grupo elite') },
+  @{ oficial = 'SOLANO';       alias = @('activos x peru', 'activos peru') },
+  @{ oficial = 'MIGUELACHO';   alias = @('miguelacho') },
+  @{ oficial = 'UNICAMBIOS';   alias = @('unicambios') },
+  @{ oficial = 'CABALLO';      alias = @('caballo') },
+  @{ oficial = 'JESUS';        alias = @('jesus') },
+  @{ oficial = 'CAMBIOS RENE'; alias = @('cambios rene', 'rene') }
 )
 $ALIAS_PROV_JS = '[' + (($ALIAS_PROV | ForEach-Object {
   "{oficial:'" + $_.oficial + "',alias:[" + (($_.alias | ForEach-Object { "'" + $_ + "'" }) -join ',') + "]}"
+}) -join ',') + ']'
+
+# Firmas fijas de los 7 proveedores (se revisan ANTES de Redis para que nunca los olvide,
+# incluso si Redis se reinicia o el mensaje es corto como el de Caballo).
+# Cada grupo dentro de "grupos" es una combinacion AND: si todas sus frases aparecen en el
+# mensaje normalizado, corresponde a ese proveedor.
+# OJO: CAMBIOS RENE va ANTES de UNICAMBIOS porque ambos mencionan "retiros sin tarjeta".
+$FIRMAS_PROV = @(
+  @{ oficial = 'ELITE';        grupos = @( @('corporacion','elite'), @('grupo elite'), @('dolar bcp','usdt'), @('bcp dolar','usdt') ) },
+  @{ oficial = 'SOLANO';       grupos = @( @('activos x peru'), @('activos peru'), @('soles a usdt','usdt a soles') ) },
+  @{ oficial = 'CAMBIOS RENE'; grupos = @( @('cambios rene'), @('para enviar a mexico','bancopel'), @('para enviar a mexico','oxxo'), @('banco disponibles','bancopel'), @('tasa fluctuando','para enviar a mexico'), @('para recibir','a usdt','retiros sin tarjeta') ) },
+  @{ oficial = 'UNICAMBIOS';   grupos = @( @('unicambios'), @('tasa hoy mexico','retiros sin tarjeta'), @('retiros sin tarjeta','recibiendo mexico'), @('recibiendo mexico depositos') ) },
+  @{ oficial = 'MIGUELACHO';   grupos = @( @('miguelacho'), @('usdt doy','usdt recibo'), @('usdt recibo','recibo soles'), @('doy por pix','recibimos usdt'), @('recibimos mexico y damos usdt') ) },
+  @{ oficial = 'CABALLO';      grupos = @( @('caballo'), @('pagando usdt x cop'), @('pagando cop x usdt'), @('pagando usdt por cop'), @('pagando cop por usdt') ) },
+  @{ oficial = 'JESUS';        grupos = @( @('jesus') ) }
+)
+$FIRMAS_PROV_JS = '[' + (($FIRMAS_PROV | ForEach-Object {
+  $gs = ($_.grupos | ForEach-Object {
+    '[' + (($_ | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
+  }) -join ','
+  "{oficial:'" + $_.oficial + "',grupos:[" + $gs + "]}"
 }) -join ',') + ']'
 
 # CSV publicado (SOLO LECTURA) para validar nombres de pais. Es el mismo que usa el bot.
@@ -136,10 +162,9 @@ $interpretarCode = @'
 // y calcularle el recibo cuando solo manda el envio.
 const REGLAS_AUTO = __REGLAS_AUTO__;
 
-// Nombres oficiales de proveedor (se inyectan desde el script, ver $ALIAS_PROV arriba).
-// nombreOficial() deja SIEMPRE el mismo nombre corto, sin importar como venga escrito:
-// "CORPORACION GRUPO ELITE" -> "ELITE", "ACTIVOS X PERU" -> "SOLANO".
+// Nombres oficiales y firmas fijas de proveedores (se inyectan desde el script).
 const ALIAS_PROV = __ALIAS_PROV__;
+const FIRMAS_PROV = __FIRMAS_PROV__;
 function nombreOficial(s){
   const bruto = String(s == null ? "" : s).trim();
   if (!bruto) return "";
@@ -153,6 +178,16 @@ function nombreOficial(s){
     }
   }
   return bruto;
+}
+function reconocerPorFirma(txt){
+  const n = String(txt == null ? "" : txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  if (!n) return "";
+  for (const f of FIRMAS_PROV){
+    for (const g of f.grupos){
+      if (g.every(fr => n.indexOf(fr) !== -1)) return f.oficial;
+    }
+  }
+  return "";
 }
 // ===== Utilidades =====
 function norm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,''); }
@@ -257,6 +292,10 @@ function nombrePuestoAMano(txt){
 }
 
 function reconocerProveedor(txt){
+  // 1) Firmas fijas de los 7 proveedores (no dependen de Redis ni de cantidad minima de palabras)
+  const fijo = reconocerPorFirma(txt);
+  if (fijo) return fijo;
+  // 2) Memoria dinamica aprendida en Redis (para proveedores nuevos)
   const p = palabrasClave(txt);
   let mejor = null, punt = 0;
   for (const c of provConocidos){
@@ -306,7 +345,7 @@ const t = norm(texto);
 const ES_SI = ['si','sii','ok','oka','okey','dale','confirmo','confirmar','listo','ya','correcto','sipi'];
 const ES_NO = ['no','nop','cancelar','cancela','anular','nel','negativo'];
 if (pendiente && pendiente.filas && pendiente.filas.length){
-  if (ES_SI.indexOf(t) !== -1) return [{ json: { accion:'confirmar', chatId, filas: pendiente.filas, resumen: pendiente.resumen } }];
+  if (ES_SI.indexOf(t) !== -1) return [{ json: { accion:'confirmar', chatId, filas: pendiente.filas, resumen: pendiente.resumen, provPorPais: pendiente.provPorPais || {} } }];
   if (ES_NO.indexOf(t) !== -1) return [{ json: { accion:'cancelar', chatId } }];
   // Si escribio otra cosa, lo tratamos como un mensaje NUEVO (sobrescribe el pendiente).
 }
@@ -392,8 +431,18 @@ function reglaDeProveedor(nombre){
   return null;
 }
 
+// Detecta si una linea es un encabezado de seccion ("ENVIO", "1. ENVIO", "RECIBIR", "2. RECIBO", etc.)
+function detectarSeccion(linea){
+  const limpio = String(linea || '').replace(/^[^a-zA-Z0-9]+/, '').replace(/^\d+[\.\)\-]?\s*/, '').replace(/[:\-]+$/, '').trim();
+  const n = norm(limpio);
+  if (/^(envio|envios|enviar|tasaenvio|tasasenvio|tasasdeenvio|listaenvio|lista1envio)$/.test(n)) return 'envio';
+  if (/^(recibir|recibo|recibos|tasarecibo|tasarecibir|tasasrecibo|tasasderecibo|listarecibo|listarecibir|lista2recibir)$/.test(n)) return 'recibo';
+  return null;
+}
+
 // FORMATO A: "<pais> [marca] <num> [marca] <num>" en UNA linea.
-function parseUnaLinea(linea){
+// Si seccionActiva es 'envio' o 'recibo' (formato 2 listas), un numero suelto va a esa columna.
+function parseUnaLinea(linea, seccionActiva){
   const l = String(linea||'').trim().replace(/[;,.\-]+$/,'');
   if(!l) return null;
   // OJO: la coma NO separa tokens, es el decimal latino ("257,4" es UN numero, no dos).
@@ -435,8 +484,12 @@ function parseUnaLinea(linea){
     if(v !== null) libres.push(v);
   }
   if(envio === null && recibo === null){
-    if(libres.length >= 1) envio = libres[0];
-    if(libres.length >= 2) recibo = libres[1];
+    if(seccionActiva === 'recibo' && libres.length === 1){
+      recibo = libres[0];
+    } else {
+      if(libres.length >= 1) envio = libres[0];
+      if(libres.length >= 2) recibo = libres[1];
+    }
   } else {
     for(const v of libres){
       if(envio === null){ envio = v; continue; }
@@ -447,7 +500,7 @@ function parseUnaLinea(linea){
   // Regla del proveedor: si solo mando el envio, el recibo se calcula (ej. Jesus, +20).
   let autoSuma = 0;
   if(regla && envio !== null && recibo === null){ recibo = envio + regla.sumar; autoSuma = regla.sumar; }
-  return { pais, envio, recibo, autoSuma, prov: regla ? regla.proveedor : '' };
+  return { pais, envio, recibo, autoSuma, prov: regla ? nombreOficial(regla.proveedor) : '' };
 }
 
 // Se analiza MENSAJE POR MENSAJE, no todo el pegote junto. Antes se miraba el texto completo y
@@ -495,6 +548,7 @@ function agregarFila(pais, envio, recibo){
       if (deOtro) continue;
       f['Tasa Recibo'] = f['Tasa Envio'] + rg.sumar;
       autoSumaPorPais[pais] = rg.sumar;
+      if (!provPorPais[pais]) provPorPais[pais] = nombreOficial(rg.proveedor);
       break;
     }
   }
@@ -519,15 +573,23 @@ const filasAntes = filas.length;
 const erroresAntes = errores.length;
 const bloques = String(mensaje||'').split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
 reglaPendiente = null;
+let seccionActiva = null;
 
 for (const bloque of bloques){
-  const lineas = bloque.split('\n').map(l => l.trim()).filter(Boolean);
+  let lineas = bloque.split('\n').map(l => l.trim()).filter(Boolean);
   if (!lineas.length) continue;
+  // Si el bloque empieza con un encabezado de seccion ("ENVIO", "RECIBIR", "1. ENVIO", etc.)
+  const secHead = detectarSeccion(lineas[0]);
+  if (secHead){
+    seccionActiva = secHead;
+    lineas = lineas.slice(1);
+    if (!lineas.length) continue;
+  }
   // Un bloque SIN ningun numero es un encabezado o un saludo ("Actualizacion", "Buen dia"):
   // se ignora en silencio, no es un error del usuario. PERO si es el nombre de un proveedor con
   // regla, se recuerda: Jesus manda "Jesus", linea en blanco, y en otro bloque el numero suelto.
-  if (!/\d/.test(bloque)){
-    const rg = reglaDeProveedor(bloque.trim());
+  if (!/\d/.test(lineas.join('\n'))){
+    const rg = reglaDeProveedor(lineas.join(' ').trim());
     if (rg) reglaPendiente = rg;
     continue;
   }
@@ -536,7 +598,9 @@ for (const bloque of bloques){
   if (/\d/.test(lineas[0])){
     let ultima = null, algo = false;
     for (const ln of lineas){
-      const r = parseUnaLinea(ln);
+      const secLn = detectarSeccion(ln);
+      if (secLn){ seccionActiva = secLn; continue; }
+      const r = parseUnaLinea(ln, seccionActiva);
       if (r && r.pais){ ultima = agregarFila(r.pais, r.envio, r.recibo); if(r.autoSuma){ autoSumaPorPais[r.pais] = r.autoSuma; provPorPais[r.pais] = r.prov || 'Regla'; } algo = true; continue; }
       if (r && r.errorPais){ errores.push('"' + r.errorPais + '": no existe en la hoja.'); continue; }
       // No es un pais: puede ser una linea suelta "recibo: 3130" del pais anterior.
@@ -566,7 +630,7 @@ for (const bloque of bloques){
         let suma = 0;
         if (rec === null){ rec = env + reglaPendiente.sumar; suma = reglaPendiente.sumar; }
         agregarFila(paisRegla, env, rec);
-        if (suma){ autoSumaPorPais[paisRegla] = suma; provPorPais[paisRegla] = reglaPendiente.proveedor; }
+        if (suma){ autoSumaPorPais[paisRegla] = suma; provPorPais[paisRegla] = nombreOficial(reglaPendiente.proveedor); }
       }
       reglaPendiente = null;
     }
@@ -616,7 +680,7 @@ for (const bloque of bloques){
   }
   if (!pais){ errores.push('"' + nombrePais + '": no existe en la hoja de tasas.'); continue; }
   agregarFila(pais, envio, recibo);
-  if (sumaRegla){ autoSumaPorPais[pais] = sumaRegla; provPorPais[pais] = nombrePais.trim(); }
+  if (sumaRegla){ autoSumaPorPais[pais] = sumaRegla; provPorPais[pais] = nombreOficial(nombrePais.trim()); }
 }
 
 // Cierre del mensaje: si de este mensaje no salio NINGUNA fila y tiene pinta de traer tasas,
@@ -674,6 +738,10 @@ if (noEntendidos.length){
       '  "🇨🇴COP /USDT 🌐 DOLAR BCP 3193"     -> Colombia, recibo 3193',
       '  "RETIROS SIN TARJETA 16.30"          -> envio 16.30',
       '  "RECIBIENDO MEXICO DEPOSITOS 18.20"  -> recibo 18.20',
+      '  "Para Recibir ... A USDT 21.30" (mensaje de Mexico, Cambios Rene) -> Mexico, recibo 21.30',
+      '  "Para Enviar a Mexico ... Retiros sin Tarjeta: 18.75 / Transferencias: 18.75" -> Mexico, envio 18.75',
+      '  "Para Recibir ... A Bs 47.700" (en mensaje de Mexico) -> IGNORAR (es MXN a Bs, la base NO es dolar/USDT)',
+      '  "Agencias: Oxxo (Cobra 12 pesos de comision por codigo)" -> IGNORAR (es comision, NO es una tasa)',
       '',
       'FORMATO "X MONEDA = 1 USDT" (viene de fotos/imagenes de proveedores): el "= 1 USDT" solo dice el precio,',
       'NO dice la direccion. La direccion la da la FRASE que esta junto a ese pais:',
@@ -739,27 +807,31 @@ if (!filas.length){
   return [{ json: { accion:'error', chatId, errores: errores.join('\n') } }];
 }
 
-// Resumen legible para que el usuario confirme ANTES de escribir.
-const lineasResumen = filas.map(f => {
-  const partes = [];
-  if (f['Tasa Envio']  !== undefined) partes.push('envio ' + f['Tasa Envio']);
-  if (f['Tasa Recibo'] !== undefined) partes.push('recibo ' + f['Tasa Recibo']);
-  const noTocado = (f['Tasa Envio'] === undefined) ? ' (envio no se toca)'
-                 : (f['Tasa Recibo'] === undefined) ? ' (recibo no se toca)' : '';
-  const auto = autoSumaPorPais[f.Pais] ? ' (recibo calculado: envio +' + autoSumaPorPais[f.Pais] + ')' : '';
-  // De quien salio la tasa. Antes el resumen no lo decia nunca por este camino y no
-  // habia forma de saber a quien reclamarle si un numero salia mal.
+// Resumen legible en 2 listas (1ra ENVIO, 2da RECIBIR) para confirmar ANTES de escribir.
+const listaEnvio = [];
+const listaRecibo = [];
+for (const f of filas){
   const quien = provPorPais[f.Pais] ? '  [' + provPorPais[f.Pais] + ']' : '';
-  return '• ' + f.Pais + ': ' + partes.join(', ') + noTocado + auto + quien;
-});
-let resumen = lineasResumen.join('\n');
+  if (f['Tasa Envio'] !== undefined){
+    listaEnvio.push('• ' + f.Pais + ': ' + f['Tasa Envio'] + quien);
+  }
+  if (f['Tasa Recibo'] !== undefined){
+    const auto = autoSumaPorPais[f.Pais] ? ' (calculado: envio +' + autoSumaPorPais[f.Pais] + ')' : '';
+    listaRecibo.push('• ' + f.Pais + ': ' + f['Tasa Recibo'] + auto + quien);
+  }
+}
+const bloquesRes = [];
+if (listaEnvio.length)  bloquesRes.push('\uD83D\uDCE4 1. ENV\u00CDO\n' + listaEnvio.join('\n'));
+if (listaRecibo.length) bloquesRes.push('\uD83D\uDCE5 2. RECIBIR\n' + listaRecibo.join('\n'));
+let resumen = bloquesRes.join('\n\n');
 if (errores.length) resumen += '\n\n⚠️ Ignorado:\n' + errores.join('\n');
 
-return [{ json: { accion:'nuevo', chatId, filas, resumen, pendienteJson: JSON.stringify({ filas, resumen }) } }];
+return [{ json: { accion:'nuevo', chatId, filas, resumen, provPorPais, pendienteJson: JSON.stringify({ filas, resumen, provPorPais }) } }];
 '@
-# Se inyectan las reglas de proveedor (el heredoc @'...'@ no expande variables de PowerShell).
+# Se inyectan las reglas y proveedores fijos (el heredoc @'...'@ no expande variables de PowerShell).
 $interpretarCode = $interpretarCode.Replace('__REGLAS_AUTO__', $REGLAS_AUTO_JS)
 $interpretarCode = $interpretarCode.Replace('__ALIAS_PROV__', $ALIAS_PROV_JS)
+$interpretarCode = $interpretarCode.Replace('__FIRMAS_PROV__', $FIRMAS_PROV_JS)
 
 # ===================== CODIGO: EXPANDIR FILAS =====================
 # Convierte las filas confirmadas en 1 item por pais, para que Google Sheets actualice fila por fila.
@@ -785,10 +857,9 @@ $armarBorradorCode = @'
 // Reglas de recibo automatico (se inyectan desde el script, ver $REGLAS_AUTO arriba).
 const REGLAS_AUTO = __REGLAS_AUTO__;
 
-// Nombres oficiales de proveedor (se inyectan desde el script, ver $ALIAS_PROV arriba).
-// nombreOficial() deja SIEMPRE el mismo nombre corto, sin importar como venga escrito:
-// "CORPORACION GRUPO ELITE" -> "ELITE", "ACTIVOS X PERU" -> "SOLANO".
+// Nombres oficiales y firmas fijas de proveedores (se inyectan desde el script).
 const ALIAS_PROV = __ALIAS_PROV__;
+const FIRMAS_PROV = __FIRMAS_PROV__;
 function nombreOficial(s){
   const bruto = String(s == null ? "" : s).trim();
   if (!bruto) return "";
@@ -802,6 +873,16 @@ function nombreOficial(s){
     }
   }
   return bruto;
+}
+function reconocerPorFirma(txt){
+  const n = String(txt == null ? "" : txt).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  if (!n) return "";
+  for (const f of FIRMAS_PROV){
+    for (const g of f.grupos){
+      if (g.every(fr => n.indexOf(fr) !== -1)) return f.oficial;
+    }
+  }
+  return "";
 }
 function norm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,''); }
 function parseCSV(text){
@@ -970,10 +1051,17 @@ for (let idx = 0; idx < items.length; idx++){
   for (const g of deEsteMensaje) gruposIA.push(g);
 
   // Aprender: si de este mensaje salio UN proveedor con nombre util, se guarda su forma.
+  // Si Kelvin puso el nombre a mano en la primera linea, se quita antes de extraer palabras clave
+  // para no exigir que vuelva a escribir el nombre al dia siguiente.
   const orig = origenes[idx];
   if (deEsteMensaje.length === 1 && orig && orig.textoOriginal && esNombreUtil(deEsteMensaje[0].nombre)){
     const nombre = nombreOficial(deEsteMensaje[0].nombre).trim().slice(0,40);
-    const palabras = palabrasClave(orig.textoOriginal);
+    let textoParaAprender = String(orig.textoOriginal);
+    if (orig.nombrePuesto){
+      const lsOrig = textoParaAprender.split('\n');
+      if (lsOrig.length >= 2) textoParaAprender = lsOrig.slice(1).join('\n');
+    }
+    const palabras = palabrasClave(textoParaAprender);
     if (palabras.length >= 3){
       // Se borra la entrada vieja por DOS motivos, no solo por el nombre:
       //   a) se llama igual -> es una actualizacion del mismo proveedor;
@@ -1008,7 +1096,7 @@ try {
   }
 } catch(e){}
 for (const g of gruposIA){
-  const prov = String((g && g.nombre) || 'Proveedor').trim().slice(0,40);
+  const prov = nombreOficial(String((g && g.nombre) || 'Proveedor').trim()).slice(0,40);
   for (const f of ((g && g.filas) || [])){
     const nq = norm(f.pais);
     const pais = paisesValidos.find(p => norm(p) === nq) || paisesValidos.find(p => norm(p).indexOf(nq) === 0);
@@ -1048,8 +1136,10 @@ for (const x of entradas){
 }
 
 const filas = [];
-const detalle = [];
+const detalleEnvio = [];
+const detalleRecibo = [];
 const sospechosos = [];
+const provGanadorPorPais = {};
 for (const pais of Object.keys(porPais)){
   const g = porPais[pais];
   const mejorEnvio  = g.envios.length  ? g.envios.slice().sort((a,b) => b.v - a.v)[0]  : null;  // MAS ALTO
@@ -1058,26 +1148,29 @@ for (const pais of Object.keys(porPais)){
   if (mejorEnvio)  fila['Tasa Envio']  = mejorEnvio.v;
   if (mejorRecibo) fila['Tasa Recibo'] = mejorRecibo.v;
   filas.push(fila);
+  provGanadorPorPais[pais] = (mejorEnvio && mejorEnvio.prov) || (mejorRecibo && mejorRecibo.prov) || '';
 
   // Control: el envio SIEMPRE debe ser menor que el recibo (esa diferencia es la ganancia del
   // proveedor). Si sale al reves, lo mas probable es que se haya confundido la direccion.
   const invertido = (mejorEnvio && mejorRecibo && mejorEnvio.v >= mejorRecibo.v);
   if (invertido) sospechosos.push(pais);
 
-  const lin = [pais + (invertido ? '   <-- REVISAR: el envio quedo mayor o igual que el recibo' : '')];
   if (mejorEnvio){
     const otros = g.envios.filter(x => x !== mejorEnvio).sort((a,b) => b.v - a.v);
-    lin.push('   envio  ' + mejorEnvio.v + '  <- ' + mejorEnvio.prov + revisarCambio(pais, 'envio', mejorEnvio.v)
-      + (otros.length ? '\n            otros: ' + otros.map(o => o.v + ' (' + o.prov + ')').join(', ') : ''));
-  } else lin.push('   envio  -- (ninguno lo trae)');
+    let linE = '• ' + pais + ': ' + mejorEnvio.v + '  <- ' + mejorEnvio.prov + revisarCambio(pais, 'envio', mejorEnvio.v);
+    if (invertido) linE += '  <-- REVISAR (envio >= recibo)';
+    if (otros.length) linE += '\n   otros: ' + otros.map(o => o.v + ' (' + o.prov + ')').join(', ');
+    detalleEnvio.push(linE);
+  }
   if (mejorRecibo){
     const otros = g.recibos.filter(x => x !== mejorRecibo).sort((a,b) => a.v - b.v);
     // Si el recibo lo calculo el bot (regla automatica) se avisa, para que no parezca del proveedor.
     const nota = mejorRecibo.autoSuma ? ' (calculado: envio +' + mejorRecibo.autoSuma + ')' : '';
-    lin.push('   recibo ' + mejorRecibo.v + '  <- ' + mejorRecibo.prov + nota + revisarCambio(pais, 'recibo', mejorRecibo.v)
-      + (otros.length ? '\n            otros: ' + otros.map(o => o.v + ' (' + o.prov + ')' + (o.autoSuma ? ' calculado' : '')).join(', ') : ''));
-  } else lin.push('   recibo -- (ninguno lo trae)');
-  detalle.push(lin.join('\n'));
+    let linR = '• ' + pais + ': ' + mejorRecibo.v + '  <- ' + mejorRecibo.prov + nota + revisarCambio(pais, 'recibo', mejorRecibo.v);
+    if (invertido) linR += '  <-- REVISAR (envio >= recibo)';
+    if (otros.length) linR += '\n   otros: ' + otros.map(o => o.v + ' (' + o.prov + ')' + (o.autoSuma ? ' calculado' : '')).join(', ');
+    detalleRecibo.push(linR);
+  }
 }
 
 if (!filas.length){
@@ -1091,7 +1184,10 @@ if (!filas.length){
 const cuantosProv = [];
 for (const x of entradas){ if (cuantosProv.indexOf(x.prov) === -1) cuantosProv.push(x.prov); }
 
-let resumen = detalle.join('\n\n');
+const bloquesDetalle = [];
+if (detalleEnvio.length)  bloquesDetalle.push('\uD83D\uDCE4 1. ENV\u00CDO (gana el mas alto)\n' + detalleEnvio.join('\n'));
+if (detalleRecibo.length) bloquesDetalle.push('\uD83D\uDCE5 2. RECIBIR (gana el mas bajo)\n' + detalleRecibo.join('\n'));
+let resumen = bloquesDetalle.join('\n\n');
 if (absurdos.length) resumen += '\n\n⛔ OJO, esto NO parece una tasa (revisalo antes de confirmar).\n'
   + 'Suele pasar cuando se cuela un numero de una FECHA o un TELEFONO del mensaje:\n'
   + absurdos.map(x => '  - ' + x).join('\n');
@@ -1100,32 +1196,31 @@ if (sospechosos.length) resumen += '\n\n⚠️ Revisa ' + sospechosos.join(', ')
   + ': el envio deberia ser MENOR que el recibo. Puede que el proveedor lo haya escrito al reves.';
 if (omitidos.length) resumen += '\n\n(Omiti, no estan en tu hoja: ' + omitidos.join(', ') + ')';
 
-// Borrador copiable: el usuario lo edita con SUS numeros y lo reenvia.
-// OJO: si solo hay RECIBO hay que marcarlo con "r", porque un numero suelto se lee como ENVIO.
-const borrador = filas.map(f => {
-  const e = f['Tasa Envio'], r = f['Tasa Recibo'];
-  if (e !== undefined && r !== undefined) return f.Pais + ' ' + e + ' ' + r;
-  if (e !== undefined) return f.Pais + ' ' + e;
-  return f.Pais + ' r ' + r;
-}).join('\n');
+// Borrador copiable en 2 listas (1ra ENVIO, 2da RECIBIR): el usuario lo edita con SUS numeros y lo reenvia.
+const borradorEnv = filas.filter(f => f['Tasa Envio'] !== undefined).map(f => f.Pais + ' ' + f['Tasa Envio']);
+const borradorRec = filas.filter(f => f['Tasa Recibo'] !== undefined).map(f => f.Pais + ' ' + f['Tasa Recibo']);
+const bloquesBorrador = [];
+if (borradorEnv.length) bloquesBorrador.push('ENVIO\n' + borradorEnv.join('\n'));
+if (borradorRec.length) bloquesBorrador.push('RECIBIR\n' + borradorRec.join('\n'));
+const borrador = bloquesBorrador.join('\n\n');
 
-// Resumen corto (el que se guarda como pendiente y se muestra al confirmar).
-const resumenCorto = filas.map(f => {
-  const partes = [];
-  if (f['Tasa Envio']  !== undefined) partes.push('envio ' + f['Tasa Envio']);
-  if (f['Tasa Recibo'] !== undefined) partes.push('recibo ' + f['Tasa Recibo']);
-  const noTocado = (f['Tasa Envio'] === undefined) ? ' (envio no se toca)'
-                 : (f['Tasa Recibo'] === undefined) ? ' (recibo no se toca)' : '';
-  return '• ' + f.Pais + ': ' + partes.join(', ') + noTocado;
-}).join('\n');
+// Resumen corto en 2 listas (el que se guarda como pendiente y se muestra al confirmar).
+const cortoEnv = filas.filter(f => f['Tasa Envio'] !== undefined).map(f => '• ' + f.Pais + ': ' + f['Tasa Envio']);
+const cortoRec = filas.filter(f => f['Tasa Recibo'] !== undefined).map(f => '• ' + f.Pais + ': ' + f['Tasa Recibo']);
+const bloquesCorto = [];
+if (cortoEnv.length) bloquesCorto.push('\uD83D\uDCE4 1. ENV\u00CDO\n' + cortoEnv.join('\n'));
+if (cortoRec.length) bloquesCorto.push('\uD83D\uDCE5 2. RECIBIR\n' + cortoRec.join('\n'));
+const resumenCorto = bloquesCorto.join('\n\n');
 
 return [{ json: { chatId, filas, resumen, resumenCorto, borrador, proveedores: cuantosProv,
+                  provPorPais: provGanadorPorPais,
                   provFormatosJson: JSON.stringify(provFormatos),
-                  pendienteJson: JSON.stringify({ filas, resumen: resumenCorto }) } }];
+                  pendienteJson: JSON.stringify({ filas, resumen: resumenCorto, provPorPais: provGanadorPorPais }) } }];
 '@
-# Se inyectan las reglas de recibo automatico (el heredoc @'...'@ no expande variables).
+# Se inyectan las reglas y proveedores fijos (el heredoc @'...'@ no expande variables).
 $armarBorradorCode = $armarBorradorCode.Replace('__REGLAS_AUTO__', $REGLAS_AUTO_JS)
 $armarBorradorCode = $armarBorradorCode.Replace('__ALIAS_PROV__', $ALIAS_PROV_JS)
+$armarBorradorCode = $armarBorradorCode.Replace('__FIRMAS_PROV__', $FIRMAS_PROV_JS)
 
 # ===================== CODIGO: TEXTO PEDIR CONFIRMACION =====================
 # Sirve para las dos ramas: la del parser normal y la de la IA.
@@ -1253,7 +1348,12 @@ const numN = s => { if (s===undefined||s===null||String(s).trim()==='') return n
 const r4 = n => (n===null||n===undefined||isNaN(n)) ? null : Math.round(n * 10000) / 10000;
 
 let filasUpd = [];
-try { filasUpd = $('Interpretar Mensaje').first().json.filas || []; } catch(e){}
+let provMap = {};
+try {
+  const im = $('Interpretar Mensaje').first().json || {};
+  filasUpd = im.filas || [];
+  provMap = im.provPorPais || {};
+} catch(e){}
 if (!Array.isArray(filasUpd) || !filasUpd.length) return [];
 
 const csvRaw = String(($('Leer Paises').first().json || {}).data || '');
@@ -1295,7 +1395,7 @@ for (const f of filasUpd){
   const mMayCta = idx.mEMayor !== -1 ? (numN(row[idx.mEMayor]) ?? mDetal) : mDetal;
   const mMayRst = idx.mMRst !== -1 ? numN(row[idx.mMRst]) : null;
   const mMay1k  = idx.mM1000 !== -1 ? numN(row[idx.mM1000]) : null;
-  const prov    = String(f.Proveedor || (idx.prov !== -1 ? row[idx.prov] : '') || 'manual').trim();
+  const prov    = String(f.Proveedor || provMap[pais] || (idx.prov !== -1 ? row[idx.prov] : '') || 'manual').trim();
 
   const calc = (base, m) => (base !== null && base > 0 && m !== null) ? r4(base * (1 - m / 100)) : null;
   out.push({ json: {

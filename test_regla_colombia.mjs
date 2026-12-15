@@ -92,9 +92,9 @@ console.log('=== 1) Caballo manda SOLO el envio -> el recibo se calcula +25 ==='
   mostrar(linea);
   chk(f['Tasa Envio'] === 3200,  'envio queda en 3200 (gana el MAS ALTO)', '-> ' + f['Tasa Envio']);
   chk(f['Tasa Recibo'] === 3225, 'recibo calculado 3200 + 25 = 3225',      '-> ' + f['Tasa Recibo']);
-  chk(/calculado: envio \+25/.test(linea), 'avisa que el recibo lo calculo el bot');
-  chk(/recibo 3225  <- CABALLO/.test(linea), 'dice que el recibo es de CABALLO');
-  chk(/3336 \(ELITE\)/.test(linea), 'el 3336 de ELITE queda listado como "otros"');
+  chk(/calculado: envio \+25/.test(r.resumen), 'avisa que el recibo lo calculo el bot');
+  chk(/Colombia: 3225  <- CABALLO/.test(r.resumen), 'dice que el recibo es de CABALLO');
+  chk(/3336 \(ELITE\)/.test(r.resumen), 'el 3336 de ELITE queda listado como "otros"');
 }
 
 console.log('');
@@ -113,7 +113,7 @@ console.log('=== 3) La regla es SOLO para Caballo en Colombia ===');
   const r1 = compararIA({ nombre: 'Tasa MX/BR/CO', filas: [{ pais: 'Colombia', envio: 3060, recibo: null }] });
   chk(fila(r1, 'Colombia')['Tasa Recibo'] === undefined,
       'a otro proveedor NO se le inventa el recibo', '-> ' + fila(r1, 'Colombia')['Tasa Recibo']);
-  chk(/recibo -- \(ninguno lo trae\)/.test(lineaDe(r1, 'Colombia')), 'dice que nadie trae el recibo');
+  chk(!/2\. RECIBIR/.test(r1.resumen), 'dice que nadie trae el recibo');
 
   // Caballo en otro pais: tampoco.
   const r2 = compararIA({ nombre: 'CABALLO', filas: [{ pais: 'Perú', envio: 3.47, recibo: null }] });
@@ -128,7 +128,7 @@ console.log('=== 4) Venezuela con Jesus sigue igual (+20) ===');
   const f = fila(r, 'Venezuela');
   mostrar(lineaDe(r, 'Venezuela'));
   chk(f['Tasa Recibo'] === 1050, 'recibo 1030 + 20 = 1050', '-> ' + f['Tasa Recibo']);
-  chk(/calculado: envio \+20/.test(lineaDe(r, 'Venezuela')), 'avisa el +20');
+  chk(/calculado: envio \+20/.test(r.resumen), 'avisa el +20');
 }
 
 console.log('');
@@ -160,7 +160,7 @@ console.log('=== 6) La regla vale tambien por el lector rapido ===');
   chk(r.accion === 'nuevo', 'lo resolvio sin IA', '-> ' + r.accion);
   chk(f['Tasa Envio'] === 3200 && f['Tasa Recibo'] === 3225,
       'Colombia 3200 -> 3225', '-> ' + f['Tasa Envio'] + ' / ' + f['Tasa Recibo']);
-  chk(/recibo calculado: envio \+25/.test(r.resumen || ''), 'avisa que el recibo lo calculo el bot');
+  chk(/calculado: envio \+25/.test(r.resumen || ''), 'avisa que el recibo lo calculo el bot');
 
   // Si manda las dos, se respetan las dos.
   const r2 = leerSinIA(['CABALLO', '', 'Colombia 3200 3150'].join(SALTO));

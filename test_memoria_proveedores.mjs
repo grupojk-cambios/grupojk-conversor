@@ -66,7 +66,7 @@ const chk = (ok, etiqueta, detalle) => {
 // ================== PASO 1: aprende de los mensajes etiquetados del 28/08 ==================
 console.log('=== PASO 1: Kelvin pone el nombre a mano (28/08) -> el bot aprende la forma ===');
 let memoria = [];
-for (const [id, nombreEsperado] of [['unicambios1', 'Unicambios'], ['miguelacho1', 'Miguelacho'], ['solano1', 'SOLANO']]) {
+for (const [id, nombreEsperado] of [['unicambios1', 'UNICAMBIOS'], ['miguelacho1', 'MIGUELACHO'], ['solano1', 'SOLANO']]) {
   const its = interpretar(txt(id), memoria);
   const salida = aprender(its, [{ proveedores: [{ nombre: nombreEsperado, filas: [{ pais: 'México', envio: 16.2, recibo: 18.1 }] }] }], memoria);
   memoria = JSON.parse(salida.provFormatosJson);
@@ -82,8 +82,8 @@ console.log(`  Memoria: ${memoria.length} proveedores -> ${memoria.map(p => p.no
 console.log('');
 console.log('=== PASO 2: otros dias, SIN escribir el nombre -> lo reconoce solo? ===');
 const casos = [
-  ['unicambios2', 'Unicambios', 'otro dia'],
-  ['miguelacho2', 'Miguelacho', 'otro dia'],
+  ['unicambios2', 'UNICAMBIOS', 'otro dia'],
+  ['miguelacho2', 'MIGUELACHO', 'otro dia'],
   ['solano2',     'SOLANO',     'otro dia']
 ];
 for (const [id, esperado, fecha] of casos) {
@@ -97,10 +97,10 @@ for (const [id, esperado, fecha] of casos) {
 // ================== PASO 3: no debe confundirse ==================
 console.log('');
 console.log('=== PASO 3: los que NO debe asociar a ningun proveedor conocido ===');
-for (const [id, quees] of [['elite1', 'Grupo Elite (trae su nombre)'], ['cortoKelvin1', 'formato corto de Kelvin'], ['caballo1', 'el de Colombia suelto']]) {
+for (const [id, quees, esp] of [['elite1', 'Grupo Elite (firma fija)', 'ELITE'], ['cortoKelvin1', 'formato corto de Kelvin', ''], ['caballo1', 'Caballo (firma fija)', 'CABALLO']]) {
   const its = interpretar(txt(id), memoria);
   const it = its[0].json;
-  chk(!it.nombreConocido, quees, `-> ${it.nombreConocido || 'ninguno (correcto)'}`);
+  chk((it.nombreConocido || '') === esp, quees, `-> ${it.nombreConocido || 'ninguno (correcto)'}`);
 }
 
 // ================== PASO 4: "si" sin nada pendiente ==================
@@ -128,7 +128,7 @@ for (const [envio, esperado] of [[955, 975], [950, 970], [960, 980]]) {
 // Debe avisar que fue calculado, y el borrador debe traer los dos numeros
 const rj = jesus(955);
 chk(/calculado: envio \+20/.test(rj.resumen), 'avisa que el recibo es calculado', '-> ' + (rj.resumen.split('\n')[2] || '').trim());
-chk(/Venezuela 955 975/.test(rj.borrador), 'el borrador trae envio y recibo', '-> ' + rj.borrador);
+chk(/ENVIO[\s\S]*Venezuela 955[\s\S]*RECIBIR[\s\S]*Venezuela 975/.test(rj.borrador), 'el borrador trae envio y recibo', '-> ' + rj.borrador);
 
 // Si Jesus SI manda el recibo, no se debe tocar
 const rj2 = aprender(
@@ -170,7 +170,7 @@ for (const [texto, etiqueta] of [
 }
 // Debe avisar que el recibo lo calculo el
 const av = porParser('jesus 955');
-chk(/recibo calculado: envio \+20/.test(av.resumen || ''), 'avisa que lo calculo', '-> ' + (av.resumen || '').trim());
+chk(/calculado: envio \+20/.test(av.resumen || ''), 'avisa que lo calculo', '-> ' + (av.resumen || '').trim());
 
 // Si manda los dos numeros, se respetan
 const dos = porParser('jesus 955 990');
