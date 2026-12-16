@@ -264,13 +264,16 @@ function numerosLargos(b){
 // Telefonos de Ecuador (0990000123, 098 000 0456, +593 98 000 0789) y de Venezuela (04240000111, 0424-0000111).
 function telefonosDe(b){
   const out = [];
-  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2]);
-  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{3})[ -](\d{3,4})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3] + m[4]);
+  // (16/12, caso Jairo) El 0 SEPARADO con un espacio o guion ("0 98 000 1592", "0 980001592") tambien es del telefono:
+  // antes se leia solo "98 000 1592" y el retiro se publicaba sin el 0.
+  const sinSep = s => String(s).replace(/[ -]/g, '');
+  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?((?:0[ -]?)?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + sinSep(m[2]));
+  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?((?:0[ -]?)?9\d)[ -](\d{3})[ -](\d{3,4})(?!\d)/g)) out.push((m[1] ? '593' : '') + sinSep(m[2]) + m[3] + m[4]);
   for (const m of b.matchAll(/(?<![\d.,])(04(?:12|14|16|24|26))[ -]?(\d{7})(?!\d)/g)) out.push(m[1] + m[2]);
   // y "0414 123 4567", "+58 416-123-45-67" (los de RX_TEL_VE, 01/12: si no, con espacios parecian un numero de cuenta)
   for (const m of b.matchAll(RX_TEL_VE)) out.push('0' + m[1] + m[2] + m[3] + m[4]);
   // "099 1234567" (3 + 7): asi lo escriben varios clientes y no se leia (revision del 27/11: "falta el teléfono" sin faltar).
-  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d)[ -](\d{7})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2] + m[3]);
+  for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?((?:0[ -]?)?9\d)[ -](\d{7})(?!\d)/g)) out.push((m[1] ? '593' : '') + sinSep(m[2]) + m[3]);
   return [...new Set(out)];
 }
 // ¿Es una CEDULA de Ecuador? (28/11, 30/11) 10 digitos, provincia 01-24 o 30, 3er digito menor que 6 (o 6 en Guayas 096...,

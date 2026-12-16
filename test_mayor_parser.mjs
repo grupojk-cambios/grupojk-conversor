@@ -91,6 +91,10 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     ['Pichincha Rst Valor 300$ Clave 8922 Teléfono 0990000005', { banco: 'Pichincha', usd: 300, cod: ['8922'], tel: '0990000005' }],
     ['Guayaquil Tlf 0990000006 Primero 8706 Segundo 9064 100$', { banco: 'Guayaquil', usd: 100, cod: ['8706', '9064'], tel: '0990000006' }],
     ['GUAYAQUIL $150 C. 1: 0360 C. 2: 9650 098 000 0007', { banco: 'Guayaquil', usd: 150, cod: ['0360', '9650'], tel: '0980000007' }],
+    // 16/12 (caso Jairo): el 0 separado con un espacio tambien es del telefono (antes salia sin el 0 en el grupo del banco)
+    ['0 98 000 1592 Tlf\nCod 6911\n 500$\nPichincha', { banco: 'Pichincha', usd: 500, cod: ['6911'], tel: '0980001592', destino: 'PICHINCHA' }],
+    ['Pichincha 0 980001593 cod 4411 200$', { banco: 'Pichincha', usd: 200, cod: ['4411'], tel: '0980001593' }],
+    ['Pichincha 0 99 0001594 cod 4412 100$', { banco: 'Pichincha', usd: 100, cod: ['4412'], tel: '0990001594' }],
     ['Banco Pichincha 7396 Tlf+593 98 000 0008 Monto 500', { banco: 'Pichincha', usd: 500, cod: ['7396'], tel: '593980000008' }],
     ['Pichincha Código 5478 Teléfono 0990000009 Momto 200', { banco: 'Pichincha', usd: 200, cod: ['5478'], tel: '0990000009' }],
     ['PICHINCHA 🚛 Tlf 0990000010 COD 6428 MONTO: 100$', { banco: 'Pichincha', usd: 100, cod: ['6428'] }],
