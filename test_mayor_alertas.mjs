@@ -207,7 +207,7 @@ console.log('=== 4) EL WORKFLOW DE ALERTAS: a quien se le avisa y cuando ===');
   chk(/const MODO = 'ensayo'/.test(code(alertas, 'Armar Alertas')), 'el workflow de alertas esta en modo ENSAYO', '-> ' + (code(alertas, 'Armar Alertas').match(/const MODO = '(\w+)'/) || [])[1]);
 
   let x = armar([fila()], MARTES_1PM);
-  chk(x.length === 1 && x[0].jid === AVISOS && /^🧪 ENSAYO — la alerta iría a PICHINCHA, citando el RST de las 10:00 \(PICHINCHA 200\$\):\n⚠️ ¡Pendiente!/.test(x[0].texto) && !x[0].citar && x[0].resultado === 'ensayo', 'ENSAYO: la alerta se muestra como vista previa en AVISOS (a ningun banco)', '-> ' + JSON.stringify(x.map(e => e.jid) + ' ' + (x[0] || {}).texto));
+  chk(x.length === 1 && x[0].jid === AVISOS && /^⏰ RST SIN COBRAR que se vence pronto, en PICHINCHA \(llegó a las 10:00\): PICHINCHA 200\$\.\nNadie lo ha marcado cobrado/.test(x[0].texto) && !/ENSAYO/.test(x[0].texto) && !x[0].citar && x[0].resultado === 'ensayo', 'ENSAYO: la alerta sale como AVISO real en AVISOS, sin el "🧪 ENSAYO" (a ningun banco)', '-> ' + JSON.stringify(x.map(e => e.jid) + ' ' + (x[0] || {}).texto));
   x = armar([fila()], MARTES_1PM, { modo: 'real' });
   chk(x.length === 1 && x[0].jid === ID('PICHINCHA') && x[0].citar === 'MSGRST1' && x[0].texto === TEXTO_ALERTA && x[0].resultado === 'enviada' && x[0].fila_id === 1 && !x[0].sinEnvio, 'REAL: cita el RST en el grupo del banco y dice el texto del manual', '-> ' + JSON.stringify(x[0]));
   chk(/^\(PICHINCHA 200\$\)\n⚠️ ¡Pendiente!/.test(x[0].texto_sin_cita), '   ...y si la cita falla, el aviso sin cita lleva el resumen del RST', '-> ' + JSON.stringify(x[0].texto_sin_cita));

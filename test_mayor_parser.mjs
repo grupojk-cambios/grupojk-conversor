@@ -263,6 +263,10 @@ console.log('=== 8) Lo que escribimos nosotros no se toma por un pedido ===');
     chk(r.tipo === 'otro' && r.autor_rol === rol, 'nuestra cuenta escrita por ' + rol + ': otro', '-> ' + r.tipo);
   }
   chk(entender(nuestra).tipo === 'beneficiario', 'la misma cuenta escrita por el cliente SI es un beneficiario (el cliente la manda)');
+  // (15/12, caso Yexy) el cliente REENVIA nuestra "CUENTA AUTORIZADA" (la que le pasamos para que nos pague): no es un pedido a Ecuador
+  const reenviada = 'Te paso la cuenta de Ecuador 👇\n*CUENTA AUTORIZADA USD*\n_Válida solo hoy, martes 15 de diciembre_\n🏦1) 2200000001\n*Coop JEP Ahorro*\nCedula: 0900000001\n*TITULAR EMPRESA*\nMOTIVO DE PAGO ES:\n*Contactanos al 0990000050*';
+  const rr = entender(reenviada);
+  chk(rr.tipo === 'otro' && rr.datos.cuenta_jk === true, 'nuestra "CUENTA AUTORIZADA" reenviada por el cliente: otro (no es pedido)', '-> ' + rr.tipo);
   const comp = entender('', { imagen: true, numero: '593990000003' });
   chk(comp.tipo === 'captura' && comp.autor_rol === 'operadora', 'la foto de la operadora: captura de la operadora');
   chk(entender('Tengo 2.500 usdt los quieren? 1.5% Rst', { fromMe: true }).tipo === 'otro', 'una oferta mia de USDT: otro');

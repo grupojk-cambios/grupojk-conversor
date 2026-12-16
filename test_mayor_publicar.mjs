@@ -1950,6 +1950,21 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
   // un pago sin monto legible: igual va a Captures (ahi lo verifican) y se avisa
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 'no visible', moneda: 'USD', banco: 'Banco Pichincha' } }));
   chk(capt(p).length === 1 && p.envios.some(e => /no pude leer el monto en dólares/.test(e.texto || '')), 'pago sin monto legible: igual va a Captures y se avisa que no se leyó el monto');
+  // (15/12, Kelvin: "si algun pago no entiendes avisame al grupo de avisos") aviso CLARO y aparte, tambien en real
+  const sinEntender = q => q.envios.filter(e => e.etapa === 'aviso' && /^⚠️ PAGO SIN ENTENDER — Cliente Prueba/.test(e.texto || ''));
+  chk(sinEntender(p).length === 1 && sinEntender(p)[0].jid !== GRUPO.grupo_jid, '...y sale el aviso "⚠️ PAGO SIN ENTENDER" en avisos (real)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, (e.texto || '').slice(0, 60)])));
+  p = correr('', CONC({ modo: 'real', foto: { error: 'la IA no contesto' } }));
+  chk(sinEntender(p).length === 1 && /no pude leer la foto/.test(sinEntender(p)[0].texto), 'la IA no pudo leer la foto: aviso "PAGO SIN ENTENDER" (no pude leer la foto)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.texto])));
+  const pedEsp = { id: 5, fecha: new Date(Date.now() - 20 * 60000).toISOString(), tipo: 'pedido', forma: null, monto_usd: 250, detalle: 'ZELLE 257.50 → 250', mensaje_id: 'M5' };
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'otra' }, saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: -250, hoy: [pedEsp] } }));
+  chk(sinEntender(p).length === 1 && /no es un pago, pero tiene 1 pedido\(s\) de hoy esperando su pago \(250\$\)/.test(sinEntender(p)[0].texto), 'foto "otra cosa" con un pedido esperando su pago: aviso (¿es su pago?)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.texto])));
+  p = correr('', CONC({ modo: 'real', foto: { tipo: 'otra' } }));
+  chk(!sinEntender(p).length, 'foto "otra cosa" sin pedidos esperando: sin aviso (no llenar el grupo)');
+  // grupo en ENSAYO: las vistas previas ya no salen por WhatsApp, pero este aviso SI (aparte, de verdad)
+  p = correr('', CONC({ foto: { error: 'la IA no contesto' } }));
+  chk(sinEntender(p).length === 1 && p.envios[0].etapa === 'ensayo', 'grupo en ENSAYO: el aviso "PAGO SIN ENTENDER" sale aparte de la vista de ensayo', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, (e.texto || '').slice(0, 50)])));
+  p = correr('', CONC({ modo: 'real', foto: PAGO }));
+  chk(!sinEntender(p).length, 'un pago que SI se entendio: sin aviso');
   // Bs y pesos chilenos TAMBIEN van a Captures (Kelvin, 08/12: "si se pasan a captures igual"); la moneda sale del BANCO aunque la
   // IA diga USD. Y el ABONO en $ es lo que dan a la tasa de RECIBO MAYOR de la hoja (la de los estados del mayor: Venezuela 1070,7 aqui)
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 21412, moneda: 'USD', banco: 'Banco de Venezuela', referencia: '9' } }));
@@ -2028,6 +2043,11 @@ console.log('=== 39) AUDIOS en los grupos: la nota de voz se pasa a texto (Fermi
   // d) REAL: un RST dictado por audio NO sale solo (ni al banco ni al cliente): solo vista previa para el equipo
   r = correr('Pichincha 300 teléfono 0990000009 código 1234', { modo: 'real', extra: { audio: true } });
   chk(r.envios.length >= 1 && r.envios.every(e => e.jid === AVISOS) && /🎤 Vino por AUDIO/.test(r.envios.map(e => e.texto).join('\n')), 'REAL: lo que el cliente dicta por audio NO se publica solo', '-> ' + r.envios.map(e => e.etapa + '>' + DEST_DE(e.jid)).join(','));
+  // (Kelvin, 15/12: ya no salen las vistas de ensayo) -> el retiro por audio sale como AVISO REAL, con lo que se habria publicado
+  chk(r.envios.some(e => e.etapa === 'aviso' && e.jid === AVISOS && /mandó un retiro por AUDIO/.test(e.texto) && /Escuchen el audio/.test(e.texto) && /300/.test(e.texto))
+      && !r.envios.some(e => e.etapa === 'banco' || e.etapa === 'cliente'), '   ...y sale como AVISO real (no como vista de ensayo) para que lo pase el equipo', '-> ' + r.envios.map(e => e.etapa).join(','));
+  { const r3 = correr('buenos días, cómo están', { modo: 'real', extra: { audio: true } });
+    chk(!r3.envios.some(e => e.etapa === 'aviso' && /retiro por AUDIO/.test(e.texto)), '   ...un audio que NO es un retiro no manda ese aviso', '-> ' + r3.envios.map(e => e.etapa).join(',')); }
   r = correr('Pichincha 300 teléfono 0990000009 código 1234', { modo: 'real' });
   chk(bancos(r).length === 1, '...el mismo RST escrito SI se publica (no cambio nada para el texto)');
 
@@ -2091,6 +2111,13 @@ console.log('=== 40) PEDIDO / RST BORRADO: "¿Lo anulamos?" (Fermin, 08/12) ==='
   r = correr('', Object.assign({ modo: 'real', pedidosModo: 'real', extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [] }, SALDO_PED));
   chk(!r.envios.some(e => e.anulaciones) && /Si dice SÍ → no lo encuentro pasado/.test(textos(r)), '(con PEDIDOS_MODO real: NO se anula solo, se pregunta "¿Lo anulamos?")');
 
+  // (15/12, caso Yexy) un RST INCOMPLETO (le faltaba el codigo) que el cliente borra y manda de nuevo bien: es una correccion.
+  //  El reenvio (mismo telefono y monto) ya publicado NO es "ya anotado para cobrarlo": no se le pregunta "¿Lo anulamos?"
+  for (const est of ['falta_datos', 'verificar']){
+    const INC = Object.assign({}, RSTB, { id: 504, mensaje_id: 'ORIG4', estado: est, texto: 'Pichincha 100\nTel 0990000009', datos: { registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 100, datos: { codigos: [], telefono: '0990000009' } }] } });
+    const rI = correr('', { modo: 'real', extra: { borrado: true, id: 'ORIG4' }, filaBorrada: INC, rastro: [EN_PICH] });
+    chk(!/Lo anulamos|borró un retiro/.test(textos(rI)), 'RST incompleto (' + est + ', sin publicar) borrado y reenviado: no se pregunta "¿Lo anulamos?"', '-> ' + JSON.stringify(textos(rI)).slice(0, 200));
+  }
   // c) ENSAYO, ya pasado en el grupo de Binance y con su comprobante: la vista previa sale con la foto del comprobante
   r = correr('', { extra: { borrado: true, id: 'ORIG1' }, filaBorrada: PED, rastro: [OTRA_FOTO, COMP, PASADO], fotoComp: true });
   chk(r.envios.length === 1 && /ya está pasado en INTERNACIONAL/.test(r.envios[0].texto) && /se le manda el comprobante \(la foto de abajo\)/.test(r.envios[0].texto)

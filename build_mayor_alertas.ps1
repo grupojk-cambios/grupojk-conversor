@@ -70,7 +70,9 @@ for (const r of filas.slice(0, 25)){                    // si hubiera mas, el re
     continue;
   }
   if (MODO !== 'real'){
-    const vista = '🧪 ENSAYO — la alerta iría a ' + (nombreGrupo || String(r.banco || '').toUpperCase()) + ', citando el RST de las ' + hhmm(Date.parse(r.recibido_en)) + ' (' + resumen + '):\n' + TEXTO_ALERTA;
+    // (Kelvin, 15/12: en avisos solo lo real y lo extraño) Un RST REAL que se va a vencer sin que nadie lo marque cobrado es algo
+    // para estar alerta: sale como aviso (sin el '🧪 ENSAYO'). Mientras las alertas no esten en real, no se le escribe al banco.
+    const vista = '⏰ RST SIN COBRAR que se vence pronto, en ' + (nombreGrupo || String(r.banco || '').toUpperCase()) + ' (llegó a las ' + hhmm(Date.parse(r.recibido_en)) + '): ' + resumen + '.\nNadie lo ha marcado cobrado: revisen con el cobrador.';
     out.push({ json: { jid: GRUPO_AVISOS, texto: vista, fila_id: r.id, resultado: 'ensayo', cobro: r.cobro } });
     continue;
   }

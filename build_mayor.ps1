@@ -852,7 +852,14 @@ const b = minus(limpio);
 // en datos.grupo_nombre (en estos grupos el "cliente" no es el del nombre del grupo).
 const esDestino = grupo.tipo === 'destino';
 // En los grupos de CLIENTES, nuestras cuentas, tasas y comprobantes (Kelvin / operadora) no son pedidos del cliente.
-const hablaNuestro = !esDestino && (autor.rol === 'kelvin' || autor.rol === 'operadora');
+const hablaNuestro0 = !esDestino && (autor.rol === 'kelvin' || autor.rol === 'operadora');
+// NUESTRA cuenta reenviada por el cliente (15/12): Yexy pego la "CUENTA AUTORIZADA USD ... MOTIVO DE PAGO ES: ... Contactanos al"
+// que le pasamos para que nos pague, y el bot la tomo como un PEDIDO a Ecuador (y su pago de 420$ lo "completo"). Es la plantilla
+// de las cuentas de JK: nunca es la cuenta de un beneficiario. Se trata como si la hubiera escrito el equipo.
+// (solo "CUENTA AUTORIZADA": una cuenta con "MOTIVO DE PAGO / contactanos al" que escribe el cliente SI puede ser su pedido; test 8)
+const esCuentaNuestra = !esDestino && /cuenta autorizada/.test(b);
+if (esCuentaNuestra) fila.datos.cuenta_jk = true;
+const hablaNuestro = hablaNuestro0 || esCuentaNuestra;
 if (esDestino){ fila.cliente_nombre = null; fila.datos.grupo_nombre = nombreGrupo; }
 
 if (grupo.tipo === 'tasas'){
@@ -1611,9 +1618,10 @@ try {
   SALDO = { corrido: Number(s.saldo_corrido) || 0, hoy: Array.isArray(hoy) ? hoy : [], error: !!s.error };
 } catch(e){ SALDO = { corrido: 0, hoy: [], error: true }; }
 // Lo que leyo la IA de la FOTO del cliente ("Leer Pago"): {"tipo":"comprobante|cuenta|cedula|otra","monto":..,"moneda":..,"banco":..,"referencia":..}
-let FOTO = null;
+let FOTO = null, FOTO_INTENTO = false;   // FOTO_INTENTO: la foto SI paso por "Leer Pago" (aunque la IA fallara)
 try {
   const j = $('Leer Pago').first().json || {};
+  FOTO_INTENTO = true;
   FOTO = JSON.parse(String(j.content || j.text || '').replace(/```json/gi, '').replace(/```/g, '').trim());
 } catch(e){ FOTO = null; }
 // La foto misma (base64 de "Descargar Foto"): la que se pasa a "Captures USDT" (08/12).
@@ -2426,6 +2434,24 @@ else if (grupo.tipo === 'cliente'){
       fotoNota = ped ? '🪪 Llegó la foto de la cédula del pedido en efectivo (MONEY) de las ' + horaEcu(ped.fecha_mensaje) + '.' : '🪪 La foto es una cédula (¿de un pedido en efectivo?).';
     }
   }
+  // ---------- PAGO QUE EL BOT NO ENTENDIO -> aviso claro en el grupo de avisos (Kelvin, 15/12: "si algun pago no entiendes avisame") ----------
+  // Sale aparte (no metido en la vista del saldo) y TAMBIEN en modo real. Solo fotos de un cliente (o su operador) en su grupo, sin un RST:
+  //   1) la IA no pudo leer la foto;  2) parece un pago pero sin monto legible o sin la tasa de esa moneda;
+  //   3) la IA dice "otra cosa", pero ese cliente tiene pedidos de hoy esperando su pago: casi seguro es su pago (caso Lizandro 14/12).
+  //      (sin pedidos esperando no se avisa: una foto cualquiera, como una publicidad, llenaria el grupo)
+  if (fila.tipo === 'captura' && !regs.length && grupo.tipo === 'cliente' && !PROVEEDOR && FOTO_INTENTO && !fotoRepetida
+      && (fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')){
+    const hora = horaEcu(fila.fecha_mensaje);
+    const esperan = (() => { try { const c = cubiertos(SALDO.hoy); return SALDO.hoy.filter(m => m.tipo === 'pedido' && c.get(m) === false); } catch(e){ return []; } })();
+    let porQue = '';
+    if (!FOTO || !FOTO.tipo) porQue = 'no pude leer la foto';
+    else if (FOTO.tipo === 'comprobante' && /^⚠️/.test(fotoNota)) porQue = fotoNota.replace(/^⚠️\s*/, '').replace(/:?\s*rev[ií]s[ae]l[ao]\.?$/i, '');
+    else if (FOTO.tipo === 'otra' && esperan.length) porQue = 'la IA dice que no es un pago, pero tiene ' + esperan.length + ' pedido(s) de hoy esperando su pago (' + fmt2(esperan.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0)) + '$)';
+    if (porQue){
+      const aviso = '⚠️ PAGO SIN ENTENDER — ' + nombre + ' (' + hora + '): ' + porQue + '. Revisa la foto en su grupo y pásala tú a Captures si es un pago.';
+      envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+    }
+  }
   // ---------- ABONO EN EFECTIVO entregado a alguien del equipo (Kelvin, 10/12) ----------
   // "Ya te dejé con Ana 300$": sticker "Abono recibido, gracias" al cliente, el abono pasa a Captures USDT con el nombre del
   // cliente (como la foto de un pago) y suma al saldo. Un proveedor no lleva saldo ni Captures.
@@ -3196,7 +3222,17 @@ const esAudioFila = !!(datos && datos.audio);
 const notaAudio = (esAudioFila && !envios.some(e => /🎤/.test(String(e.vista || '')))) ? '🎤 Vino por AUDIO. Lo que entendió: "' + String(fila.texto || '').slice(0, 300) + '" (revisa los números)\n\n' : '';
 // En REAL, lo que un CLIENTE dicta por audio (un RST, un pedido) NO sale solo: un codigo mal oido se cobraria mal. Va como vista previa
 // y lo pasa el equipo, hasta que Kelvin diga otra cosa.
-if (real && esAudioFila && grupo.tipo === 'cliente') for (const e of envios) e.soloEnsayo = true;
+if (real && esAudioFila && grupo.tipo === 'cliente'){
+  const deRetiro = envios.filter(e => (e.etapa === 'banco' || e.etapa === 'cliente') && !e.soloEnsayo);
+  for (const e of envios) e.soloEnsayo = true;
+  // (Kelvin, 15/12: ya no salen las vistas de ensayo) Un RETIRO dictado por audio lo tiene que pasar el EQUIPO: va como aviso REAL.
+  const esRetiroAudio = (Array.isArray(datos.registros) ? datos.registros : []).some(r => r && ['rst', 'rct', 'mixto'].includes(r.tipo)) || deRetiro.some(e => e.etapa === 'banco');
+  if (esRetiroAudio){
+    const av = '🎤 ' + nombre + ' mandó un retiro por AUDIO: NO lo pasé solo (un código mal oído se cobraría mal). Escuchen el audio en su grupo y pásenlo ustedes.'
+             + '\nLo que entendí: "' + String(fila.texto || '').slice(0, 300) + '"' + (deRetiro.length ? '\n\n' + deRetiro.map(e => e.vista).filter(Boolean).join('\n\n') : '');
+    envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: av, vista: av });
+  }
+}
 
 if (!real){
   // ENSAYO: nada sale a bancos ni a clientes. Una sola vista previa en el grupo de avisos.
@@ -3213,9 +3249,12 @@ if (!real){
   // (si la foto no sale, "Fallo la Cita?" -> "Reenviar sin Cita" manda la vista en texto)
   const conFoto = envios.find(e => e.tipo === 'imagen' && e.base64);
   const fotoVista = conFoto ? { tipo: 'imagen', base64: conFoto.base64, mimetype: conFoto.mimetype, caption: vista.length > 1000 ? vista.slice(0, 997) + '…' : vista, captures: conFoto.captures } : {};
+  // (15/12) Lo que el bot NO ENTIENDE (aviso 'siempre', p. ej. PAGO SIN ENTENDER) sale aparte y de verdad aunque el grupo siga en ensayo:
+  // las vistas de ensayo ya no salen por WhatsApp ($AVISAR_ENSAYOS) y este aviso es justo lo que Kelvin quiere ver en avisos.
+  const siempreEns = envios.filter(e => e.siempre).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '' }, e) }));
   return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: (filaEditada && grupoDestinoFila) ? grupoDestinoFila : '',
                     vigila: vigFoto || undefined,
-                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined }, fotoVista) }];
+                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined }, fotoVista) }].concat(siempreEns);
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
@@ -3306,6 +3345,11 @@ const estadoOrig = String((caso === 'respuesta' ? orig.estado_fila : orig.estado
 // (12/12) Un retiro que el cliente EDITO despues de publicado (o que el banco pidio verificar) ya no vale: al editarlo se aviso
 // "NO COBRAR" y se le pidio de nuevo. Borrarlo despues no cambia nada: no se le pregunta (caso Julio E).
 if (esRetiro && estadoOrig === 'verificar' && orig.grupo_destino) return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
+// (15/12) Un retiro que NUNCA quedo completo (le faltaba un dato, pedia el texto, esperaba el "si" del banco) o que el cliente edito
+// ANTES de que se publicara: borrarlo es solo una correccion (el cliente lo manda de nuevo bien). No se pregunta "¿Lo anulamos?":
+// el reenvio corregido (mismo telefono y monto) se confundia con "ya anotado para cobrarlo" (caso Yexy, 15/12 13:14 -> 13:28).
+if (esRetiro && !pubs.length && !orig.grupo_destino && (['falta_datos', 'pide_texto', 'confirmar_banco'].includes(estadoOrig) || estadoOrig === 'verificar'))
+  return [{ json: { caso, relevante: false, incompleto: true, orig } }];
 // Lo publico el PROPIO bot (modo real): eso ya esta en el banco.
 const yaPublicado = estadoOrig === 'publicado' || !!orig.grupo_destino || pubs.length > 0;
 // Las "huellas" del pedido: los codigos del RST, o los numeros largos (cuenta, cedula, telefono, ID de Binance) y los correos.
@@ -3465,6 +3509,13 @@ return out;
 '@
 
 # ===================== CODIGO: ARMAR MAPA (Fase 2) =====================
+$sinEnviarCode = @'
+// (Kelvin, 15/12) Las vistas previas de ENSAYO ya NO salen por WhatsApp (en avisos solo lo real). Se hace como si se hubieran
+// mandado, SIN mandar nada, para que sigan las anotaciones de siempre: Redis ("Armar Mapa"), el estado de la fila
+// ("Actualizar Fila") y la vigilancia de la foto de un RST en el banco ("Armar Vigilancia"). Para que vuelvan a salir:
+// $AVISAR_ENSAYOS = $true en mayor_comun.ps1.
+return { json: { key: { id: 'ENSAYO-' + Date.now() + '-' + $itemIndex }, sin_enviar: true } };
+'@
 $armarMapaCode = @'
 // Despues de enviar: de cada publicacion al banco que salio bien se anota "este mensaje del banco corresponde
 // a este cliente y a este RST", para poder avisarle al cliente cuando el banco responda "Verificar" o "se dañó".
@@ -4001,6 +4052,15 @@ $nodes = @(
     credentials = $evoHeaderCred
   },
   [ordered]@{
+    # (Kelvin, 15/12) ¿Es una vista previa de ENSAYO? Esa no sale por WhatsApp (va a "Sin Enviar (Ensayo)"); lo real va a "Enviar".
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = ('={{ $json.etapa === "ensayo" && ' + $(if ($AVISAR_ENSAYOS) { 'false' } else { 'true' }) + ' }}'); value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0062-4b00-8b00-mayor0000062'; name = '¿Es Solo Ensayo?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(3344,140)
+  },
+  [ordered]@{
+    parameters = @{ mode = 'runOnceForEachItem'; jsCode = $sinEnviarCode }
+    id = 'c1d2e3f4-0063-4b00-8b00-mayor0000063'; name = 'Sin Enviar (Ensayo)'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3608,140)
+  },
+  [ordered]@{
     # Si fallo y llevaba cita (el mensaje citado a veces ya no esta en Evolution), se reintenta SIN cita:
     # una cita que no funcione nunca puede dejar a un cliente sin su respuesta.
     # (y si fallo una FOTO, se manda su texto: en ensayo la vista previa; en Captures el nombre del cliente con la nota, 08/12)
@@ -4168,12 +4228,14 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='Enviar'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 } ) ) }
   'Armar Movimientos'      = @{ main = @( ,@( @{ node='Guardar Movimientos'; type='main'; index=0 } ) ) }
   'Armar Corte'            = @{ main = @( ,@( @{ node='Guardar Corte'; type='main'; index=0 } ) ) }
   'Armar Entrega'          = @{ main = @( ,@( @{ node='Guardar Entrega'; type='main'; index=0 } ) ) }
   'Armar Anulacion'        = @{ main = @( ,@( @{ node='Anular Movimiento'; type='main'; index=0 } ) ) }
   'Armar No Cobrar'        = @{ main = @( ,@( @{ node='Marcar No Cobrar'; type='main'; index=0 } ) ) }
+  '¿Es Solo Ensayo?'       = @{ main = ( @( ,@( @{ node='Sin Enviar (Ensayo)'; type='main'; index=0 } ) ) + @( ,@( @{ node='Enviar'; type='main'; index=0 } ) ) ) }
+  'Sin Enviar (Ensayo)'    = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 } ) ) }
   'Enviar'                 = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
   'Fallo la Cita?'         = @{ main = (
       @( ,@( @{ node='Reenviar sin Cita'; type='main'; index=0 } ) ) +

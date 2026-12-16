@@ -28,6 +28,8 @@ $armarCode = @'
 // ===== COBRO DE FIADOS (5:00 pm y 7:30 pm) Y SALDOS A FAVOR AL CIERRE (8:00 pm) =====
 const MODO = '__MODO_COBRO__';
 const GRUPO_AVISOS = '__GRUPO_AVISOS__';
+// (Kelvin, 15/12) En avisos solo lo REAL: mientras el cobro de fiados (y el saldo) siga en ensayo, no se manda el resumen.
+if (MODO !== 'real' && !__AVISAR_ENSAYOS__) return [];
 const fmt2 = v => { const n = Math.round((Number(v) || 0) * 100) / 100; return Number.isInteger(n) ? String(n) : n.toFixed(2); };
 const ec = new Date(Date.now() - 5 * 3600000);
 const horaEc = ec.getUTCHours();
@@ -103,7 +105,7 @@ const resumen = [encabezado, '', ...lineasResumen, '', 'Total por cobrar: ' + fm
 out.push({ json: { jid: GRUPO_AVISOS, texto: resumen } });
 return out;
 '@
-$armarCode = $armarCode.Replace('__MODO_COBRO__', $COBRO_FIADOS_MODO).Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
+$armarCode = $armarCode.Replace('__MODO_COBRO__', $COBRO_FIADOS_MODO).Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS).Replace('__AVISAR_ENSAYOS__', $(if ($AVISAR_ENSAYOS) { 'true' } else { 'false' }))
 
 $nota = @'
 ## Mayor: cobro fiados del dia y saldos a favor

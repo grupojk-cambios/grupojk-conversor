@@ -213,7 +213,8 @@ const simularX = x => simular(x.grupo, x.fila, x.ts, recientesDe(x));
 const evaluados = retiros.map(x => ({ x, c: clasificar(simularX(x)) }));
 const resultado = contar(evaluados, o => o.c);
 // mensajes de clientes que no se entendieron pero parecen un pedido
-const NO_ENTENDIDOS = deClientes.filter(x => x.fila.tipo === 'otro' && /\d{4,}|\brst\b|retiro|clave|cuenta|banco|monto|\$|usd/i.test(x.fila.texto) && !retiros.includes(x));
+// (15/12) un abono en efectivo ("te dejé con Dario 203$") SÍ lo entiende el bot, y nuestra CUENTA AUTORIZADA reenviada no es un pedido: no salen aquí
+const NO_ENTENDIDOS = deClientes.filter(x => x.fila.tipo === 'otro' && !(x.fila.datos || {}).abono_efectivo && !(x.fila.datos || {}).cuenta_jk &&/\d{4,}|\brst\b|retiro|clave|cuenta|banco|monto|\$|usd/i.test(x.fila.texto) && !retiros.includes(x));
 // codigos con el largo que no es
 const largos = {};
 for (const x of retiros) for (const r of (x.fila.datos.registros || [])) if (r.tipo === 'rst') { const b = String(r.banco); const l = (r.datos.codigos || []).map(c => String(c).length).join('+') || 'sin codigo'; largos[b] = largos[b] || {}; largos[b][l] = (largos[b][l] || 0) + 1; }
@@ -313,14 +314,18 @@ const gCapt = [...grupos.values()].find(g => /captur/i.test(g.nombre));
 const huellaDe = m => { const s = ((m.message || {}).imageMessage || {}).fileSha256; return !s ? '' : typeof s === 'string' ? s : Buffer.from(Object.values(s)).toString('base64'); };
 const enCaptures = new Map();             // huella -> minuto en que el equipo la paso
 if (gCapt) for (const m of porGrupo.get(gCapt.grupo_jid) || []) { if (String(m.key.id).startsWith('3EB0') && m.key.fromMe) continue; const h = huellaDe(m); if (h && !enCaptures.has(h)) enCaptures.set(h, Number(m.messageTimestamp) * 1000); }
-const fotosCli = deClientes.filter(x => x.fila.tipo === 'captura' && !((x.fila.datos || {}).registros || []).length).map(x => {
+// (15/12) Solo fotos de verdad (con huella): el "álbum" de WhatsApp manda un mensaje extra sin foto que se contaba como otra foto
+// (la de Yexy 14:01 salió como "el bot sí y el equipo no", y el equipo sí la había pasado).
+const fotosCli = deClientes.filter(x => x.fila.tipo === 'captura' && !((x.fila.datos || {}).registros || []).length && (x.fila.datos || {}).foto_sha).map(x => {
   const h = String((x.fila.datos || {}).foto_sha || '');
   const tEq = h ? enCaptures.get(h) : undefined;
   const nom = quitar(x.fila.cliente_nombre || '');
   const bot = previasCaptures.some(a => a.ts >= x.ts - 60000 && a.ts - x.ts <= 5 * 60000 && quitar(a.t).includes(nom));
   return { x, equipo: tEq !== undefined, minEq: tEq !== undefined ? Math.round((tEq - x.ts) / 60000) : null, bot };
 });
-const fotosPago = fotosCli.filter(f => f.equipo || f.bot);
+// (15/12) un ÁLBUM llega como 2 mensajes en el mismo minuto: si uno ya lo pasó el equipo, el otro (que solo "pasaría el bot") es el mismo envío
+const delAlbum = f => !f.equipo && fotosCli.some(g => g !== f && g.equipo && g.x.grupo.grupo_jid === f.x.grupo.grupo_jid && Math.abs(g.x.ts - f.x.ts) <= 60000);
+const fotosPago = fotosCli.filter(f => (f.equipo || f.bot) && !delAlbum(f));
 
 // ---------- PEDIDOS A PAISES (beneficiario): como los lee el bot (pedido de Kelvin, 26/11) ----------
 // Un pedido = la cuenta a la que hay que pagarle al cliente (Venezuela, Banesco, Colombia, Peru, Binance...). Hoy los pasa
@@ -443,10 +448,17 @@ const botEnBancos = botMsgs.filter(b => b.grupo.tipo === 'destino' && !/captur/i
 const botEnCaptures = botMsgs.filter(b => /captur/i.test(b.grupo.nombre));
 const botAClientes = botMsgs.filter(b => b.grupo.tipo === 'cliente');
 // doble = el equipo paso a mano un RST con los mismos codigos, 8 h antes o despues de la publicacion del bot
-const dobles = botEnBancos.filter(b => b.cods.length && enBancos.some(y => Math.abs(y.ts - b.ts) <= 8 * 3600000 && rstDe(y).some(r => codsDe(r).some(c => b.cods.includes(c)))));
+// (15/12) en el MISMO grupo de banco: un código de 4 dígitos igual en otro banco es casualidad (Guayaquil de Oriana vs un Pichincha de la operadora)
+const dobles = botEnBancos.filter(b => b.cods.length && enBancos.some(y => y.grupo.grupo_jid === b.grupo.grupo_jid && Math.abs(y.ts - b.ts) <= 8 * 3600000 && rstDe(y).some(r => codsDe(r).some(c => b.cods.includes(c)))));
 // RST de clientes en grupos REAL: ¿los publico el bot? (si solo los paso el equipo, el bot no lo hizo)
 const retirosReal = retiros.filter(x => GRUPOS_REAL.has(x.grupo.grupo_jid) && x.ts >= GRUPOS_REAL.get(x.grupo.grupo_jid));
-const realPorBot = retirosReal.filter(x => { const cods = rstDe(x).flatMap(r => codsDe(r)); return cods.length && botEnBancos.some(b => b.ts >= x.ts - 60000 && b.ts - x.ts <= 8 * 3600000 && b.cods.some(c => cods.includes(c))); });
+// (15/12) "Retira con tarjeta" no trae códigos: se reconoce por la publicación del bot en un banco, en 30 min, con el nombre del
+// cliente, "tarjeta" y el mismo monto (Julio E ×2 y Fermín salían como "no publicados" y el bot sí los había publicado).
+const txtBot = b => { const x = b.m.message || {}; return String(x.conversation || (x.extendedTextMessage || {}).text || ''); };
+const porTarjeta = x => { const nom = quitar(x.fila.cliente_nombre || '').split(' ')[0]; const montos = rstDe(x).map(r => Number(r.monto_usd)).filter(n => n > 0);
+  return !!nom && montos.length > 0 && botMsgs.some(b => b.grupo.tipo === 'destino' && b.ts >= x.ts - 60000 && b.ts - x.ts <= 30 * 60000
+    && /tarjeta/.test(quitar(txtBot(b))) && quitar(txtBot(b)).includes(nom) && montos.some(n => new RegExp('(?<!\\d)' + n + '(?:[.,]0+)?\\s*\\$').test(txtBot(b)))); };
+const realPorBot = retirosReal.filter(x => { const cods = rstDe(x).flatMap(r => codsDe(r)); return cods.length ? botEnBancos.some(b => b.ts >= x.ts - 60000 && b.ts - x.ts <= 8 * 3600000 && b.cods.some(c => cods.includes(c))) : porTarjeta(x); });
 const realSoloEquipo = retirosReal.filter(x => !realPorBot.includes(x) && rstDe(x).some(r => publicacionDelEquipo(x, r)));
 
 // ---------- 4) el informe ----------

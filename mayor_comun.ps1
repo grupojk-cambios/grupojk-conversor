@@ -21,6 +21,11 @@ $MAYOR_MODO = 'real'
 # RST en el grupo del banco y avisa al cobrador. Tambien solo con el OK de Kelvin.
 $ALERTAS_MODO = 'ensayo'
 
+# (Kelvin, 15/12) Las VISTAS PREVIAS de ensayo ("🧪 ENSAYO — ...") ya NO salen por WhatsApp: en avisos solo lo REAL y lo que el
+# bot no entienda o vea extraño. Se siguen calculando y guardando (ejecuciones, Supabase, Redis) para el informe diario.
+# $true = vuelven a salir en el grupo de avisos (por ejemplo, para revisar los pedidos un dia antes de pasarlos a real).
+$AVISAR_ENSAYOS = $false
+
 $GRUPO_AVISOS = '120363413942097019@g.us'      # grupo "Notificaciones Clientes" (el mismo de build_v12.ps1)
 $STICKER_BASE = 'https://grupojk-cambios.github.io/grupojk-conversor/logos/'
 $evoHeaderCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
