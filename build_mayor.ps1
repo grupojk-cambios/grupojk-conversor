@@ -1183,6 +1183,9 @@ const TEXTO_BORRADO_YA_RST = 'Ese retiro ya fue pasado al banco, por eso no se p
 const TEXTO_BANCO_NO_COBRAR = '⚠️ NO COBRAR ⚠️\n{cual}\n{porque}\nSi ya lo cobraron, avisen aquí.';
 const NO_COBRAR_EDITO = 'El cliente lo editó: se le pidió que lo mande de nuevo. Cobren solo el que llegue corregido.';
 const NO_COBRAR_ANULO = 'El cliente lo anuló.';
+// (Kelvin, 16/12) el mismo RST (mismo codigo) mandado otra vez con OTRO monto es una CORRECCION, no un repetido
+const NO_COBRAR_CORREGIDO = 'El cliente lo mandó corregido con otro monto: cobren solo el nuevo.';
+const TEXTO_CLIENTE_CORREGIDO = 'Listo ✅ Anulamos el de {viejo} y pasamos el corregido de {nuevo}.';
 const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
 // Kelvin, 10/12: al PUBLICAR un pedido en el grupo del pais va "Pedido aprobado" (como en el detal); "Pedido pagado" es para
 // despues, cuando se le devuelve al cliente el capture del pago hecho.
@@ -1266,7 +1269,7 @@ try {
     for (const x of ((d && Array.isArray(d.registros)) ? d.registros : [])){
       if ((x.tipo !== 'rst' && x.tipo !== 'rct') || faltan(x).length || revisar(x).length) continue;
       const cods = codigosDeReg(x);
-      if (cods) recientes.push({ banco: claveBanco(x), cods, ts: Date.parse(r.fecha_mensaje) || 0 });
+      if (cods) recientes.push({ banco: claveBanco(x), cods, ts: Date.parse(r.fecha_mensaje) || 0, monto: x.monto_usd, fila: r });
     }
   }
 } catch(e){}
@@ -2313,7 +2316,7 @@ else if (grupo.tipo === 'cliente'){
   const fuente = confirmado ? pendiente.registros.filter(r => r.datos && r.datos.banco_dudoso) : (Array.isArray(datos.registros) ? datos.registros : []);
   const regs = fuente.filter(r => r.tipo === 'rst' || r.tipo === 'rct')
     .filter(r => confirmado || (r.tipo === 'rct' ? !preguntando || faltan(r).length === 0 : hayDatos(r) && (!preguntando || faltan(r).length === 0)));
-  const incompletos = [], sinGrupo = [], publicados = [], jepMontos = [], repetidos = [], dudosos = [], sinBanco = [];
+  const incompletos = [], sinGrupo = [], publicados = [], jepMontos = [], repetidos = [], dudosos = [], sinBanco = [], correcciones = [];
   const enCajero = !!(jepEstado && jepEstado.estado === 'en_cajero');          // el cobrador ya avisó que está en el cajero
   const jepEsperando = !!(jepEstado && jepEstado.estado === 'esperando');       // ya se le pidió al cobrador, todavía no avisa
   let jepPide = false;
@@ -2348,7 +2351,11 @@ else if (grupo.tipo === 'cliente'){
     // Completo, pero con el banco mal escrito ("produbaco"): antes de publicarlo se le pregunta al cliente (mas abajo).
     if (!confirmado && reg.datos && reg.datos.banco_dudoso){ dudosos.push(reg); continue; }
     const rep = repetidoDe(reg);
-    if (rep){ const ahoraMsg = Date.parse(fila.fecha_mensaje) || Date.now(); repetidos.push({ reg, min: rep.ts ? Math.max(1, Math.round((ahoraMsg - rep.ts) / 60000)) : 0 }); continue; }
+    // (Kelvin, 16/12, Julio E: Pichincha 300$ "monto malo" y a los 2 min el mismo codigo con 500$) mismo codigo con OTRO monto
+    // es una CORRECCION: se publica el nuevo y al viejo se le avisa "NO COBRAR" (mas abajo, "RST CORREGIDO")
+    const corrige = !!rep && rep.monto !== null && rep.monto !== undefined && reg.monto_usd !== null && reg.monto_usd !== undefined && Number(rep.monto) !== Number(reg.monto_usd);
+    if (corrige) correcciones.push({ reg, viejo: rep });
+    if (rep && !corrige){ const ahoraMsg = Date.parse(fila.fecha_mensaje) || Date.now(); repetidos.push({ reg, min: rep.ts ? Math.max(1, Math.round((ahoraMsg - rep.ts) / 60000)) : 0 }); continue; }
     const dueno = GRUPO_DEL_BANCO[k];
     const conPermisoJep = (k === 'jep' && reg.tipo === 'rst' && enCajero);     // el cobrador ya esta ahi: va directo a JEP, sea la hora que sea
     const enBanco = abiertoAbonos || conPermisoJep;                             // en el grupo del banco (y no en COBRAR MAÑANA), hasta las 6:30 pm
@@ -2379,6 +2386,41 @@ else if (grupo.tipo === 'cliente'){
   }
   // ---------- el RST/RCT que se publica es un PAGO del cliente: cuenta apenas llega (Kelvin, 27/11) ----------
   for (const p of publicados) anotar('pago', 'rst', p.reg.monto_usd, (p.reg.tipo === 'rct' ? 'RCT ' : 'RST ') + (p.reg.banco || ''), msgRef);
+  // ---------- RST CORREGIDO (Kelvin, 16/12): se publico el nuevo; el viejo ya no se cobra ----------
+  // Si el viejo lo habia publicado el bot: "NO COBRAR" en ese banco (sin poder citarlo: dice cual es), sale del saldo y su fila
+  // pasa a 'anulado'. Si el cliente lo habia BORRADO y el bot le pregunto "¿Lo anulamos?", la correccion es la respuesta.
+  let borrPendC = null;
+  try { const b = $('Redis Leer Borrado').first().json.borrado; borrPendC = typeof b === 'string' ? JSON.parse(b) : (b || null); } catch(e){ borrPendC = null; }
+  for (const c of correcciones){
+    if (!publicados.some(p => p.reg === c.reg)) continue;
+    const v = c.viejo.fila || {};
+    const nuevoM = fmtMonto(c.reg.monto_usd) + '$', viejoM = fmtMonto(c.viejo.monto) + '$';
+    const yaEnBanco = ['publicado', 'cobrar_hoy', 'en_cobrar_manana'].includes(String(v.estado || '')) || !!v.grupo_destino;
+    let aviso = '✏️ ' + nombre + ' mandó CORREGIDO un ' + (c.reg.tipo === 'rct' ? 'retiro con tarjeta' : 'RST') + ' de ' + (c.reg.banco || '') + ': '
+              + viejoM + ' → ' + nuevoM + ' (mismo código). Publiqué el de ' + nuevoM;
+    if (yaEnBanco && real){
+      const ps = String(v.grupo_destino || '').split(',').map(x => x.trim()).filter(Boolean)
+        .map(nom => ({ grupo_jid: destinos[quitar(nom)] || '', mensaje_id: '', destino: nom })).filter(x => x.grupo_jid);
+      if (ps.length){
+        const antes = envios.length;
+        avisarNoCobrar(v, ps, NO_COBRAR_CORREGIDO);
+        for (const e of envios.slice(antes)) Object.assign(e, { fila_id: v.id, estado_fila: 'anulado', grupo_destino: String(v.grupo_destino || '') });
+        aviso += ' y en ' + ps.map(x => x.destino).join(', ') + ' avisé que NO cobren el de ' + viejoM;
+      } else aviso += '. ⚠️ El de ' + viejoM + ' ya estaba publicado y no sé en qué grupo: avisen que NO se cobre';
+      const movs = movsDe(v.mensaje_id);
+      anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: String(v.mensaje_id) });
+      if (movs.length) aviso += '; el viejo sale del saldo (' + descMovs(movs) + ')';
+    } else if (yaEnBanco) aviso += ' (en real avisaría NO COBRAR el de ' + viejoM + ')';
+    aviso += '.';
+    const pregunto = !!borrPendC && borrPendC.estado !== 'usado' && String(borrPendC.mensaje_id || '') === String(v.mensaje_id || '');
+    if (pregunto){
+      const t = TEXTO_CLIENTE_CORREGIDO.replace('{viejo}', viejoM).replace('{nuevo}', nuevoM);
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: t, citar: fila.mensaje_id, vista: '➡️ al cliente (había borrado el de ' + viejoM + '): "' + t + '"',
+                    redisSet: [{ clave: 'borrPend:' + grupo.grupo_jid, valor: JSON.stringify({ estado: 'usado' }), ttl: 60 }] });
+      aviso += ' Lo había borrado: su corrección vale como el "sí, anúlalo".';
+    }
+    envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+  }
   // ---------- la FOTO del cliente, leida con IA ("Leer Pago"): si es el comprobante de su pago en dolares, es un PAGO por cuenta ----------
   var fotoNota = '';
   // La MISMA foto mandada otra vez (misma huella en las ultimas 2 horas del grupo): no se suma doble ni se pasa dos veces a Captures (08/12).
@@ -3348,6 +3390,8 @@ const estadoOrig = String((caso === 'respuesta' ? orig.estado_fila : orig.estado
 // (12/12) Un retiro que el cliente EDITO despues de publicado (o que el banco pidio verificar) ya no vale: al editarlo se aviso
 // "NO COBRAR" y se le pidio de nuevo. Borrarlo despues no cambia nada: no se le pregunta (caso Julio E).
 if (esRetiro && estadoOrig === 'verificar' && orig.grupo_destino) return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
+// (16/12) Ya ANULADO (lo mando corregido con otro monto y se aviso "NO COBRAR"): borrarlo despues no cambia nada.
+if (estadoOrig === 'anulado') return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
 // (15/12) Un retiro que NUNCA quedo completo (le faltaba un dato, pedia el texto, esperaba el "si" del banco) o que el cliente edito
 // ANTES de que se publicara: borrarlo es solo una correccion (el cliente lo manda de nuevo bien). No se pregunta "¿Lo anulamos?":
 // el reenvio corregido (mismo telefono y monto) se confundia con "ya anotado para cobrarlo" (caso Yexy, 15/12 13:14 -> 13:28).
@@ -3540,10 +3584,21 @@ for (let i = 0; i < entradas.length; i++){
     (porCliente[k] = porCliente[k] || []).push({ grupo_jid: acc.jid, mensaje_id: id, destino: String(acc.mapa.destino || ''), banco: String(acc.mapa.banco || '') });
   }
   for (const s of (acc.redisSet || [])) out.push({ json: { clave: s.clave, valor: s.valor, ttl: s.ttl || 7 * 24 * 3600 } });
+  // (16/12) Cada AVISO que sale al grupo de avisos se anota (avisoMayor:<id>, 7 dias): cuando Kelvin lo CITA y escribe lo que el bot
+  // debe saber ("paga con RST", "eso era un pago"), el bot principal sabe que es un aviso del mayor y de que cliente/grupo era
+  // (workflow "Mayor: aprender de avisos"). Las vistas de ensayo no salen (id ENSAYO-...): esas no se anotan.
+  if (acc.jid === GRUPO_AVISOS && !/^ENSAYO-/.test(id)){
+    let g = {};
+    try { g = ($('Cuando lo Llama el Bot').first().json || {}).grupo || {}; } catch(e){}
+    out.push({ json: { clave: 'avisoMayor:' + id, ttl: 7 * 24 * 3600, valor: JSON.stringify({
+      grupo_jid: g.grupo_jid || '', grupo_nombre: g.nombre || '', grupo_tipo: g.tipo || '', proveedor: g.proveedor === true,
+      fila_id: acc.fila_id || null, etapa: acc.etapa || '', texto: String(acc.texto || acc.caption || '').slice(0, 500) }) } });
+  }
 }
 for (const k of Object.keys(porCliente)) out.push({ json: { clave: k, valor: JSON.stringify({ pubs: porCliente[k] }), ttl: 3 * 24 * 3600 } });
 return out;
 '@
+$armarMapaCode = $armarMapaCode.Replace('GRUPO_AVISOS', "'" + $GRUPO_AVISOS + "'")
 
 # ===================== CODIGO: ENTENDER COBRO (reacciones y emojis sobre los RST) =====================
 $entenderCobroCode = @'

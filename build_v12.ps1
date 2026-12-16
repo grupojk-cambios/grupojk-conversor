@@ -196,6 +196,13 @@ $REGISTRO_CLIENTES_NUEVOS = $true
 $REGISTRO_WORKFLOW_ID = 'XuLIV3wM6In0n8GF'
 $REGISTRO_ACTIVO = [bool]($REGISTRO_CLIENTES_NUEVOS -and $REGISTRO_WORKFLOW_ID)
 
+# MAYOR: KELVIN LE ENSENA AL BOT (pedido de Kelvin, 16/12). Kelvin CITA en "Notificaciones Clientes" un aviso del mayor y
+# escribe lo que el bot debe saber ("este cliente paga con RST", "eso era un pago"...). Se le pasa al workflow
+# "Mayor: aprender de avisos" (build_mayor_aprender.ps1): lo guarda en Supabase, aplica lo sencillo y le contesta.
+# Sin id el bot sigue como antes (ese mensaje no hace nada). El id lo imprime scripts\desplegar_mayor_aprender.ps1.
+$APRENDER_WORKFLOW_ID = 'lzEUawTlOq6SDSg7'
+$APRENDER_ACTIVO = [bool]$APRENDER_WORKFLOW_ID
+
 # Horario de atencion (hora de Ecuador). Igual que el workflow de apertura y cierre: lunes a sabado
 # de 9:00 a 18:00 y domingo de 10:00 a 14:00. Fuera de horario el bot atiende igual, pero una
 # operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en Supabase y la
@@ -1480,6 +1487,7 @@ const MINUTOS_ENTRE_AVISOS = __MINUTOS_ENTRE_AVISOS__;
 const PALABRAS_AVISO = __PALABRAS_AVISO__;
 const REGISTRO_NUEVOS = __REGISTRO_NUEVOS__;
 const GRUPO_AVISOS_REG = '__GRUPO_AVISOS_REG__';
+const APRENDER_AVISOS = __APRENDER_AVISOS__;
 
 // OJO: el mensaje NO viene en $input. Antes de este nodo hay varias consultas a Supabase y
 // a Redis, y esos nodos devuelven SUS filas: eso es lo que trae $input aca. El mensaje de
@@ -1585,6 +1593,28 @@ if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
       stz = String(ctx0.stanzaId || '');
     } catch(e){}
     if (stz) return [{ json: { accionPausa: 'registro', modo: 'aprobar', stanzaId: stz, texto: texto.slice(0, 100) } }];
+  }
+}
+
+// ===== MAYOR: KELVIN LE ENSENA AL BOT (16/12) =====
+// Kelvin CITA en "Notificaciones Clientes" un aviso del mayor y escribe lo que el bot debe saber ("paga con RST", "eso era un
+// pago"...). Solo cuenta si lo citado ES un aviso del mayor (Redis avisoMayor:<id del aviso>, lo anota "Mayor: escuchar y
+// registrar" al mandarlo) y si lo escribio Kelvin a mano (fromMe y no el bot): las operadoras no le ensenan al bot.
+// Tambien por AUDIO (17/12, Kelvin: "agregale para que escuche audios"): se pasa con audio=true y el workflow lo transcribe.
+// Cualquier otra respuesta en ese grupo sigue igual que antes.
+let audioA = null;
+try { audioA = (dat.message || {}).audioMessage || null; } catch(e){}
+if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === true && !loEscribioElBot && (texto || audioA)){
+  let avisoMayor = '';
+  try { avisoMayor = String($('Redis Leer Aviso Mayor').first().json.avisoMayor || ''); } catch(e){}
+  if (avisoMayor){
+    let stzA = '';
+    try {
+      const mA = dat.message || {};
+      const ctxA = dat.contextInfo || (mA.extendedTextMessage && mA.extendedTextMessage.contextInfo) || (mA.audioMessage && mA.audioMessage.contextInfo) || {};
+      stzA = String(ctxA.stanzaId || '');
+    } catch(e){}
+    if (stzA) return [{ json: { accionPausa: 'aprender', stanzaId: stzA, texto: texto.slice(0, 1000), audio: !texto && !!audioA, aviso: avisoMayor, msgId: String(llave.id || ''), jid } }];
   }
 }
 
@@ -1852,6 +1882,7 @@ $soloEstosCode = $soloEstosCode.Replace('__MINUTOS_ENTRE_AVISOS__', [string]$MIN
 $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS)
 $soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
 $soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
+$soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
 $GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)
 # .Replace() literal, NO -replace: el codigo de arriba trae $ y llaves que -replace
@@ -3106,6 +3137,8 @@ $nodes = @(
       @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-verificar'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'verificar'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'verificar' },
       # Registro de clientes nuevos (15/12): un numero nuevo o el "si"/"no" de Kelvin. Al final, por lo mismo.
       @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-registro'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'registro'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'registro' }
+      # Kelvin le ensena al bot del mayor citando un aviso (16/12). Al final, por lo mismo.
+      @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-aprender'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'aprender'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'aprender' }
     ) } }
     id = 'd0e1f2a3-0000-4b00-9000-routerpausa01'; name = 'Router Pausa'; type = 'n8n-nodes-base.switch'; typeVersion = 3.2; position = @(-150,-20)
   },
@@ -3209,6 +3242,24 @@ if ($REGISTRO_ACTIVO) {
   }
 }
 
+if ($APRENDER_ACTIVO) {
+  $nodes += [ordered]@{
+    # Mayor (16/12): ¿lo que cito Kelvin es un aviso del mayor? (avisoMayor:<id del mensaje citado>, lo anota el mayor al mandarlo)
+    parameters = @{ operation = 'get'; key = "={{ 'avisoMayor:' + (function(){ const d = `$('Webhook Evolution API').first().json.body.data || {}; const m = d.message || {}; const c = d.contextInfo || (m.extendedTextMessage && m.extendedTextMessage.contextInfo) || (m.audioMessage && m.audioMessage.contextInfo) || {}; return c.stanzaId || 'nada'; })() }}"; keyType = 'string'; propertyName = 'avisoMayor'; options = @{} }
+    id = 'c4d5e6f7-0110-4a00-8a00-botleeravm01'; name = 'Redis Leer Aviso Mayor'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-780)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
+    credentials = $redisCred
+  }
+  $nodes += [ordered]@{
+    # Le pasa lo que Kelvin le ensena al workflow "Mayor: aprender de avisos" sin esperarlo.
+    parameters = @{ source = 'database'; workflowId = @{ __rl = $true; value = $APRENDER_WORKFLOW_ID; mode = 'id' }
+                    workflowInputs = @{ mappingMode = 'defineBelow'; value = @{}; matchingColumns = @(); schema = @(); attemptToConvertTypes = $false; convertFieldsToString = $true }
+                    mode = 'once'; options = @{ waitForSubWorkflow = $false } }
+    id = 'c4d5e6f7-0111-4a00-8a00-botaprender1'; name = 'Mayor Aprender'; type = 'n8n-nodes-base.executeWorkflow'; typeVersion = 1.3; position = @(60,-800)
+    onError = 'continueRegularOutput'
+  }
+}
+
 $connections = [ordered]@{
   'Webhook Evolution API'  = @{ main = @( ,@( @{ node='Clientes Detal Permitidos'; type='main'; index=0 } ) ) }
   'Clientes Detal Permitidos' = @{ main = @( ,@( @{ node='Perfiles Detal App'; type='main'; index=0 } ) ) }
@@ -3237,6 +3288,16 @@ if ($REGISTRO_ACTIVO) {
   $connections['Redis Leer Registro Aviso'] = @{ main = @( ,@( @{ node='Solo Estos Numeros'; type='main'; index=0 } ) ) }
   # Salida 8 del Router Pausa ('registro').
   $connections['Router Pausa'].main += ,@( @{ node='Registro Clientes Nuevos'; type='main'; index=0 } )
+}
+
+if ($APRENDER_ACTIVO) {
+  # Redis Leer Aviso -> Redis Leer Aviso Mayor -> (lo que seguia despues de Redis Leer Aviso)
+  $siguiente = $connections['Redis Leer Aviso']
+  $connections['Redis Leer Aviso'] = @{ main = @( ,@( @{ node='Redis Leer Aviso Mayor'; type='main'; index=0 } ) ) }
+  $connections['Redis Leer Aviso Mayor'] = $siguiente
+  # Salida 9 del Router Pausa ('aprender'). Si el registro esta apagado, la 8 queda vacia.
+  if (-not $REGISTRO_ACTIVO) { $connections['Router Pausa'].main += ,@() }
+  $connections['Router Pausa'].main += ,@( @{ node='Mayor Aprender'; type='main'; index=0 } )
 }
 
 $body = [ordered]@{ name = 'Bot WhatsApp CAMBIOS JK'; nodes = $nodes; connections = $connections; settings = @{ executionOrder = 'v1' } }

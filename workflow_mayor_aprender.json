@@ -1,0 +1,622 @@
+{
+    "name":  "Mayor: aprender de avisos",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "color":  4,
+                                         "content":  "## Mayor: aprender de avisos\n\n**Que hace:** cuando Kelvin CITA un aviso del bot del mayor en \"Notificaciones Clientes\" y escribe lo que el bot debe saber, este workflow lo entiende con IA, lo guarda y le contesta.\n\n**Ejemplos:** \"este cliente paga con RST\" (se aplica ya), \"eso era un pago\", \"esto no es pedido\" (quedan para la revision diaria).\n\n**Por audio:** si Kelvin cita el aviso con una nota de voz, se transcribe con Whisper y la respuesta empieza con \"🎤 Entendí: ...\".\n\n**Lo llama:** el bot principal (nodo \"Mayor Aprender\"). Solo pasan los mensajes de Kelvin que citan un aviso del mayor.\n\n**Necesita:**\n- Tabla `aprendizajes_mayor` (sql/mayor_aprendizajes.sql) en Supabase \"Cambios JK app\".\n- Credenciales: Supabase Cambios JK, OpenAI \"cambios jk para n8n\", Evolution apikey Kelvin 0380.\n\n**Se arma con** build_mayor_aprender.ps1 (no editar a mano: el proximo despliegue lo pisa).",
+                                         "width":  560,
+                                         "height":  420
+                                     },
+                      "id":  "a9b8c7d6-0000-4a00-8a00-aprnota00001",
+                      "name":  "Nota",
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -40,
+                                       -200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "inputSource":  "passthrough"
+                                     },
+                      "id":  "a9b8c7d6-0001-4a00-8a00-aprtrigger01",
+                      "name":  "Cuando lo Llama el Bot",
+                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       0,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.audio === true }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "a9b8c7d6-0013-4a00-8a00-apresaudio01",
+                      "name":  "¿Es Audio?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       240,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ message: { key: { id: $(\u0027Cuando lo Llama el Bot\u0027).first().json.msgId } }, convertToMp4: false }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0014-4a00-8a00-aprdescaud01",
+                      "name":  "Descargar Audio",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       480,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Convierte el base64 del audio (de Evolution) en un archivo para Whisper (igual que en \"Mayor: escuchar y registrar\").\nconst b64 = $json.base64;\nif (!b64) return [{ json: { sinAudio: true } }];\nreturn [{ json: { mimetype: $json.mimetype || \u0027\u0027 }, binary: { data: { data: b64, mimeType: \u0027audio/ogg\u0027, fileName: \u0027audio.ogg\u0027 } } }];"
+                                     },
+                      "id":  "a9b8c7d6-0015-4a00-8a00-aprbinario01",
+                      "name":  "Audio a Binario",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       720,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "binaryPropertyName":  "data",
+                                         "operation":  "transcribe",
+                                         "resource":  "audio",
+                                         "options":  {
+                                                         "language":  "es"
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0016-4a00-8a00-aprtranscr01",
+                      "name":  "Transcribir Audio",
+                      "type":  "@n8n/n8n-nodes-langchain.openAi",
+                      "typeVersion":  1.8,
+                      "position":  [
+                                       960,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "openAiApi":  {
+                                                            "id":  "44lRGIyEnSk1lMc5",
+                                                            "name":  "cambios jk para n8n"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Lo que Kelvin dijo en el audio, como si lo hubiera escrito. Si no se pudo bajar o transcribir: audioFallido\n// (se guarda igual y se le pide que lo escriba).\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nlet t = \u0027\u0027;\ntry { t = String($json.text || \u0027\u0027).trim(); } catch(e){}\nreturn [{ json: Object.assign({}, base, { texto: t.slice(0, 1000), audio: true, audioFallido: !t }) }];"
+                                     },
+                      "id":  "a9b8c7d6-0017-4a00-8a00-aprpontext01",
+                      "name":  "Poner Texto del Audio",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1200,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Kelvin cito un aviso del mayor y escribio algo. Aqui se arma la pregunta para la IA: ¿que tipo de cosa le esta ensenando?\nconst e = $input.first().json || {};\nlet aviso = {};\ntry { aviso = typeof e.aviso === \u0027string\u0027 ? JSON.parse(e.aviso) : (e.aviso || {}); } catch(err){ aviso = {}; }\n// Por AUDIO: \"Poner Texto del Audio\" deja la transcripcion en texto; si no se pudo bajar o transcribir, audioFallido.\nconst audio = e.audio === true;\nconst audioFallido = audio \u0026\u0026 (e.audioFallido === true || !String(e.texto || \u0027\u0027).trim());\nconst instruccion = audioFallido ? \u0027🎤 (audio que no se pudo entender)\u0027 : String(e.texto || \u0027\u0027).trim().slice(0, 1000);\nif (!instruccion) return [];\n// la forma de pago solo se le aplica a un grupo de CLIENTE (un proveedor no lleva saldo ni forma de pago, Kelvin 10/12)\nconst esCliente = aviso.grupo_tipo === \u0027cliente\u0027 \u0026\u0026 aviso.proveedor !== true;\nconst sistema = [\n  \u0027Eres el asistente de Cambios JK, una casa de cambio que trabaja por WhatsApp con clientes mayoristas.\u0027,\n  \u0027El bot del mayor le manda avisos a Kelvin (el dueno). Kelvin respondio a uno de esos avisos para ensenarle algo al bot.\u0027,\n  \u0027Clasifica lo que dijo Kelvin y responde SOLO un JSON con estas claves:\u0027,\n  \u0027- \"tipo\": uno de estos:\u0027,\n  \u0027  \"forma_pago\": Kelvin dice como paga SIEMPRE ese cliente sus pedidos: con RST (retiro sin tarjeta) o por CUENTA (transferencia, deposito o Zelle). Ej.: \"este paga con rst\", \"ella siempre es por cuenta\", \"paga por zelle\" (= cuenta). Cualquier otra forma (efectivo, Binance...) va como \"nota\".\u0027,\n  \u0027  \"correccion\": el bot entendio mal ESTE caso. Ej.: \"eso era un pago\", \"eso no es un pedido\", \"el monto era 300\", \"ese ya estaba cobrado\".\u0027,\n  \u0027  \"arreglo\": pide cambiar como trabaja el bot de aqui en adelante (una regla nueva, algo que hay que arreglar en el bot).\u0027,\n  \u0027  \"nota\": un dato del cliente o del grupo para recordar, que no es nada de lo anterior.\u0027,\n  \u0027  \"nada\": solo confirma, agradece o comenta sin ensenar nada (\"ok\", \"listo\", \"gracias\", \"ya lo pase\").\u0027,\n  \u0027- \"forma_pago\": \"rst\" o \"cuenta\" SOLO si tipo es \"forma_pago\"; si no, null.\u0027,\n  \u0027- \"resumen\": una frase corta en espanol (maximo 25 palabras) de lo que el bot debe aprender o arreglar, con el nombre del cliente si se sabe. Si tipo es \"nada\", \"\".\u0027,\n  \u0027No inventes nada que Kelvin no haya dicho.\u0027\n].join(\u0027\\n\u0027);\nconst usuario = \u0027AVISO DEL BOT (grupo: \u0027 + (aviso.grupo_nombre || \u0027desconocido\u0027) + \u0027, tipo de grupo: \u0027 + (aviso.grupo_tipo || \u0027desconocido\u0027) + \u0027):\\n\u0027\n  + String(aviso.texto || \u0027\u0027).slice(0, 500) + \u0027\\n\\nLO QUE RESPONDIO KELVIN\u0027\n  + (audio ? \u0027 (lo dijo por AUDIO: es una transcripcion automatica y puede traer palabras mal escritas)\u0027 : \u0027\u0027) + \u0027:\\n\u0027 + instruccion;\nreturn [{ json: { instruccion, aviso, esCliente, audio, audioFallido, msgId: String(e.msgId || \u0027\u0027), stanzaId: String(e.stanzaId || \u0027\u0027), jid: String(e.jid || \u0027120363413942097019@g.us\u0027),\n  cuerpo: { model: \u0027gpt-4o-mini\u0027, temperature: 0, max_tokens: 300, response_format: { type: \u0027json_object\u0027 },\n            messages: [ { role: \u0027system\u0027, content: sistema }, { role: \u0027user\u0027, content: usuario } ] } } }];"
+                                     },
+                      "id":  "a9b8c7d6-0002-4a00-8a00-aprprepar001",
+                      "name":  "Preparar Pregunta",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1440,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "https://api.openai.com/v1/chat/completions",
+                                         "authentication":  "predefinedCredentialType",
+                                         "nodeCredentialType":  "openAiApi",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json.cuerpo) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0003-4a00-8a00-aprclasif001",
+                      "name":  "Clasificar con IA",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1680,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "openAiApi":  {
+                                                            "id":  "44lRGIyEnSk1lMc5",
+                                                            "name":  "cambios jk para n8n"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Lo que dijo la IA -\u003e que se guarda, que se aplica y que se le contesta a Kelvin.\nconst p = $(\u0027Preparar Pregunta\u0027).first().json;\nconst r = $input.first().json || {};\nlet ia = null;\ntry { ia = JSON.parse(r.choices[0].message.content); } catch(e){ ia = null; }\nconst TIPOS = [\u0027forma_pago\u0027, \u0027correccion\u0027, \u0027arreglo\u0027, \u0027nota\u0027, \u0027nada\u0027];\nlet tipo = (ia \u0026\u0026 TIPOS.includes(ia.tipo)) ? ia.tipo : \u0027sin_clasificar\u0027;\nlet forma = (ia \u0026\u0026 [\u0027rst\u0027, \u0027cuenta\u0027].includes(String(ia.forma_pago || \u0027\u0027).toLowerCase())) ? String(ia.forma_pago).toLowerCase() : null;\nconst resumen = ia ? String(ia.resumen || \u0027\u0027).trim().slice(0, 300) : \u0027\u0027;\nif (p.audioFallido){ tipo = \u0027sin_clasificar\u0027; forma = null; }   // audio que no se pudo bajar o transcribir\nif (tipo === \u0027nada\u0027) return [];                      // \"ok\", \"gracias\": no se guarda ni se contesta\n// La forma de pago solo se aplica sola si es un grupo de CLIENTE y dijo RST o CUENTA claro; si no, queda como nota.\nif (tipo === \u0027forma_pago\u0027 \u0026\u0026 (!forma || !p.esCliente || !p.aviso.grupo_jid)) tipo = \u0027nota\u0027;\nif (tipo !== \u0027forma_pago\u0027) forma = null;\nconst nombre = p.aviso.grupo_nombre || \u0027ese cliente\u0027;\nconst fila = {\n  autor: \u0027kelvin\u0027, tipo, instruccion: (p.audio \u0026\u0026 !p.audioFallido ? \u0027🎤 \u0027 : \u0027\u0027) + p.instruccion, resumen: resumen || null, forma_pago: forma,\n  grupo_jid: p.aviso.grupo_jid || null, grupo_nombre: p.aviso.grupo_nombre || null, grupo_tipo: p.aviso.grupo_tipo || null,\n  fila_id: p.aviso.fila_id || null, aviso_etapa: p.aviso.etapa || null, aviso_texto: p.aviso.texto || null,\n  aviso_id: p.stanzaId || null, mensaje_id: p.msgId || null, estado: (tipo === \u0027forma_pago\u0027) ? \u0027aplicado\u0027 : \u0027pendiente\u0027\n};\nlet respuesta;\nif (p.audioFallido) respuesta = \u0027🎤 No pude entender tu audio. Escríbemelo, porfa.\u0027;\nelse if (tipo === \u0027forma_pago\u0027) respuesta = \u0027📝 Aprendido: \u0027 + nombre + \u0027 paga con \u0027 + (forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Lo uso cuando el pedido no diga cómo paga.\u0027;\nelse if (tipo === \u0027sin_clasificar\u0027) respuesta = \u0027📝 Anotado para la revisión (no lo entendí bien): \"\u0027 + p.instruccion.slice(0, 150) + \u0027\"\u0027;\nelse respuesta = \u0027📝 Anotado para la revisión\u0027 + (tipo === \u0027arreglo\u0027 ? \u0027 (arreglo)\u0027 : tipo === \u0027correccion\u0027 ? \u0027 (corrección)\u0027 : \u0027\u0027) + \u0027: \u0027 + (resumen || p.instruccion.slice(0, 150));\n// por audio: primero lo que se entendio, para que Kelvin vea si la transcripcion salio bien\nif (p.audio \u0026\u0026 !p.audioFallido) respuesta = \u0027🎤 Entendí: \"\u0027 + (p.instruccion.length \u003e 200 ? p.instruccion.slice(0, 200) + \u0027…\u0027 : p.instruccion) + \u0027\"\\n\u0027 + respuesta;\nreturn [{ json: { fila, tipo, forma, grupo_jid: p.aviso.grupo_jid || \u0027\u0027, nombre, respuesta, jid: p.jid, msgId: p.msgId } }];"
+                                     },
+                      "id":  "a9b8c7d6-0004-4a00-8a00-aprdecidir01",
+                      "name":  "Decidir Aprendizaje",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1920,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Solo las columnas de aprendizajes_mayor (sql/mayor_aprendizajes.sql), para \"Guardar Aprendizaje\".\nreturn [{ json: $input.first().json.fila }];"
+                                     },
+                      "id":  "a9b8c7d6-0005-4a00-8a00-aprfilasupa1",
+                      "name":  "Fila para Supabase",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2160,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "aprendizajes_mayor",
+                                         "operation":  "create",
+                                         "resource":  "row",
+                                         "dataToSend":  "autoMapInputData"
+                                     },
+                      "id":  "a9b8c7d6-0006-4a00-8a00-aprguardar01",
+                      "name":  "Guardar Aprendizaje",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2400,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ !!$(\u0027Decidir Aprendizaje\u0027).first().json.forma }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "a9b8c7d6-0007-4a00-8a00-aprsiforma01",
+                      "name":  "Es Forma de Pago?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2640,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "filterType":  "manual",
+                                         "resource":  "row",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyValue":  "={{ $(\u0027Decidir Aprendizaje\u0027).first().json.grupo_jid }}",
+                                                                                "condition":  "eq",
+                                                                                "keyName":  "grupo_jid"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "matchType":  "allFilters",
+                                         "fieldsUi":  {
+                                                          "fieldValues":  [
+                                                                              {
+                                                                                  "fieldId":  "forma_pago",
+                                                                                  "fieldValue":  "={{ $(\u0027Decidir Aprendizaje\u0027).first().json.forma }}"
+                                                                              }
+                                                                          ]
+                                                      },
+                                         "tableId":  "grupos_mayor",
+                                         "operation":  "update",
+                                         "dataToSend":  "defineBelow"
+                                     },
+                      "id":  "a9b8c7d6-0008-4a00-8a00-aprgrdforma1",
+                      "name":  "Guardar Forma de Pago",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2880,
+                                       120
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Lo que se le contesta a Kelvin en el grupo de avisos (citando su mensaje). Si algo no se pudo guardar, se le dice.\nconst d = $(\u0027Decidir Aprendizaje\u0027).first().json;\nlet guardado = false;\ntry { const g = $(\u0027Guardar Aprendizaje\u0027).first().json || {}; guardado = !g.error \u0026\u0026 !!g.id; } catch(e){ guardado = false; }\nlet texto = d.respuesta;\nif (d.forma){\n  let formaOk = false;\n  try { const f = $(\u0027Guardar Forma de Pago\u0027).first().json || {}; formaOk = !f.error \u0026\u0026 f.forma_pago === d.forma; } catch(e){ formaOk = false; }\n  if (!formaOk) texto = \u0027⚠️ No pude guardar que \u0027 + d.nombre + \u0027 paga con \u0027 + (d.forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Dímelo otra vez más tarde.\u0027;\n}\nif (!guardado) texto += \u0027\\n⚠️ No lo pude anotar en Supabase (¿ya se corrió sql/mayor_aprendizajes.sql?).\u0027;\nreturn [{ json: { texto } }];"
+                                     },
+                      "id":  "a9b8c7d6-0009-4a00-8a00-aprrespues01",
+                      "name":  "Armar Respuesta",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       3120,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $(\u0027Decidir Aprendizaje\u0027).first().json.jid, text: $json.texto, quoted: { key: { id: $(\u0027Decidir Aprendizaje\u0027).first().json.msgId } } }) }}",
+                                         "options":  {
+                                                         "timeout":  60000
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0010-4a00-8a00-aprrespond01",
+                      "name":  "Responder en Avisos",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       3360,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  false,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ !!$json.error }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "a9b8c7d6-0011-4a00-8a00-aprfallocit1",
+                      "name":  "Fallo la Cita?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3600,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $(\u0027Decidir Aprendizaje\u0027).first().json.jid, text: $(\u0027Armar Respuesta\u0027).first().json.texto }) }}",
+                                         "options":  {
+                                                         "timeout":  60000
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0012-4a00-8a00-aprsincita01",
+                      "name":  "Responder sin Cita",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       3840,
+                                       120
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  false,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  }
+              ],
+    "connections":  {
+                        "Cuando lo Llama el Bot":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "¿Es Audio?",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "¿Es Audio?":  {
+                                           "main":  [
+                                                        [
+                                                            {
+                                                                "node":  "Descargar Audio",
+                                                                "type":  "main",
+                                                                "index":  0
+                                                            }
+                                                        ],
+                                                        [
+                                                            {
+                                                                "node":  "Preparar Pregunta",
+                                                                "type":  "main",
+                                                                "index":  0
+                                                            }
+                                                        ]
+                                                    ]
+                                       },
+                        "Descargar Audio":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Audio a Binario",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Audio a Binario":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Transcribir Audio",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Transcribir Audio":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Poner Texto del Audio",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Poner Texto del Audio":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Preparar Pregunta",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Preparar Pregunta":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Clasificar con IA",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Clasificar con IA":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Decidir Aprendizaje",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Decidir Aprendizaje":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Fila para Supabase",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Fila para Supabase":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Guardar Aprendizaje",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Guardar Aprendizaje":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Es Forma de Pago?",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Es Forma de Pago?":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Guardar Forma de Pago",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ],
+                                                               [
+                                                                   {
+                                                                       "node":  "Armar Respuesta",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Guardar Forma de Pago":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Armar Respuesta",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Armar Respuesta":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Responder en Avisos",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Responder en Avisos":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Fallo la Cita?",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Fallo la Cita?":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Responder sin Cita",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ],
+                                                            [
+
+                                                            ]
+                                                        ]
+                                           }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "timezone":  "America/Guayaquil"
+                 }
+}

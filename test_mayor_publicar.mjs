@@ -366,7 +366,7 @@ console.log('=== 9) LISTA BLANCA: SOLO SE ESCRIBE A DONDE DEBE ===');
   const falso = real(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { destinos: [{ grupo_jid: '999@g.us', nombre: 'OTRO GRUPO', tipo: 'destino' }] });
   chk(falso.envios.every(e => e.jid === AVISOS), 'un grupo cuyo nombre no es de un banco no recibe nada');
   const codigos = ['Decidir Publicacion', 'Hace Falta Publicar?', 'Armar Mapa', 'Entender Cobro', 'Vigilar Vencimiento', 'Armar Vigilancia'].map(c => code(c)).join(SALTO);
-  chk(!/@g\.us'|@g\.us"|@s\.whatsapp\.net'/.test(codigos.replace(/\/\/.*$/gm, '').replace(/'120363413942097019@g\.us'/, '')), 'ningun id de grupo escrito en el codigo (solo el de avisos, que ya era publico)');
+  chk(!/@g\.us'|@g\.us"|@s\.whatsapp\.net'/.test(codigos.replace(/\/\/.*$/gm, '').replace(/'120363413942097019@g\.us'/g, '')), 'ningun id de grupo escrito en el codigo (solo el de avisos, que ya era publico)');
   chk(nodo(wf, 'Enviar').credentials.httpHeaderAuth.name === 'Evolution apikey Kelvin 0380' && !/apikey/i.test(JSON.stringify(nodo(wf, 'Enviar').parameters.headerParameters)), 'la llave de Evolution va en la credencial, no escrita en el nodo');
 }
 
@@ -2541,6 +2541,37 @@ console.log('=== 46) "NO COBRAR" (Kelvin, 12/12): un retiro que el bot YA public
                              datos: { n_registros: 1, registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 150, datos: { codigos: ['4321'], telefono: '0990000009' } }] } });
   chk(!correr(PICH, { modo: 'real', recientes: [viejo('publicado')] }).envios.some(e => DEST_DE(e.jid)), '(el mismo RST ya publicado SI es repetido: no se publica)');
   chk(correr(PICH, { modo: 'real', recientes: [viejo('anulado')] }).envios.some(e => DEST_DE(e.jid)), 'un RST que se ANULO no hace "repetido": el que lo manda de nuevo se publica');
+}
+
+console.log('=== RST CORREGIDO (Kelvin, 16/12, Julio E): mismo código con OTRO monto = corrección, no repetido ===');
+{
+  const hace = min => new Date(Date.parse(ABIERTO) - min * 60000).toISOString();
+  const RST = monto => ['*pichincha*', 'Luis', 'monto ' + monto + '$', 'C1: 9789', '099 000 0222'].join(SALTO);
+  const viejo = (estado, extra) => Object.assign({ id: 931, mensaje_id: 'MSG300', grupo_jid: GRUPO.grupo_jid, tipo: 'rst', banco: 'Pichincha', estado, grupo_destino: 'PICHINCHA', monto_usd: 300,
+    fecha_mensaje: hace(2), autor_rol: 'cliente', datos: { n_registros: 1, registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 300, datos: { codigos: ['9789'], telefono: '0990000222' } }] } }, extra || {});
+  const SALDO_300 = { saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 300, hoy: [{ tipo: 'pago', forma: 'rst', monto_usd: 300, detalle: 'RST Pichincha', fecha: hace(2), mensaje_id: 'MSG300' }] } };
+  let r = correr(RST(500), Object.assign({ modo: 'real', recientes: [viejo('publicado')] }, SALDO_300));
+  const aPich = r.envios.filter(e => DEST_DE(e.jid) === 'PICHINCHA');
+  chk(aPich.some(e => /Monto: 500\$/.test(e.texto || '')), 'el de 500$ con el mismo código que el de 300$: SÍ se publica en PICHINCHA', '-> ' + JSON.stringify(r.envios.map(e => [e.etapa, String(e.texto || '').slice(0, 60)])));
+  const nc = aPich.find(e => /NO COBRAR/.test(e.texto || ''));
+  chk(!!nc && /300\$/.test(nc.texto) && /corregido/.test(nc.texto) && nc.fila_id === 931 && nc.estado_fila === 'anulado',
+      '...y en PICHINCHA se avisa "NO COBRAR" el de 300$; su fila queda "anulado"', '-> ' + JSON.stringify(nc && [nc.texto, nc.fila_id, nc.estado_fila]));
+  const anul = r.envios.flatMap(e => e.anulaciones || []);
+  chk(anul.some(a => a.mensaje_id === 'MSG300'), '...el pago viejo de 300$ sale del saldo (se anula)', '-> ' + JSON.stringify(anul));
+  chk(r.envios.some(e => (e.movimientos || []).some(m => m.tipo === 'pago' && m.monto_usd === 500)), '...y el de 500$ entra como pago');
+  chk(r.envios.some(e => e.jid === AVISOS && /CORREGIDO/.test(e.texto || '') && /300\$ → 500\$/.test(e.texto || '')), '...en avisos: "mandó CORREGIDO ... 300$ → 500$"');
+  chk(!r.envios.some(e => /MISMO código que uno de/.test(e.texto || '')), '...ya NO sale el aviso de "repetido"');
+  // el mismo monto sigue siendo repetido
+  r = correr(RST(300), { modo: 'real', recientes: [viejo('publicado')] });
+  chk(!r.envios.some(e => DEST_DE(e.jid)) && r.envios.some(e => /MISMO código/.test(e.texto || '')), 'el mismo código con el MISMO monto sigue siendo repetido (no se publica)');
+  // lo habia BORRADO y el bot le pregunto "¿Lo anulamos?": la correccion es la respuesta
+  r = correr(RST(500), Object.assign({ modo: 'real', recientes: [viejo('publicado')], borrPend: { estado: 'pregunta', mensaje_id: 'MSG300' } }, SALDO_300));
+  const cli = r.envios.find(e => e.jid === GRUPO.grupo_jid && /Anulamos el de 300\$ y pasamos el corregido de 500\$/.test(e.texto || ''));
+  chk(!!cli && (cli.redisSet || []).some(x => x.clave === 'borrPend:' + GRUPO.grupo_jid && /usado/.test(x.valor)),
+      'si lo había borrado (pregunta pendiente): al cliente "Anulamos el de 300$ y pasamos el corregido de 500$" y la pregunta se da por contestada', '-> ' + JSON.stringify(r.envios.filter(e => e.jid === GRUPO.grupo_jid).map(e => [e.texto, e.redisSet])));
+  // si el viejo ya estaba anulado, borrarlo despues no pregunta nada
+  r = correr('', { modo: 'real', extra: { borrado: true, id: 'MSG300' }, filaBorrada: viejo('anulado'), rastro: [] });
+  chk(!r.envios.some(e => /lo anulamos/i.test(e.texto || '')), 'borrar despues el viejo que ya quedó anulado: no se le pregunta "¿Lo anulamos?"', '-> ' + JSON.stringify(r.envios.map(e => String(e.texto || '').slice(0, 60))));
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
