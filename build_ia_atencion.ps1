@@ -1771,8 +1771,9 @@ if ((!base.modo || base.modo === 'detal') && historial.length){
 }
 
 // ===== FUERA DE HORARIO: LO QUE EL AGENTE TIENE QUE SABER =====
-const horarioTexto = hor.abierto ? '' : ('HORARIO: ahora estamos CERRADOS (abrimos ' + hor.cuandoAbre + '). Atiende igual, pero esto MANDA sobre las otras reglas: '
-  + 'si pide una cotizacion, COTIZALE NORMAL (con la herramienta, como siempre) y al final agrega una linea aparte: "Estamos cerrados, abrimos ' + hor.cuandoAbre + ' 🕘"; '
+const horarioTexto = hor.abierto ? '' : ('HORARIO: ahora estamos CERRADOS (abrimos ' + hor.cuandoAbre + '). Atiende igual, pero esto MANDA sobre las otras reglas y sobre los ejemplos de abajo: '
+  + 'si pregunta si seguimos trabajando, si estamos abiertos, si hay chance o si seguimos haciendo envios -> NUNCA digas "Sí, seguimos haciendo envíos" ni "Hola, sí"; responde: "Ya por hoy cerramos 🕘 Te puedo cotizar y recibir desde ahora, pero el envío sale ' + hor.cuandoAbre + ' 👍"; '
+  + 'si pide una cotizacion, COTIZALE NORMAL (con la herramienta, como siempre) y al final agrega una linea aparte: "Ya por hoy cerramos 🕘 Si deseas depositar desde ahora, el envío sale ' + hor.cuandoAbre + ' 👍"; '
   + 'si pide la cuenta para depositar, dasela igual (la del dia) y agrega "El depósito se procesa ' + hor.cuandoAbre + ' 👍"; '
   + 'si es una queja o necesita un asesor: "Un asesor te contacta ' + hor.cuandoAbre + '".');
 
@@ -2403,8 +2404,8 @@ Ejemplos (cliente -> tu):
 - "Buen provecho" -> "Igualmente 🙌"
 - "Bendiciones" / "feliz dia" -> "Igualmente, bendiciones 🙏"
 - "Buenas noches, disculpe la hora" -> "Buenas noches, tranquilo. ¿En qué puedo ayudarle?"
-- "Hola, estan abiertos?" -> "Hola, sí 👋 ¿En qué puedo ayudarle hoy?"
-- "Ya no esta haciendo envios?" / "Siguen haciendo envios?" -> "Sí, seguimos haciendo envíos 👍 ¿Cuánto vas a enviar?" (NO lo mandes al asesor)
+- "Hola, estan abiertos?" -> (SOLO si estamos abiertos; si arriba dice CERRADOS manda la regla HORARIO) "Hola, sí 👋 ¿En qué puedo ayudarle hoy?"
+- "Ya no esta haciendo envios?" / "Siguen haciendo envios?" / "Me da chance?" -> (SOLO si estamos abiertos; si arriba dice CERRADOS responde que ya cerramos por hoy, que le puedes cotizar y recibir pero el envío sale en la apertura) "Sí, seguimos haciendo envíos 👍 ¿Cuánto vas a enviar?" (NO lo mandes al asesor)
 - "Que tasa hay hoy pa Colombia?" -> "¿Desde dónde envías y cuánto? Así te cotizo exacto."
 - "Cuenta pa Ecuador" -> (solo la cuenta del dia, tal cual, sin nada mas)
 - "Pasame la cuenta" (numero de Ecuador, no dijo el pais) -> "Te paso la cuenta de Ecuador 👇" y la cuenta del dia
