@@ -187,6 +187,15 @@ $HORAS_RESPALDO_TASAS = 3
 $HORAS_RESPALDO_CUENTAS = 24
 $VIGILAR_MONTO_WORKFLOW_ID = '5GUqzdpeeJBttqgd'
 
+# REGISTRO DE CLIENTES NUEVOS (pedido de Kelvin, 15/12): un numero que NO esta en la lista del detal y que
+# escribe por PRIMERA vez se le pasa al workflow "Bot JK - Registro de Clientes Nuevos" (build_registro_nuevos.ps1):
+# revisa la cedula y el telefono de quien lo recomendo, le avisa a Kelvin para aprobar y le recuerda los requisitos.
+# El "si"/"no" de Kelvin citando el aviso en "Notificaciones Clientes" tambien va a ese workflow.
+# Sin id (o con $false) el bot sigue como antes: a un numero que no esta en la lista no le hace nada.
+$REGISTRO_CLIENTES_NUEVOS = $true
+$REGISTRO_WORKFLOW_ID = 'XuLIV3wM6In0n8GF'
+$REGISTRO_ACTIVO = [bool]($REGISTRO_CLIENTES_NUEVOS -and $REGISTRO_WORKFLOW_ID)
+
 # Horario de atencion (hora de Ecuador). Igual que el workflow de apertura y cierre: lunes a sabado
 # de 9:00 a 18:00 y domingo de 10:00 a 14:00. Fuera de horario el bot atiende igual, pero una
 # operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en Supabase y la
@@ -1469,6 +1478,8 @@ const MINUTOS_PAUSA = __MINUTOS_PAUSA__;
 const HORAS_PAUSA_MANUAL = __HORAS_PAUSA_MANUAL__;
 const MINUTOS_ENTRE_AVISOS = __MINUTOS_ENTRE_AVISOS__;
 const PALABRAS_AVISO = __PALABRAS_AVISO__;
+const REGISTRO_NUEVOS = __REGISTRO_NUEVOS__;
+const GRUPO_AVISOS_REG = '__GRUPO_AVISOS_REG__';
 
 // OJO: el mensaje NO viene en $input. Antes de este nodo hay varias consultas a Supabase y
 // a Redis, y esos nodos devuelven SUS filas: eso es lo que trae $input aca. El mensaje de
@@ -1557,6 +1568,24 @@ if (esGrupo && GRUPOS_DEL_DETAL.indexOf(jid) === -1){
   let grupoMayor = null;
   try { grupoMayor = $('Grupos Mayor').all().map(i => i.json).find(g => g && g.grupo_jid === jid && g.activo !== false) || null; } catch(e){}
   if (grupoMayor) return [{ json: { accionPausa: 'mayor', grupo: grupoMayor, data: dat } }];
+}
+
+// ===== REGISTRO DE CLIENTES NUEVOS: KELVIN APRUEBA (15/12) =====
+// Kelvin cita en "Notificaciones Clientes" el aviso de un cliente nuevo con "si" o "no". Solo cuenta si lo
+// citado ES un aviso de cliente nuevo: eso lo dice Redis (regNuevoAviso:<id del aviso>), igual que la entrega
+// del comprobante. Solo Kelvin (fromMe, escrito a mano): la operadora no aprueba clientes.
+if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === true && !loEscribioElBot){
+  let regAviso = '';
+  try { regAviso = String($('Redis Leer Registro Aviso').first().json.registroAviso || ''); } catch(e){}
+  if (regAviso){
+    let stz = '';
+    try {
+      const m0 = dat.message || {};
+      const ctx0 = dat.contextInfo || (m0.extendedTextMessage && m0.extendedTextMessage.contextInfo) || {};
+      stz = String(ctx0.stanzaId || '');
+    } catch(e){}
+    if (stz) return [{ json: { accionPausa: 'registro', modo: 'aprobar', stanzaId: stz, texto: texto.slice(0, 100) } }];
+  }
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====
@@ -1744,7 +1773,45 @@ if (permitidos === null){
     if (permitidos.some(n => mismoNumero(j, n))) pasan.push(it);
   }
 }
-if (!pasan.length) return [];
+if (!pasan.length){
+  // ===== REGISTRO DE CLIENTES NUEVOS (15/12) =====
+  // No esta en la lista del detal. Si puede ser un cliente NUEVO, se le pasa al workflow "Bot JK - Registro de
+  // Clientes Nuevos", que decide (ahi se revisa que el chat no tenga mensajes de antes). Aqui solo se descarta
+  // lo que seguro no es: grupos, varios mensajes juntos, los numeros del mayor (clientes, operadores, operadoras),
+  // los que ya se revisaron (no son nuevos, Kelvin dijo que no, o ya se aprobaron) y una lista sospechosamente
+  // corta (si la tabla vino casi vacia, algo anda mal: mejor no escribirle a nadie).
+  if (REGISTRO_NUEVOS && !SOLO_ESTOS.length && permitidos && permitidos.length >= 10 && !esGrupo && !llave.fromMe && entran.length === 1){
+    let est = null;
+    try { const r = $('Redis Leer Registro').first().json.registroEstado; est = r ? ((typeof r === 'string') ? JSON.parse(r) : r) : null; } catch(e){ est = null; }
+    const alt = String(llave.remoteJidAlt || '');
+    let delMayor = false;
+    try {
+      for (const g of $('Grupos Mayor').all().map(i => i.json || {})){
+        for (const c of ['cliente_whatsapp', 'operador_extra_whatsapp', 'operadora_whatsapp', 'operadores_caja']){
+          const v = g[c];
+          const lista = Array.isArray(v) ? v : String(v || '').split(',');
+          if (lista.some(n => mismoNumero(jid, n) || (alt && mismoNumero(alt, n)))) delMayor = true;
+        }
+      }
+    } catch(e){}
+    if (!delMayor && !(est && (est.no || est.hecho))){
+      const docImg = msg.documentMessage && /^image\//.test(String(msg.documentMessage.mimetype || ''));
+      const vcards = [];
+      if (msg.contactMessage && msg.contactMessage.vcard) vcards.push(String(msg.contactMessage.vcard));
+      if (msg.contactsArrayMessage && Array.isArray(msg.contactsArrayMessage.contacts)){
+        for (const c of msg.contactsArrayMessage.contacts) if (c && c.vcard) vcards.push(String(c.vcard));
+      }
+      const tipo = (msg.imageMessage || docImg) ? 'imagen'
+        : (msg.audioMessage ? 'audio' : (vcards.length ? 'contacto' : (texto ? 'texto' : 'otro')));
+      const caption = String((msg.imageMessage && msg.imageMessage.caption) || (msg.documentMessage && msg.documentMessage.caption) || '');
+      return [{ json: { accionPausa: 'registro', modo: 'mensaje', jid, alt,
+        msgId: String(llave.id || ''), ts: Number(dat.messageTimestamp) || 0, tipo,
+        texto: (texto || caption).slice(0, 500), vcards: vcards.slice(0, 5).map(v => v.slice(0, 1000)),
+        pushName: String(dat.pushName || '').slice(0, 60) } }];
+    }
+  }
+  return [];
+}
 
 // ===== 4) LA PAUSA =====
 // Llego hasta aca: el bot le habria contestado. Si Kelvin esta atendiendo ese chat, no lo
@@ -1783,6 +1850,8 @@ $soloEstosCode = $soloEstosCode.Replace('__MINUTOS_PAUSA__', [string]$MINUTOS_PA
 $soloEstosCode = $soloEstosCode.Replace('__HORAS_PAUSA_MANUAL__', [string]$HORAS_PAUSA_MANUAL)
 $soloEstosCode = $soloEstosCode.Replace('__MINUTOS_ENTRE_AVISOS__', [string]$MINUTOS_ENTRE_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS)
+$soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
+$soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
 $GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)
 # .Replace() literal, NO -replace: el codigo de arriba trae $ y llaves que -replace
@@ -3034,7 +3103,9 @@ $nodes = @(
       # SIEMPRE la ultima: los indices de las salidas de arriba no pueden cambiar.
       @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-mayor'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'mayor'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'mayor' },
       # La operadora pidio verificar los datos de una cuenta (23/11). Despues de 'mayor', por lo mismo.
-      @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-verificar'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'verificar'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'verificar' }
+      @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-verificar'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'verificar'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'verificar' },
+      # Registro de clientes nuevos (15/12): un numero nuevo o el "si"/"no" de Kelvin. Al final, por lo mismo.
+      @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-registro'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'registro'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'registro' }
     ) } }
     id = 'd0e1f2a3-0000-4b00-9000-routerpausa01'; name = 'Router Pausa'; type = 'n8n-nodes-base.switch'; typeVersion = 3.2; position = @(-150,-20)
   },
@@ -3112,6 +3183,32 @@ $nodes = @(
   }
 )
 
+if ($REGISTRO_ACTIVO) {
+  $nodes += [ordered]@{
+    # Registro de clientes nuevos (15/12): el estado del numero (ya revisado / aprobado / rechazado), para no
+    # llamar al workflow de registro con cada mensaje de un contacto que ya se sabe que no es nuevo.
+    parameters = @{ operation = 'get'; key = "={{ 'regNuevo:' + (((`$('Webhook Evolution API').first().json.body.data || {}).key || {}).remoteJid || '') }}"; keyType = 'string'; propertyName = 'registroEstado'; options = @{} }
+    id = 'c4d5e6f7-0100-4a00-8a00-botleerreg01'; name = 'Redis Leer Registro'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-540)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
+    credentials = $redisCred
+  }
+  $nodes += [ordered]@{
+    # ¿Lo que cito Kelvin es un aviso de cliente nuevo? (regNuevoAviso:<id del mensaje citado>)
+    parameters = @{ operation = 'get'; key = "={{ 'regNuevoAviso:' + (function(){ const d = `$('Webhook Evolution API').first().json.body.data || {}; const m = d.message || {}; const c = d.contextInfo || (m.extendedTextMessage && m.extendedTextMessage.contextInfo) || {}; return c.stanzaId || 'nada'; })() }}"; keyType = 'string'; propertyName = 'registroAviso'; options = @{} }
+    id = 'c4d5e6f7-0101-4a00-8a00-botleerreg02'; name = 'Redis Leer Registro Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-660)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
+    credentials = $redisCred
+  }
+  $nodes += [ordered]@{
+    # Le pasa el numero nuevo (o el "si"/"no" de Kelvin) al workflow "Bot JK - Registro de Clientes Nuevos" sin esperarlo.
+    parameters = @{ source = 'database'; workflowId = @{ __rl = $true; value = $REGISTRO_WORKFLOW_ID; mode = 'id' }
+                    workflowInputs = @{ mappingMode = 'defineBelow'; value = @{}; matchingColumns = @(); schema = @(); attemptToConvertTypes = $false; convertFieldsToString = $true }
+                    mode = 'once'; options = @{ waitForSubWorkflow = $false } }
+    id = 'c4d5e6f7-0102-4a00-8a00-botregistro1'; name = 'Registro Clientes Nuevos'; type = 'n8n-nodes-base.executeWorkflow'; typeVersion = 1.3; position = @(60,-660)
+    onError = 'continueRegularOutput'
+  }
+}
+
 $connections = [ordered]@{
   'Webhook Evolution API'  = @{ main = @( ,@( @{ node='Clientes Detal Permitidos'; type='main'; index=0 } ) ) }
   'Clientes Detal Permitidos' = @{ main = @( ,@( @{ node='Perfiles Detal App'; type='main'; index=0 } ) ) }
@@ -3132,6 +3229,14 @@ $connections = [ordered]@{
       @( ,@( @{ node='Ejecutar Operadoras';   type='main'; index=0 } ) )
     ) }
   'Es mensaje de cliente?' = @{ main = @( ,@( @{ node='Ejecutar Debounce'; type='main'; index=0 } ) ) }
+}
+if ($REGISTRO_ACTIVO) {
+  # Redis Leer Aviso -> Redis Leer Registro -> Redis Leer Registro Aviso -> Solo Estos Numeros
+  $connections['Redis Leer Aviso'] = @{ main = @( ,@( @{ node='Redis Leer Registro'; type='main'; index=0 } ) ) }
+  $connections['Redis Leer Registro'] = @{ main = @( ,@( @{ node='Redis Leer Registro Aviso'; type='main'; index=0 } ) ) }
+  $connections['Redis Leer Registro Aviso'] = @{ main = @( ,@( @{ node='Solo Estos Numeros'; type='main'; index=0 } ) ) }
+  # Salida 8 del Router Pausa ('registro').
+  $connections['Router Pausa'].main += ,@( @{ node='Registro Clientes Nuevos'; type='main'; index=0 } )
 }
 
 $body = [ordered]@{ name = 'Bot WhatsApp CAMBIOS JK'; nodes = $nodes; connections = $connections; settings = @{ executionOrder = 'v1' } }

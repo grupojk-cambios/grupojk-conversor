@@ -1,0 +1,2023 @@
+{
+    "name":  "Bot JK - Registro de Clientes Nuevos",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "color":  4,
+                                         "content":  "## Registro de Clientes Nuevos\n\nLo llama el bot con cada mensaje de un número que **no** está en *clientes_bot_detal*.\n\n1. Solo actúa si ese chat **nunca** había tenido mensajes (a contactos viejos no les dice nada).\n2. **Foto** → la IA ve si es una cédula y lee el nombre. **Teléfono** → busca si quien lo recomendó es cliente.\n3. Con foto + teléfono → **aviso a Kelvin** en *Notificaciones Clientes*. Kelvin cita con **sí** (lo agrega y el bot lo saluda) o **no**.\n4. A los **15 min**, si falta algo y Kelvin no le escribió → le recuerda los requisitos **una vez**.\n\nModo: **ensayo** (en ensayo no le escribe al cliente ni toca Supabase; todo sale como vista previa en el grupo).",
+                                         "width":  640,
+                                         "height":  420
+                                     },
+                      "id":  "c4d5e6f7-0000-4a00-8a00-regnota00001",
+                      "name":  "Nota",
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -60,
+                                       -800
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "inputSource":  "passthrough"
+                                     },
+                      "id":  "c4d5e6f7-0001-4a00-8a00-regtrigger01",
+                      "name":  "Cuando lo Llama el Bot",
+                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       0,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.modo === \u0027aprobar\u0027 }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0002-4a00-8a00-regesaprob01",
+                      "name":  "Es Aprobar?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       220,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevo:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "estado",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0003-4a00-8a00-regleerest01",
+                      "name":  "Redis Leer Estado",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       440,
+                                       200
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Que hacer con este mensaje de un numero que no esta en la lista del detal.\n//   - ya se reviso y NO es nuevo (o Kelvin dijo que no, o ya se aprobo): nada.\n//   - ya esta registrandose: procesar lo que mando (foto / telefono).\n//   - primera vez que se ve: revisar el historial del chat en Evolution.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nif (!ent.jid) return [];\nconst estado = leerJson(\u0027Redis Leer Estado\u0027, \u0027estado\u0027);\nif (estado \u0026\u0026 (estado.no || estado.hecho)) return [];\nif (estado \u0026\u0026 estado.inicio) return [{ json: { paso: \u0027procesar\u0027 } }];\nreturn [{ json: { paso: \u0027historia\u0027 } }];"
+                                     },
+                      "id":  "c4d5e6f7-0004-4a00-8a00-regdecpaso01",
+                      "name":  "Decidir Paso",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       660,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+
+                                                     },
+                                         "rules":  {
+                                                       "values":  [
+                                                                      {
+                                                                          "outputKey":  "historia",
+                                                                          "renameOutput":  true,
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "typeValidation":  "loose",
+                                                                                                             "leftValue":  "",
+                                                                                                             "caseSensitive":  true
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "operator":  {
+                                                                                                                                     "operation":  "equals",
+                                                                                                                                     "type":  "string"
+                                                                                                                                 },
+                                                                                                                    "rightValue":  "historia",
+                                                                                                                    "id":  "r-historia",
+                                                                                                                    "leftValue":  "={{ $json.paso }}"
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         }
+                                                                      },
+                                                                      {
+                                                                          "outputKey":  "procesar",
+                                                                          "renameOutput":  true,
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "typeValidation":  "loose",
+                                                                                                             "leftValue":  "",
+                                                                                                             "caseSensitive":  true
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "operator":  {
+                                                                                                                                     "operation":  "equals",
+                                                                                                                                     "type":  "string"
+                                                                                                                                 },
+                                                                                                                    "rightValue":  "procesar",
+                                                                                                                    "id":  "r-procesar",
+                                                                                                                    "leftValue":  "={{ $json.paso }}"
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         }
+                                                                      }
+                                                                  ]
+                                                   }
+                                     },
+                      "id":  "c4d5e6f7-0005-4a00-8a00-regporsigue1",
+                      "name":  "Por Donde Sigue",
+                      "type":  "n8n-nodes-base.switch",
+                      "typeVersion":  3.2,
+                      "position":  [
+                                       880,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/findMessages/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ where: { key: { remoteJid: $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid } }, page: 1, offset: 100 }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0006-4a00-8a00-reghistor001",
+                      "name":  "Buscar Historial",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1100,
+                                       200
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/findMessages/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ where: { key: { remoteJid: ($(\u0027Cuando lo Llama el Bot\u0027).first().json.alt || $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid) } }, page: 1, offset: 100 }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0007-4a00-8a00-reghistor002",
+                      "name":  "Buscar Historial Telefono",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1320,
+                                       200
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Es NUEVO solo si el chat no tiene NINGUN mensaje de antes de los ultimos 15 min (ni en el chat del\n// LID ni en el del telefono). Si Evolution no contesto, se toma como NO nuevo: mejor callar que escribirle\n// \"pase los requisitos\" a un amigo o a un proveedor.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nconst MIN_VIEJO = 15;\nconst tsMsg = Number(ent.ts) ? Number(ent.ts) * 1000 : Date.now();\nconst corte = tsMsg - MIN_VIEJO * 60000;\nlet nuevo = true, motivo = \u0027\u0027;\nfor (const nodo of [\u0027Buscar Historial\u0027, \u0027Buscar Historial Telefono\u0027]){\n  let r = null;\n  try { r = $(nodo).first().json; } catch(e){ r = null; }\n  const m = r \u0026\u0026 r.messages;\n  if (!m || !Array.isArray(m.records)){ nuevo = false; motivo = \u0027no se pudo leer el historial\u0027; break; }\n  if (Number(m.total || 0) \u003e m.records.length){ nuevo = false; motivo = \u0027chat con muchos mensajes\u0027; break; }\n  if (m.records.some(x =\u003e Number(x.messageTimestamp) * 1000 \u003c corte)){ nuevo = false; motivo = \u0027ya tenía chat\u0027; break; }\n}\nconst estado = nuevo\n  ? { inicio: tsMsg, pushName: String(ent.pushName || \u0027\u0027).slice(0, 60), jid: ent.jid, alt: ent.alt || \u0027\u0027 }\n  : { no: true, motivo };\nreturn [{ json: { nuevo, guardar: JSON.stringify(estado), ttl: nuevo ? 604800 : 2592000 } }];"
+                                     },
+                      "id":  "c4d5e6f7-0008-4a00-8a00-regesnuevo01",
+                      "name":  "Es Nuevo?",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1540,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $json.guardar }}",
+                                         "expire":  true,
+                                         "ttl":  "={{ $json.ttl }}",
+                                         "keyType":  "string",
+                                         "key":  "={{ \u0027regNuevo:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "operation":  "set"
+                                     },
+                      "id":  "c4d5e6f7-0009-4a00-8a00-regguarest01",
+                      "name":  "Guardar Estado",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1760,
+                                       200
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $(\u0027Es Nuevo?\u0027).first().json.nuevo }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0010-4a00-8a00-regsinuevo01",
+                      "name":  "Seguir Si Es Nuevo",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1980,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Que trae el mensaje: una FOTO (puede ser la cedula) y/o TELEFONOS (el de quien lo recomendo).\n// Un telefono = 9 a 15 digitos (con espacios, guiones o +). El propio numero del cliente no cuenta.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nconst propios = [ult9(ent.jid), ult9(ent.alt)].filter(Boolean);\nconst numeros = [];\nfunction agregar(n){\n  const d = digitos(n);\n  if (d.length \u003c 9 || d.length \u003e 15) return;\n  if (propios.indexOf(d.slice(-9)) !== -1) return;\n  if (numeros.some(x =\u003e x.slice(-9) === d.slice(-9))) return;\n  numeros.push(d);\n}\nconst texto = String(ent.texto || \u0027\u0027);\nfor (const m of (texto.match(/\\+?\\d[\\d\\s().\\-]{7,20}\\d/g) || [])) agregar(m);\nfor (const v of (Array.isArray(ent.vcards) ? ent.vcards : [])){\n  const s = String(v || \u0027\u0027);\n  for (const m of (s.match(/waid=(\\d+)/gi) || [])) agregar(m);\n  for (const m of (s.match(/TEL[^:\\n]*:([+\\d\\s\\-()]+)/gi) || [])) agregar(m.split(\u0027:\u0027).pop());\n}\nreturn [{ json: { tieneFoto: ent.tipo === \u0027imagen\u0027, numeros } }];"
+                                     },
+                      "id":  "c4d5e6f7-0011-4a00-8a00-regleermsg01",
+                      "name":  "Leer Mensaje",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2200,
+                                       200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.tieneFoto }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0012-4a00-8a00-regtraefoto1",
+                      "name":  "Trae Foto?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2420,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoCed:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "cedula",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0013-4a00-8a00-regcedantes1",
+                      "name":  "Redis Leer Cedula Antes",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2640,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ message: { key: { id: $(\u0027Cuando lo Llama el Bot\u0027).first().json.msgId } }, convertToMp4: false }) }}",
+                                         "options":  {
+                                                         "timeout":  60000
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0014-4a00-8a00-regdescfoto1",
+                      "name":  "Descargar Foto",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2860,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// El base64 de Evolution -\u003e binario para que la IA mire la foto.\nconst b64 = $json.base64;\nif (!b64) return [];\nreturn [{ json: {}, binary: { data: { data: b64, mimeType: $json.mimetype || \u0027image/jpeg\u0027, fileName: \u0027foto.jpg\u0027 } } }];"
+                                     },
+                      "id":  "c4d5e6f7-0015-4a00-8a00-regfotobin01",
+                      "name":  "Foto a Binario",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       3080,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "image",
+                                         "operation":  "analyze",
+                                         "inputType":  "base64",
+                                         "binaryPropertyName":  "data",
+                                         "modelId":  {
+                                                         "__rl":  true,
+                                                         "mode":  "list",
+                                                         "value":  "gpt-4o-mini",
+                                                         "cachedResultName":  "gpt-4o-mini"
+                                                     },
+                                         "text":  "Esta foto la envio por WhatsApp una persona que quiere ser cliente nuevo de una casa de cambio; le pidieron la foto de su cedula. Di si es un DOCUMENTO DE IDENTIDAD de una persona (cedula, pasaporte, DNI, carnet de extranjeria, licencia de conducir), de frente o de reverso. Responde SOLO en JSON valido sin texto extra: {\"es_documento\": true|false, \"tipo\": \"cedula de Ecuador|cedula de Venezuela|pasaporte|DNI|otro documento\", \"primer_nombre\": \"SOLO el primer nombre de la persona; si no se ve, no visible\", \"primer_apellido\": \"SOLO el primer apellido; si no se ve, no visible\", \"motivo\": \"si NO es documento, que es en 3 a 6 palabras\"}. OJO: en la cedula de Ecuador el campo APELLIDOS Y NOMBRES trae primero los 2 apellidos y despues los nombres (PEREZ LOPEZ MARIA JOSE: primer apellido PEREZ, primer nombre MARIA); en la de Venezuela vienen separados APELLIDOS y NOMBRES. NO escribas el numero del documento.",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0016-4a00-8a00-regleercedu1",
+                      "name":  "Leer Cedula",
+                      "type":  "@n8n/n8n-nodes-langchain.openAi",
+                      "typeVersion":  1.8,
+                      "position":  [
+                                       3300,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "openAiApi":  {
+                                                            "id":  "44lRGIyEnSk1lMc5",
+                                                            "name":  "cambios jk para n8n"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Lo que la IA leyo de la foto. Si ya habia una cedula BUENA y esta foto no lo es (otra captura), se queda la buena.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nlet raw = \u0027\u0027;\ntry { const j = $(\u0027Leer Cedula\u0027).first().json; raw = j.content || j.text || \u0027\u0027; } catch(e){}\nlet nueva = { ok: false, motivo: \u0027no se pudo leer la foto\u0027 };\ntry {\n  const o = JSON.parse(String(raw).replace(/```json/gi, \u0027\u0027).replace(/```/g, \u0027\u0027).trim());\n  // Kelvin (15/12): se guarda PRIMER nombre + PRIMER apellido (\"Maria Perez\"), como lo anota el en la lista.\n  const limpia = s =\u003e String(s || \u0027\u0027).trim().split(/\\s+/)[0] || \u0027\u0027;\n  const titulo = s =\u003e s.toLowerCase().replace(/(^|[\\s-])(\\p{L})/gu, (m, a, b) =\u003e a + b.toUpperCase());\n  const pn = limpia(o.primer_nombre), pa = limpia(o.primer_apellido);\n  const valido = s =\u003e s \u0026\u0026 !/^no$|visible/i.test(s);\n  const nombre = (valido(pn) \u0026\u0026 valido(pa)) ? titulo(pn + \u0027 \u0027 + pa) : \u0027\u0027;\n  nueva = {\n    ok: o.es_documento === true,\n    tipo: String(o.tipo || \u0027\u0027).slice(0, 40),\n    nombre: (nombre \u0026\u0026 !/no visible/i.test(nombre)) ? nombre.slice(0, 80) : \u0027\u0027,\n    motivo: String(o.motivo || \u0027\u0027).slice(0, 80)\n  };\n} catch(e){}\nnueva.ts = Date.now();\nconst antes = leerJson(\u0027Redis Leer Cedula Antes\u0027, \u0027cedula\u0027);\nconst queda = (antes \u0026\u0026 antes.ok \u0026\u0026 !nueva.ok) ? antes : nueva;\nreturn [{ json: { guardar: JSON.stringify(queda) } }];"
+                                     },
+                      "id":  "c4d5e6f7-0017-4a00-8a00-regguarced01",
+                      "name":  "Guardar Cedula",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       3520,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $json.guardar }}",
+                                         "expire":  true,
+                                         "ttl":  604800,
+                                         "keyType":  "string",
+                                         "key":  "={{ \u0027regNuevoCed:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "operation":  "set"
+                                     },
+                      "id":  "c4d5e6f7-0018-4a00-8a00-regredced001",
+                      "name":  "Redis Guardar Cedula",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3740,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ ($json.numeros || []).length \u003e 0 }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0019-4a00-8a00-regtraenum01",
+                      "name":  "Trae Numero?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2420,
+                                       760
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoRec:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "recomienda",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0020-4a00-8a00-regrecantes1",
+                      "name":  "Redis Leer Recomendador Antes",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2640,
+                                       760
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "clientes_bot_detal",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row"
+                                     },
+                      "id":  "c4d5e6f7-0021-4a00-8a00-regclidetal1",
+                      "name":  "Clientes Detal",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2860,
+                                       760
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "perfiles_detal",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row"
+                                     },
+                      "id":  "c4d5e6f7-0022-4a00-8a00-regperfdet01",
+                      "name":  "Perfiles Detal",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3080,
+                                       760
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "grupos_mayor",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row"
+                                     },
+                      "id":  "c4d5e6f7-0023-4a00-8a00-reggrupmay01",
+                      "name":  "Grupos Mayor",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3300,
+                                       760
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ¿El telefono que mando es de un cliente? Se compara por los ultimos 9 digitos (asi \"0991234567\" y\n// \"593991234567\" son el mismo). Listas: clientes_bot_detal, perfiles_detal y los grupos del mayor.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nlet numeros = [];\ntry { numeros = $(\u0027Leer Mensaje\u0027).first().json.numeros || []; } catch(e){}\nif (!numeros.length) return [];\nconst conocidos = [];\nfunction cargar(nodo, campos, origen){\n  let items = [];\n  try { items = $(nodo).all(); } catch(e){ return; }\n  for (const it of items){\n    const f = (it \u0026\u0026 it.json) || {};\n    if (f.activo === false) continue;\n    for (const c of campos){\n      for (const n of String(f[c] || \u0027\u0027).split(\u0027,\u0027)){\n        const u = ult9(n);\n        if (u.length === 9) conocidos.push({ u, nombre: String(f.nombre || f.nombre_completo || \u0027\u0027).trim(), origen });\n      }\n    }\n  }\n}\ncargar(\u0027Clientes Detal\u0027, [\u0027whatsapp\u0027], \u0027detal\u0027);\ncargar(\u0027Perfiles Detal\u0027, [\u0027whatsapp\u0027], \u0027app\u0027);\ncargar(\u0027Grupos Mayor\u0027, [\u0027cliente_whatsapp\u0027, \u0027operador_extra_whatsapp\u0027], \u0027mayor\u0027);\nlet elegido = null;\nfor (const n of numeros){\n  const k = conocidos.find(c =\u003e c.u === n.slice(-9));\n  if (k){ elegido = { numero: n, conocido: true, nombre: k.nombre, origen: k.origen }; break; }\n}\nif (!elegido) elegido = { numero: numeros[0], conocido: false, nombre: \u0027\u0027, origen: \u0027\u0027 };\nelegido.ts = Date.now();\nconst antes = leerJson(\u0027Redis Leer Recomendador Antes\u0027, \u0027recomienda\u0027);\nconst queda = (antes \u0026\u0026 antes.conocido \u0026\u0026 !elegido.conocido) ? antes : elegido;\nreturn [{ json: { guardar: JSON.stringify(queda) } }];"
+                                     },
+                      "id":  "c4d5e6f7-0024-4a00-8a00-regbuscrec01",
+                      "name":  "Buscar Recomendador",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       3520,
+                                       760
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $json.guardar }}",
+                                         "expire":  true,
+                                         "ttl":  604800,
+                                         "keyType":  "string",
+                                         "key":  "={{ \u0027regNuevoRec:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "operation":  "set"
+                                     },
+                      "id":  "c4d5e6f7-0025-4a00-8a00-regredrec001",
+                      "name":  "Redis Guardar Recomendador",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3740,
+                                       760
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoCed:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "cedula",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0026-4a00-8a00-regleerced01",
+                      "name":  "Redis Leer Cedula",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3960,
+                                       640
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoRec:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "recomienda",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0027-4a00-8a00-regleerrec01",
+                      "name":  "Redis Leer Recomendador",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4180,
+                                       640
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Con foto + telefono ya se le avisa a Kelvin para que apruebe (aunque algo no este bien: el aviso lo dice).\n// Se avisa UNA vez por cada combinacion (cedula ok/no, recomendador conocido/no): si despues manda una\n// cedula buena, sale otro aviso con lo nuevo.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nconst ced = leerJson(\u0027Redis Leer Cedula\u0027, \u0027cedula\u0027);\nconst rec = leerJson(\u0027Redis Leer Recomendador\u0027, \u0027recomienda\u0027);\nif (!ced || !rec) return [];\nlet estado = leerJson(\u0027Redis Leer Estado\u0027, \u0027estado\u0027);\nif (!estado){ try { estado = JSON.parse($(\u0027Es Nuevo?\u0027).first().json.guardar); } catch(e){ estado = {}; } }\nif (estado \u0026\u0026 (estado.no || estado.hecho)) return [];\nconst nombre = (ced.ok \u0026\u0026 ced.nombre) ? ced.nombre : (estado.pushName || ent.pushName || \u0027Sin nombre\u0027);\nconst lineaCed = ced.ok\n  ? (\u0027✅ Se ve bien\u0027 + (ced.tipo ? \u0027 (\u0027 + ced.tipo + \u0027)\u0027 : \u0027\u0027))\n  : (\u0027⚠️ No parece una cédula\u0027 + (ced.motivo ? \u0027 (\u0027 + ced.motivo + \u0027)\u0027 : \u0027\u0027));\nconst lineaRec = rec.conocido\n  ? (\u0027+\u0027 + rec.numero + \u0027 ✅ es cliente\u0027 + (rec.nombre ? \u0027: \u0027 + rec.nombre : \u0027\u0027) + (rec.origen ? \u0027 (\u0027 + rec.origen + \u0027)\u0027 : \u0027\u0027))\n  : (\u0027+\u0027 + rec.numero + \u0027 ⚠️ NO está en mis listas de clientes\u0027);\nconst aviso = (MODO === \u0027ensayo\u0027 ? \u0027🧪 ENSAYO (registro de clientes nuevos)\\n\\n\u0027 : \u0027\u0027)\n  + \u0027🆕 *CLIENTE NUEVO PARA APROBAR*\\n\\n\u0027\n  + \u0027Nombre: \u0027 + nombre + \u0027\\n\u0027\n  + \u0027WhatsApp: \u0027 + telefonoDe(ent.jid, ent.alt) + (estado.pushName ? \u0027 (en WhatsApp: \u0027 + estado.pushName + \u0027)\u0027 : \u0027\u0027) + \u0027\\n\u0027\n  + \u0027Cédula: \u0027 + lineaCed + \u0027\\n\u0027\n  + \u0027Recomendado por: \u0027 + lineaRec + \u0027\\n\\n\u0027\n  + \u0027Cita este mensaje con *sí* para agregarlo y que el bot lo atienda, o con *no* para dejarlo.\u0027\n  + (MODO === \u0027ensayo\u0027 ? \u0027\\n(En ensayo el \"sí\" solo te dice lo que haría: no agrego nada ni le escribo.)\u0027 : \u0027\u0027);\nconst info = { jid: ent.jid, alt: ent.alt || \u0027\u0027, nombre, telefono: telefonoDe(ent.jid, ent.alt) };\nreturn [{ json: {\n  claveAvisado: \u0027regNuevoAvisado:\u0027 + ent.jid + \u0027:\u0027 + (ced.ok ? 1 : 0) + (rec.conocido ? 1 : 0),\n  aviso, avisoJson: JSON.stringify(info)\n} }];"
+                                     },
+                      "id":  "c4d5e6f7-0028-4a00-8a00-regrevcomp01",
+                      "name":  "Revisar Completo",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       4400,
+                                       640
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "ttl":  604800,
+                                         "operation":  "incr",
+                                         "key":  "={{ $json.claveAvisado }}",
+                                         "expire":  true
+                                     },
+                      "id":  "c4d5e6f7-0029-4a00-8a00-regcontavi01",
+                      "name":  "Contar Aviso",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4620,
+                                       640
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ Number($json[Object.keys($json).find(k =\u003e k.indexOf(\u0027regNuevo\u0027) === 0)]) === 1 }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0030-4a00-8a00-regprimavi01",
+                      "name":  "Primer Aviso?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4840,
+                                       640
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $(\u0027Revisar Completo\u0027).first().json.aviso }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "120363413942097019@g.us"
+                                     },
+                      "id":  "c4d5e6f7-0031-4a00-8a00-regavisakel1",
+                      "name":  "Avisar a Kelvin",
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       5060,
+                                       640
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $(\u0027Revisar Completo\u0027).first().json.avisoJson }}",
+                                         "expire":  true,
+                                         "ttl":  604800,
+                                         "keyType":  "string",
+                                         "key":  "={{ \u0027regNuevoAviso:\u0027 + (($json.key \u0026\u0026 $json.key.id) || ($json.data \u0026\u0026 $json.data.key \u0026\u0026 $json.data.key.id) || \u0027nada\u0027) }}",
+                                         "operation":  "set"
+                                     },
+                      "id":  "c4d5e6f7-0032-4a00-8a00-reganotavi01",
+                      "name":  "Anotar Aviso",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       5280,
+                                       640
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "ttl":  604800,
+                                         "operation":  "incr",
+                                         "key":  "={{ \u0027regNuevoReloj:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "expire":  true
+                                     },
+                      "id":  "c4d5e6f7-0033-4a00-8a00-regcontrel01",
+                      "name":  "Contar Reloj",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2200,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ Number($json[Object.keys($json).find(k =\u003e k.indexOf(\u0027regNuevo\u0027) === 0)]) === 1 }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0034-4a00-8a00-regprimrel01",
+                      "name":  "Primer Reloj?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2420,
+                                       1100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "amount":  15,
+                                         "resume":  "timeInterval",
+                                         "unit":  "minutes"
+                                     },
+                      "id":  "c4d5e6f7-0035-4a00-8a00-regespera001",
+                      "name":  "Esperar 15 min",
+                      "type":  "n8n-nodes-base.wait",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       2640,
+                                       1100
+                                   ],
+                      "webhookId":  "c4d5e6f7-1035-4a00-8a00-reghookesp01"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevo:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "estado",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0036-4a00-8a00-regleerest02",
+                      "name":  "Redis Leer Estado 2",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2860,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoCed:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "cedula",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0037-4a00-8a00-regleerced02",
+                      "name":  "Redis Leer Cedula 2",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3080,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoRec:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "recomienda",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0038-4a00-8a00-regleerrec02",
+                      "name":  "Redis Leer Recomendador 2",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       3300,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/findMessages/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ where: { key: { remoteJid: $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid } }, page: 1, offset: 100 }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0039-4a00-8a00-reghistor003",
+                      "name":  "Historial Despues",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       3520,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/findMessages/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ where: { key: { remoteJid: ($(\u0027Cuando lo Llama el Bot\u0027).first().json.alt || $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid) } }, page: 1, offset: 100 }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0040-4a00-8a00-reghistor004",
+                      "name":  "Historial Despues Telefono",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       3740,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// A los 15 min del primer mensaje: si todavia falta un requisito (o la foto no es una cedula) se le\n// recuerda UNA vez, con las palabras de la plantilla de Kelvin. NO se le recuerda si Kelvin ya le escribio a mano\n// (lo esta atendiendo) ni si ya se aprobo o rechazo. La plantilla automatica de WhatsApp Business no cuenta.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nconst estado = leerJson(\u0027Redis Leer Estado 2\u0027, \u0027estado\u0027);\nif (!estado || !estado.inicio || estado.no || estado.hecho) return [];\nlet kelvinAtiende = false;\nfor (const nodo of [\u0027Historial Despues\u0027, \u0027Historial Despues Telefono\u0027]){\n  let recs = [];\n  try { recs = ($(nodo).first().json.messages || {}).records || []; } catch(e){}\n  for (const x of recs){\n    const k = x.key || {};\n    if (!k.fromMe || String(k.id || \u0027\u0027).indexOf(\u00273EB0\u0027) === 0) continue;\n    if (Number(x.messageTimestamp) * 1000 \u003c Number(estado.inicio)) continue;\n    const m = x.message || {};\n    const t = String(m.conversation || (m.extendedTextMessage || {}).text || \u0027\u0027);\n    if (/gracias por comunicarte con/i.test(t)) continue;\n    kelvinAtiende = true;\n  }\n}\nif (kelvinAtiende) return [];\nconst ced = leerJson(\u0027Redis Leer Cedula 2\u0027, \u0027cedula\u0027);\nconst rec = leerJson(\u0027Redis Leer Recomendador 2\u0027, \u0027recomienda\u0027);\nconst faltan = [];\nif (!ced) faltan.push(\u0027* Foto de su Cédula\u0027);\nelse if (!ced.ok) faltan.push(\u0027* Foto de su Cédula (la foto que envió no se ve como una cédula)\u0027);\nif (!rec) faltan.push(\u0027* Número telefónico de la persona que te recomendó\u0027);\nif (!faltan.length) return [];\nconst texto = \u0027Para atenderle por favor envíenos los requisitos que faltan:\\n\\n\u0027 + faltan.join(\u0027\\n\u0027)\n  + \u0027\\n\\n*Sin estos datos NO será atendido.*\u0027;\nif (MODO === \u0027ensayo\u0027){\n  const quien = (estado.pushName || \u0027el cliente\u0027) + \u0027 (\u0027 + telefonoDe(ent.jid, ent.alt) + \u0027)\u0027;\n  return [{ json: { destino: GRUPO_AVISOS,\n    texto: \u0027🧪 ENSAYO (registro de clientes nuevos)\\n\\nA \u0027 + quien + \u0027 le escribiría ahora:\\n\\n\u0027 + texto } }];\n}\nreturn [{ json: { destino: ent.jid, texto } }];"
+                                     },
+                      "id":  "c4d5e6f7-0041-4a00-8a00-regdecreco01",
+                      "name":  "Decidir Recordatorio",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       3960,
+                                       1100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "ttl":  604800,
+                                         "operation":  "incr",
+                                         "key":  "={{ \u0027regNuevoRecordado:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.jid }}",
+                                         "expire":  true
+                                     },
+                      "id":  "c4d5e6f7-0042-4a00-8a00-regcontrec01",
+                      "name":  "Contar Recordatorio",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4180,
+                                       1100
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ Number($json[Object.keys($json).find(k =\u003e k.indexOf(\u0027regNuevo\u0027) === 0)]) === 1 }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0043-4a00-8a00-regprimrec01",
+                      "name":  "Primer Recordatorio?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4400,
+                                       1100
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $(\u0027Decidir Recordatorio\u0027).first().json.texto }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "={{ $(\u0027Decidir Recordatorio\u0027).first().json.destino }}"
+                                     },
+                      "id":  "c4d5e6f7-0044-4a00-8a00-regmandrec01",
+                      "name":  "Mandar Recordatorio",
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       4620,
+                                       1100
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevoAviso:\u0027 + ($(\u0027Cuando lo Llama el Bot\u0027).first().json.stanzaId || \u0027nada\u0027) }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "registroAviso",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0045-4a00-8a00-regleeravi01",
+                      "name":  "Redis Leer Aviso Registro",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       440,
+                                       -300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027regNuevo:\u0027 + ((function(){ try { return JSON.parse($json.registroAviso || \u0027{}\u0027).jid || \u0027nada\u0027; } catch(e){ return \u0027nada\u0027; } })()) }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "estado",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c4d5e6f7-0046-4a00-8a00-regleerest03",
+                      "name":  "Redis Leer Estado Aprobar",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       660,
+                                       -300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Kelvin cito un aviso de cliente nuevo. \"si\" -\u003e agregar; \"no\" -\u003e dejarlo. Otra cosa (un comentario) -\u003e nada.\nconst MODO = \u0027ensayo\u0027;\nconst GRUPO_AVISOS = \u0027120363413942097019@g.us\u0027;\nconst MIN_RECORDAR = 15;\nconst ent = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nfunction leerJson(nodo, campo){\n  try {\n    const raw = $(nodo).first().json[campo];\n    if (!raw) return null;\n    const o = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n    return (o \u0026\u0026 typeof o === \u0027object\u0027) ? o : null;\n  } catch(e){ return null; }\n}\nconst digitos = s =\u003e String(s || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst ult9 = s =\u003e digitos(s).slice(-9);\n// El telefono que se le muestra a Kelvin: el del chat si es numero; si WhatsApp lo manda oculto (LID), el alterno.\nfunction telefonoDe(jid, alt){\n  for (const x of [jid, alt]){\n    const s = String(x || \u0027\u0027);\n    if (s.endsWith(\u0027@s.whatsapp.net\u0027)) return \u0027+\u0027 + s.split(\u0027@\u0027)[0];\n  }\n  return \u0027sin teléfono visible (WhatsApp lo manda oculto)\u0027;\n}\nfunction saludoHora(){\n  const h = new Date(Date.now() - 5 * 3600000).getUTCHours();\n  return h \u003c 12 ? \u0027Buenos días\u0027 : (h \u003c 19 ? \u0027Buenas tardes\u0027 : \u0027Buenas noches\u0027);\n}\nconst info = leerJson(\u0027Redis Leer Aviso Registro\u0027, \u0027registroAviso\u0027);\nif (!info || !info.jid) return [];\nconst t = String(ent.texto || \u0027\u0027).trim().toLowerCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027);\nconst si = /^(si+|s|ok|dale|listo|apruebo|aprobado|agregalo|agregar)\\b/.test(t);\nconst no = /^(no+|nop|rechaz)/.test(t);\nif (!si \u0026\u0026 !no) return [];\nconst estado = leerJson(\u0027Redis Leer Estado Aprobar\u0027, \u0027estado\u0027) || {};\nconst nombre = info.nombre || \u0027el cliente\u0027;\nconst ttl = 7776000;\nif (estado.hecho){\n  return [{ json: { accion: \u0027grupo\u0027, confirmacion: \u0027Ya estaba agregado: \u0027 + nombre + \u0027.\u0027, jid: info.jid, estadoFinal: JSON.stringify(estado), ttl } }];\n}\nconst saludo = saludoHora() + \u0027 👋 Ya verificamos sus datos. ¿En qué puedo ayudarle hoy?\u0027;\nif (no){\n  const fin = MODO === \u0027ensayo\u0027 ? estado : Object.assign({}, estado, { no: true, rechazado: true });\n  return [{ json: { accion: \u0027grupo\u0027, jid: info.jid, estadoFinal: JSON.stringify(fin), ttl,\n    confirmacion: (MODO === \u0027ensayo\u0027 ? \u0027🧪 ENSAYO: \u0027 : \u0027\u0027) + \u0027👌 Ok, \u0027 + nombre + \u0027 no se agrega. El bot no le escribe; lo atiendes tú.\u0027 } }];\n}\nconst filas = [digitos(info.jid)];\nconst altD = String(info.alt || \u0027\u0027).endsWith(\u0027@s.whatsapp.net\u0027) ? digitos(info.alt) : \u0027\u0027;\nif (altD \u0026\u0026 altD !== filas[0]) filas.push(altD);\nif (MODO === \u0027ensayo\u0027){\n  return [{ json: { accion: \u0027grupo\u0027, jid: info.jid, estadoFinal: JSON.stringify(estado), ttl,\n    confirmacion: \u0027🧪 ENSAYO: en real agregaría a \u0027 + nombre + \u0027 a clientes_bot_detal (\u0027 + filas.length + (filas.length \u003e 1 ? \u0027 filas: su LID y su teléfono\u0027 : \u0027 fila\u0027) + \u0027) y le escribiría:\\n\\n\"\u0027 + saludo + \u0027\"\\n\\nSi quieres que el bot ya lo atienda, agrégalo tú en Supabase.\u0027 } }];\n}\nreturn [{ json: { accion: \u0027agregar\u0027, jid: info.jid, nombre, filas, saludo,\n  estadoFinal: JSON.stringify(Object.assign({}, estado, { hecho: true, aprobado: Date.now() })), ttl,\n  confirmacion: \u0027✅ Listo: \u0027 + nombre + \u0027 quedó agregado a clientes_bot_detal. Ya lo atiende el bot y le escribí:\\n\\n\"\u0027 + saludo + \u0027\"\u0027 } }];"
+                                     },
+                      "id":  "c4d5e6f7-0047-4a00-8a00-regdecapro01",
+                      "name":  "Decidir Aprobacion",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       880,
+                                       -300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+
+                                                     },
+                                         "rules":  {
+                                                       "values":  [
+                                                                      {
+                                                                          "outputKey":  "agregar",
+                                                                          "renameOutput":  true,
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "typeValidation":  "loose",
+                                                                                                             "leftValue":  "",
+                                                                                                             "caseSensitive":  true
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "operator":  {
+                                                                                                                                     "operation":  "equals",
+                                                                                                                                     "type":  "string"
+                                                                                                                                 },
+                                                                                                                    "rightValue":  "agregar",
+                                                                                                                    "id":  "a-agregar",
+                                                                                                                    "leftValue":  "={{ $json.accion }}"
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         }
+                                                                      },
+                                                                      {
+                                                                          "outputKey":  "grupo",
+                                                                          "renameOutput":  true,
+                                                                          "conditions":  {
+                                                                                             "options":  {
+                                                                                                             "typeValidation":  "loose",
+                                                                                                             "leftValue":  "",
+                                                                                                             "caseSensitive":  true
+                                                                                                         },
+                                                                                             "conditions":  [
+                                                                                                                {
+                                                                                                                    "operator":  {
+                                                                                                                                     "operation":  "equals",
+                                                                                                                                     "type":  "string"
+                                                                                                                                 },
+                                                                                                                    "rightValue":  "grupo",
+                                                                                                                    "id":  "a-grupo",
+                                                                                                                    "leftValue":  "={{ $json.accion }}"
+                                                                                                                }
+                                                                                                            ],
+                                                                                             "combinator":  "and"
+                                                                                         }
+                                                                      }
+                                                                  ]
+                                                   }
+                                     },
+                      "id":  "c4d5e6f7-0048-4a00-8a00-regagregar01",
+                      "name":  "Agregar o Solo Avisar",
+                      "type":  "n8n-nodes-base.switch",
+                      "typeVersion":  3.2,
+                      "position":  [
+                                       1100,
+                                       -300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Una fila por numero (el LID con el que escribe y su telefono, si WhatsApp lo dio): el bot compara con el que llegue.\nconst d = $(\u0027Decidir Aprobacion\u0027).first().json;\nreturn (d.filas || []).map(w =\u003e ({ json: { whatsapp: String(w), nombre: String(d.nombre || \u0027\u0027).slice(0, 80), activo: true } }));"
+                                     },
+                      "id":  "c4d5e6f7-0049-4a00-8a00-regarmfila01",
+                      "name":  "Armar Filas",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1320,
+                                       -460
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "clientes_bot_detal",
+                                         "operation":  "create",
+                                         "resource":  "row",
+                                         "inputsToIgnore":  "",
+                                         "dataToSend":  "autoMapInputData"
+                                     },
+                      "id":  "c4d5e6f7-0050-4a00-8a00-regaltasupa1",
+                      "name":  "Agregar a Clientes Detal",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1540,
+                                       -460
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ¿Supabase guardo las filas? Si alguna dio error, NO se le escribe al cliente y se avisa a Kelvin.\nconst items = $input.all();\nconst error = items.find(it =\u003e it.json \u0026\u0026 (it.json.error !== undefined));\nif (error || !items.length || !items[0].json || !items[0].json.whatsapp){\n  const d = $(\u0027Decidir Aprobacion\u0027).first().json;\n  return [{ json: { ok: false, aviso: \u0027⚠️ No pude agregar a \u0027 + (d.nombre || \u0027el cliente\u0027) + \u0027 en clientes_bot_detal (Supabase dio error). Agrégalo a mano: el bot NO le escribió.\u0027 } }];\n}\nreturn [{ json: { ok: true } }];"
+                                     },
+                      "id":  "c4d5e6f7-0051-4a00-8a00-regrevalta01",
+                      "name":  "Revisar Alta",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1760,
+                                       -460
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.ok }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c4d5e6f7-0052-4a00-8a00-regaltaok001",
+                      "name":  "Alta OK?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1980,
+                                       -460
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $(\u0027Decidir Aprobacion\u0027).first().json.saludo }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "={{ $(\u0027Decidir Aprobacion\u0027).first().json.jid }}"
+                                     },
+                      "id":  "c4d5e6f7-0053-4a00-8a00-regsaludar01",
+                      "name":  "Saludar al Cliente",
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2200,
+                                       -540
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $json.aviso }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "120363413942097019@g.us"
+                                     },
+                      "id":  "c4d5e6f7-0054-4a00-8a00-regerralta01",
+                      "name":  "Avisar Error Alta",
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2200,
+                                       -360
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "instanceName":  "BOT JK Kelvin",
+                                         "messageText":  "={{ $(\u0027Decidir Aprobacion\u0027).first().json.confirmacion }}",
+                                         "options_message":  {
+
+                                                             },
+                                         "resource":  "messages-api",
+                                         "remoteJid":  "120363413942097019@g.us"
+                                     },
+                      "id":  "c4d5e6f7-0055-4a00-8a00-regconfirm01",
+                      "name":  "Confirmar en Grupo",
+                      "type":  "n8n-nodes-evolution-api.evolutionApi",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2420,
+                                       -300
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "evolutionApi":  {
+                                                               "id":  "iUIvc9Sd8diFJaGU",
+                                                               "name":  "Evolution PARA n8n cambios JK"
+                                                           }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "value":  "={{ $(\u0027Decidir Aprobacion\u0027).first().json.estadoFinal }}",
+                                         "expire":  true,
+                                         "ttl":  "={{ $(\u0027Decidir Aprobacion\u0027).first().json.ttl }}",
+                                         "keyType":  "string",
+                                         "key":  "={{ \u0027regNuevo:\u0027 + $(\u0027Decidir Aprobacion\u0027).first().json.jid }}",
+                                         "operation":  "set"
+                                     },
+                      "id":  "c4d5e6f7-0056-4a00-8a00-regmarcfin01",
+                      "name":  "Marcar Estado Final",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2640,
+                                       -300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  }
+              ],
+    "connections":  {
+                        "Cuando lo Llama el Bot":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Es Aprobar?",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Es Aprobar?":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "node":  "Redis Leer Aviso Registro",
+                                                                 "type":  "main",
+                                                                 "index":  0
+                                                             }
+                                                         ],
+                                                         [
+                                                             {
+                                                                 "node":  "Redis Leer Estado",
+                                                                 "type":  "main",
+                                                                 "index":  0
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Redis Leer Estado":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Decidir Paso",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Decidir Paso":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Por Donde Sigue",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Por Donde Sigue":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Buscar Historial",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ],
+                                                             [
+                                                                 {
+                                                                     "node":  "Leer Mensaje",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Buscar Historial":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Buscar Historial Telefono",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Buscar Historial Telefono":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Es Nuevo?",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Es Nuevo?":  {
+                                          "main":  [
+                                                       [
+                                                           {
+                                                               "node":  "Guardar Estado",
+                                                               "type":  "main",
+                                                               "index":  0
+                                                           }
+                                                       ]
+                                                   ]
+                                      },
+                        "Guardar Estado":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Seguir Si Es Nuevo",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Seguir Si Es Nuevo":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Leer Mensaje",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    },
+                                                                    {
+                                                                        "node":  "Contar Reloj",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Leer Mensaje":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Trae Foto?",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              },
+                                                              {
+                                                                  "node":  "Trae Numero?",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Trae Foto?":  {
+                                           "main":  [
+                                                        [
+                                                            {
+                                                                "node":  "Redis Leer Cedula Antes",
+                                                                "type":  "main",
+                                                                "index":  0
+                                                            }
+                                                        ]
+                                                    ]
+                                       },
+                        "Redis Leer Cedula Antes":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Descargar Foto",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Descargar Foto":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Foto a Binario",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Foto a Binario":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Leer Cedula",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Leer Cedula":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "node":  "Guardar Cedula",
+                                                                 "type":  "main",
+                                                                 "index":  0
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Guardar Cedula":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Redis Guardar Cedula",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Redis Guardar Cedula":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Redis Leer Cedula",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Trae Numero?":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Redis Leer Recomendador Antes",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Redis Leer Recomendador Antes":  {
+                                                              "main":  [
+                                                                           [
+                                                                               {
+                                                                                   "node":  "Clientes Detal",
+                                                                                   "type":  "main",
+                                                                                   "index":  0
+                                                                               }
+                                                                           ]
+                                                                       ]
+                                                          },
+                        "Clientes Detal":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Perfiles Detal",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Perfiles Detal":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Grupos Mayor",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Grupos Mayor":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Buscar Recomendador",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Buscar Recomendador":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Redis Guardar Recomendador",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Redis Guardar Recomendador":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "node":  "Redis Leer Cedula",
+                                                                                "type":  "main",
+                                                                                "index":  0
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
+                        "Redis Leer Cedula":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Redis Leer Recomendador",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Redis Leer Recomendador":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Revisar Completo",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Revisar Completo":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Contar Aviso",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Contar Aviso":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Primer Aviso?",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Primer Aviso?":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "node":  "Avisar a Kelvin",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Avisar a Kelvin":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Anotar Aviso",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Contar Reloj":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Primer Reloj?",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Primer Reloj?":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "node":  "Esperar 15 min",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Esperar 15 min":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Redis Leer Estado 2",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Redis Leer Estado 2":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Redis Leer Cedula 2",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Redis Leer Cedula 2":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Redis Leer Recomendador 2",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Redis Leer Recomendador 2":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Historial Despues",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Historial Despues":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Historial Despues Telefono",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Historial Despues Telefono":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "node":  "Decidir Recordatorio",
+                                                                                "type":  "main",
+                                                                                "index":  0
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
+                        "Decidir Recordatorio":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Contar Recordatorio",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Contar Recordatorio":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Primer Recordatorio?",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Primer Recordatorio?":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Mandar Recordatorio",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Redis Leer Aviso Registro":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Redis Leer Estado Aprobar",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Redis Leer Estado Aprobar":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Decidir Aprobacion",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Decidir Aprobacion":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Agregar o Solo Avisar",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Agregar o Solo Avisar":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Armar Filas",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ],
+                                                                   [
+                                                                       {
+                                                                           "node":  "Confirmar en Grupo",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Armar Filas":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "node":  "Agregar a Clientes Detal",
+                                                                 "type":  "main",
+                                                                 "index":  0
+                                                             }
+                                                         ]
+                                                     ]
+                                        },
+                        "Agregar a Clientes Detal":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "Revisar Alta",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
+                        "Revisar Alta":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Alta OK?",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Alta OK?":  {
+                                         "main":  [
+                                                      [
+                                                          {
+                                                              "node":  "Saludar al Cliente",
+                                                              "type":  "main",
+                                                              "index":  0
+                                                          }
+                                                      ],
+                                                      [
+                                                          {
+                                                              "node":  "Avisar Error Alta",
+                                                              "type":  "main",
+                                                              "index":  0
+                                                          }
+                                                      ]
+                                                  ]
+                                     },
+                        "Saludar al Cliente":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Confirmar en Grupo",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Confirmar en Grupo":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Marcar Estado Final",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "timezone":  "America/Guayaquil"
+                 }
+}
