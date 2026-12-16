@@ -241,7 +241,7 @@ function extraerMontos(b){
 // ---------- datos sueltos ----------
 // Numeros de 8 o mas digitos (cuentas, cedulas, telefonos): pegados, con guiones o puntos entre grupos
 // ("0191-0000-00-0000012345", "24.000.000"), o en bloques de 4 separados por espacio ("0102 0518 2300 0007 2054").
-// Los espacios sueltos NO se juntan: "9650 098 715 8373" son una clave y un telefono.
+// Los espacios sueltos NO se juntan: "9650 098 000 0456" son una clave y un telefono.
 function numerosLargos(b){
   const out = [];
   // Una cuenta de Venezuela sola en su renglon con espacios o guiones donde caigan ("0102 05182300 0007 2054", protocolo de
@@ -250,7 +250,7 @@ function numerosLargos(b){
     const t = l.trim(), d = l.replace(/[\s.\-]/g, '');
     if (/^[\d\s.\-]+$/.test(t) && /^01\d{18}$/.test(d)) return d;
     // Una cuenta de 10 a 13 digitos SOLA en su renglon, en bloques de 3 o 4 con espacios ("744 5011 8731", Bancolombia de Oriana,
-    // 01/12): es UN numero. (Hasta 13: "9650 098 715 8373" son 14 = una clave y un telefono, y esos no se juntan.)
+    // 01/12): es UN numero. (Hasta 13: "9650 098 000 0456" son 14 = una clave y un telefono, y esos no se juntan.)
     if (/^\d{3,4}(?: \d{3,4}){1,3}$/.test(t) && d.length >= 10 && d.length <= 13) return d;
     return l;
   }).join('\n');
@@ -261,7 +261,7 @@ function numerosLargos(b){
   for (const m of resto.matchAll(/\d+(?:[-.]\d+)*/g)){ const d = m[0].replace(/[-.]/g, ''); if (d.length >= 8) out.push(d); }
   return [...new Set(out)];
 }
-// Telefonos de Ecuador (0991749886, 098 715 8373, +593 98 758 2320) y de Venezuela (04245089184, 0424-5089184).
+// Telefonos de Ecuador (0990000123, 098 000 0456, +593 98 000 0789) y de Venezuela (04240000111, 0424-0000111).
 function telefonosDe(b){
   const out = [];
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?(0?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + m[2]);
@@ -583,7 +583,7 @@ function entenderBloque(bloque){
   const largos = numerosLargos(b.replace(RX_IBAN, ' '));
   const cuentaVE = largos.find(n => n.length === 20 && n.startsWith('01')) || '';
   const cedulas = cedulasDe(b);
-  // Una cedula de Guayas empieza por 09 y parece un celular: si trae su etiqueta ("Cedula 0966873457"), es cedula.
+  // Una cedula de Guayas empieza por 09 y parece un celular: si trae su etiqueta ("Cedula 0912345675"), es cedula.
   const tels = telefonosDe(b).filter(t => !cedulas.some(c => c === t || c === t.replace(/^593/, '0')));
   const pagoMovil = !cuentaVE && /\b01\d\d\b/.test(b) && tels.some(t => /^04/.test(t));
   const rct = /retira(?:r)? con tarjeta|retiro con tarjeta|\brct\b/.test(b);

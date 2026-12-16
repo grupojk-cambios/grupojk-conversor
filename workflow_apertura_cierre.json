@@ -127,6 +127,7 @@
       },
       "id": "b3ed2f4d-5db7-49fb-8f3b-820084cfc974",
       "name": "Estado Texto (Apertura)",
+      "disabled": true,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4,
       "position": [
@@ -221,6 +222,7 @@
       },
       "id": "9bc6929a-bc23-4d92-8ea2-76ebd0569a75",
       "name": "Estado Imagen (Cierre)",
+      "disabled": true,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4,
       "position": [

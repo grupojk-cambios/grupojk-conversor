@@ -179,7 +179,7 @@ console.log('=== 4) Beneficiarios de Venezuela (Bs) ===');
   chk(d.monto_usd === 300 && d.monto_local === 303351, '"MONTO EN $300.00 MONTO EN Bs 303.351,00"', '-> ' + JSON.stringify([d.monto_usd, d.monto_local]));
   const e = entender('01340023760233092608 ORIANA PRUEBA BANESCO CI: 24000000 BS. 176.207,48 $171,15');
   chk(e.monto_usd === 171.15 && e.monto_local === 176207.48, '"BS. 176.207,48 $171,15"', '-> ' + JSON.stringify([e.monto_usd, e.monto_local]));
-  const f = entender('0102 7595768 04245089184');
+  const f = entender('0102 7000000 04240000111');
   chk(f.tipo === 'beneficiario' && f.pais === 'Venezuela' && f.monto_usd === null && f.datos.registros[0].datos.pago_movil === true, 'pago movil sin monto: beneficiario de Venezuela, monto vacio', '-> ' + JSON.stringify([f.tipo, f.pais, f.monto_usd]));
   const g = entender(bloque('Banco Nacional de Credito', '', '0191-0000-00-0000012345 (Corriente)', '', 'Ana Prueba', ' Ci 11111111', '', '', '$60'));
   chk(g.tipo === 'beneficiario' && g.datos.n_registros === 1 && g.monto_usd === 60 && g.banco === 'BNC', 'UNA cuenta con renglones vacios: UN registro, con su monto', '-> ' + JSON.stringify([g.datos.n_registros, g.monto_usd, g.banco]));
@@ -217,7 +217,7 @@ console.log('=== 5) Otros paises, Zelle y USDT ===');
   chk(ec3.tipo === 'beneficiario' && ec3.pais === 'Ecuador' && ec3.monto_usd === 20, 'un telefono y "cuenta ahorro" con monto: es una cuenta, no un RST', '-> ' + JSON.stringify([ec3.tipo, ec3.pais]));
   const ve2 = entender('Pedido Fulano 12345678 99999999999 Banesco 20$ 20.000 Bs');
   chk(ve2.tipo === 'beneficiario' && ve2.pais === 'Venezuela' && ve2.banco === 'Banesco', 'Banesco sin el numero de 20 digitos: igual indica Venezuela', '-> ' + JSON.stringify([ve2.tipo, ve2.pais, ve2.banco]));
-  const ec2 = entender('Banco Guayaquil Cta aho: 0033164632 Cédula 0966873457 Brayan Prueba monto: 20 $');
+  const ec2 = entender('Banco Guayaquil Cta aho: 0030001234 Cédula 0912345675 Brayan Prueba monto: 20 $');
   chk(ec2.tipo === 'beneficiario' && ec2.pais === 'Ecuador' && ec2.monto_usd === 20, 'cuenta de ahorros de Guayaquil', '-> ' + JSON.stringify([ec2.tipo, ec2.pais, ec2.monto_usd]));
 }
 
