@@ -111,9 +111,11 @@ console.log('=== 3) Router Pausa y el nodo que llama al workflow ===');
   const sw = nodo(bot, 'Router Pausa').parameters.rules.values.map(v => v.outputKey);
   // Despues de "mayor" se agrego "verificar" (23/11), tambien al final: las de antes no cambian de numero.
   // "registro" (15/12, clientes nuevos) tambien va al final. Y "aprender" (16/12, Kelvin le ensena al mayor) despues.
-  chk(sw.join() === 'seguir,pausar,reanudar,avisar,entregar,recordarFoto,mayor,verificar,registro,aprender','la salida "mayor" sigue siendo la 7 (las nuevas van despues)', '-> ' + sw.join());
+  // "cuentas" (16/12, avisos: pasar cuentas y tasas) va al final, SOLO cuando su workflow ya esta publicado ($CUENTAS_WORKFLOW_ID).
+  const conCuentas = sw.length === 11;
+  chk(sw.join() === 'seguir,pausar,reanudar,avisar,entregar,recordarFoto,mayor,verificar,registro,aprender' + (conCuentas ? ',cuentas' : ''),'la salida "mayor" sigue siendo la 7 (las nuevas van despues)', '-> ' + sw.join());
   const salidas = (bot.connections['Router Pausa'] || {}).main || [];
-  chk(salidas.length === 10 && (salidas[8] || []).map(c => _strip(c.node)).join() === 'Registro Clientes Nuevos' && (salidas[9] || []).map(c => _strip(c.node)).join() === 'Mayor Aprender' && salidas[6].map(c => _strip(c.node)).join() === 'Mayor Escuchar', 'la salida 7 va solo a "Mayor Escuchar"', '-> ' + (salidas[6] || []).map(c => _strip(c.node)));
+  chk(salidas.length === (conCuentas ? 11 : 10) && (!conCuentas || (salidas[10] || []).map(c => _strip(c.node)).join() === 'Avisos Cuentas y Tasas') && (salidas[8] || []).map(c => _strip(c.node)).join() === 'Registro Clientes Nuevos' && (salidas[9] || []).map(c => _strip(c.node)).join() === 'Mayor Aprender' && salidas[6].map(c => _strip(c.node)).join() === 'Mayor Escuchar', 'la salida 7 va solo a "Mayor Escuchar"', '-> ' + (salidas[6] || []).map(c => _strip(c.node)));
   chk(salidas.slice(0, 6).map(s => s.map(c => _strip(c.node)).join()).join('|') === 'Es mensaje de cliente?|Redis Guardar Pausa|Redis Borrar Pausa|Avisar Pausa|Ejecutar Operadoras|Ejecutar Operadoras',
       'las 6 salidas de antes siguen yendo donde iban (entregar y recordarFoto -> Ejecutar Operadoras)');
   const cond = nodo(bot, 'Router Pausa').parameters.rules.values[6].conditions.conditions[0];
@@ -211,7 +213,7 @@ console.log('=== 5) El workflow del mayor ===');
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true
       && gm.parameters.tableId === 'movimientos_mayor' && gm.parameters.operation === 'create' && gm.onError === 'continueRegularOutput'
-      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
+      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar","Armar Monto Vig"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
       && JSON.stringify(sale('Armar Anulacion')) === '["Anular Movimiento"]' && nodo(mayor, 'Anular Movimiento').parameters.tableId === 'movimientos_mayor' && nodo(mayor, 'Anular Movimiento').onError === 'continueRegularOutput',
       'el saldo: lee saldo_mayor y anota/anula en movimientos_mayor (Decidir Publicacion -> Armar Movimientos/Armar Anulacion)');
   // (12/12) "NO COBRAR": ve si ya cobraron la publicacion vieja y la pasa a 'verificar' en la vigilancia (filtro MANUAL, solo si seguia pendiente)

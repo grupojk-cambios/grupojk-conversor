@@ -1051,6 +1051,21 @@ function esAnularMovimiento(grupo, fila){
     && !!(fila.datos && fila.datos.cita_id) && t.length > 0 && t.length <= 60
     && /\b(anular|anulado|no\s+cayo|no\s+llego|reboto|rebotado|devuelto|devolvio|se\s+regreso|regreso|reversado|reverso)\b/.test(t);
 }
+// Alguien cita un RST en un grupo de BANCO y escribe SOLO el monto (ej. "300", "300$", "$300", "Monto 300"):
+// sirve cuando el RST llego sin monto o lo editaron (WhatsApp cifra ediciones) para que igual sume en el corte (16/12).
+function montoCitadoEnBanco(grupo, fila){
+  if (!grupo || grupo.tipo !== 'destino' || !fila || !(fila.datos && fila.datos.cita_id)) return null;
+  const raw = String(fila.texto || '').trim();
+  if (!raw || raw.length > 35 || /[✅🚛❌✖]/u.test(raw)) return null;
+  const t = raw.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (/\b(corte|reporte|cierre|recibid[oa]s?|verific|danad|cobrad)\b/.test(t)) return null;
+  const m = t.match(/^(?:(?:monto|valor|son|es|de)\s*[:.]?\s*)?\$?\s*(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:\$|usd|dolares?)?\.?$/);
+  if (!m) return null;
+  const s = m[1];
+  const ult = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+  const v = ult === -1 ? parseFloat(s) : ((s.length - ult - 1 === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, ult).replace(/[.,]/g, '') + '.' + s.slice(ult + 1)));
+  return (v > 0 && v <= 50000) ? (Math.round(v * 100) / 100) : null;
+}
 // "si", "sí", "siii", "claro", "correcto", "👍" = 'si' | "no", "nop", "negativo" = 'no' | lo demas = ''. Solo mensajes CORTOS:
 // un "no tengo el codigo todavia, ya se lo paso" no es contestar la pregunta. "no se" (no sé) tampoco.
 function respuestaSiNo(texto){
@@ -1120,6 +1135,10 @@ if (esCierreDia(grupo, fila)) return [{ json: { motivo: 'cierre_dia', cabecera: 
 if (esCorte(grupo, fila)) return [{ json: { motivo: 'corte', cabecera: '' } }];
 // Kelvin o la operadora: "recibido 4100" citando el corte de un cobrador -> se anota la entrega (27/11).
 if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' } }];
+// Alguien cita un RST en un grupo de banco con solo el monto ("300" / "300$") para completarlo/corregirlo en el corte (16/12):
+if (montoCitadoEnBanco(grupo, fila) !== null) return [{ json: { motivo: 'monto_citado', cabecera: '' } }];
+// RST pegado a mano en un grupo de banco SIN monto: avisar en Avisos para que lo citen con el monto (16/12):
+if (grupo.tipo === 'destino' && regs.some(r => r.tipo === 'rst' && (r.monto_usd === null || r.monto_usd === undefined))) return [{ json: { motivo: 'rst_sin_monto', cabecera: '' } }];
 // La SUMA del cobrador despues de su corte ("1.490$ ✅🚛"): "Decidir Publicacion" la compara con la del bot y avisa si no cuadra (10/12).
 if (sumaDelCobrador(grupo, fila) !== null) return [{ json: { motivo: 'suma_cobrador', cabecera: '' } }];
 // El cliente edito un mensaje suyo. Solo importa si lo que edito fue un RST/RCT o una cuenta: eso lo mira
@@ -2003,6 +2022,7 @@ const descMovs = ms => ms.map(m => (m.tipo === 'pago' ? 'pago' : 'pedido') + ' '
 let VIG_PUB = [];
 try { VIG_PUB = $('Cobro de lo Publicado').all().map(i => i.json).filter(v => v && v.mensaje_id); } catch(e){ VIG_PUB = []; }
 const noCobrarVig = [];        // las publicaciones viejas que pasan a 'verificar' en vigilancia_rst_mayor ("Armar No Cobrar")
+const montosVig = [];          // montos citados en grupos de banco para actualizar resumen en vigilancia_rst_mayor (16/12)
 function publicadoDe(o){
   let ps = (Array.isArray(RB.pubs) ? RB.pubs : []).filter(p => p && p.grupo_jid);
   if (!ps.length && o && o.grupo_destino){
@@ -2158,6 +2178,21 @@ else if (pendiente && respuesta === 'no'){
   estadoFila = 'verificar';
   envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_CLIENTE_VERIFICAR, citar: pendiente.mensaje_id,
                 vista: '➡️ al cliente (dijo que NO es ' + (pendiente.banco || 'ese banco') + '; citando su retiro): "' + TEXTO_CLIENTE_VERIFICAR + '"' });
+}
+else if (montoCitadoEnBanco(grupo, fila) !== null){
+  // ---------- MONTO CITADO EN GRUPO DE BANCO (16/12): completa/corrige el monto de un RST sin tocar su estado de cobro ----------
+  const montoC = montoCitadoEnBanco(grupo, fila);
+  const citaId = String(datos.cita_id || '');
+  const bancoNom = String(grupo.nombre || 'BANCO').toUpperCase();
+  montosVig.push({ grupo_jid: grupo.grupo_jid, mensaje_id: citaId, resumen: bancoNom + ' ' + fmt2(montoC) + '$ (corregido)' });
+  const avisoM = '✏️ Monto actualizado en ' + bancoNom + ' (citando ' + citaId.slice(-6) + '): *' + fmt2(montoC) + '$* — ya suma en el corte.';
+  envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoM, vista: avisoM });
+}
+else if (motivoHF === 'rst_sin_monto'){
+  // ---------- RST SIN MONTO EN GRUPO DE BANCO (16/12): avisa para que lo citen con el monto en vez de editar ----------
+  const bancoNom = String(grupo.nombre || 'BANCO').toUpperCase();
+  const avisoS = '⚠️ RST sin monto en ' + bancoNom + ' (no sumará en el corte): cítalo en el grupo con el monto (ej. 300) para que sume.';
+  envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoS, vista: avisoS });
 }
 else if (esLiberarTasa(grupo, fila)){
   // ---------- LIBERAR TASA CERRADA (Kelvin / operadora) ----------
@@ -3299,7 +3334,7 @@ if (!real){
   const siempreEns = envios.filter(e => e.siempre).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '' }, e) }));
   return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: (filaEditada && grupoDestinoFila) ? grupoDestinoFila : '',
                     vigila: vigFoto || undefined,
-                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined }, fotoVista) }].concat(siempreEns);
+                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined, montosVig: montosVig.length ? montosVig : undefined }, fotoVista) }].concat(siempreEns);
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
@@ -3321,6 +3356,8 @@ if (entregas.length && salida.length) salida[0].json.entregas = entregas;
 if (anulaciones.length && salida.length) salida[0].json.anulaciones = anulaciones;
 // y las publicaciones viejas con "NO COBRAR" (12/12): pasan a 'verificar' en la vigilancia ("Armar No Cobrar" -> "Marcar No Cobrar")
 if (noCobrarVig.length && salida.length) salida[0].json.noCobrar = noCobrarVig;
+// y los montos citados en grupos de banco (16/12): actualizan resumen en vigilancia_rst_mayor ("Armar Monto Vig" -> "Actualizar Monto Vig")
+if (montosVig.length && salida.length) salida[0].json.montosVig = montosVig;
 return salida;
 '@
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -3537,6 +3574,20 @@ for (const it of $input.all()){
     if (vistos.has(k)) continue;
     vistos.add(k);
     out.push({ json: { grupo_jid: a.grupo_jid, mensaje_id: a.mensaje_id } });
+  }
+}
+return out;
+'@
+$armarMontoVigCode = @'
+// (Kelvin, 16/12) Monto citado sobre un RST en un grupo de banco ("300" / "300$"): actualiza resumen en vigilancia_rst_mayor sin tocar el estado de cobro.
+const out = [], vistos = new Set();
+for (const it of $input.all()){
+  for (const m of ((it.json || {}).montosVig || [])){
+    if (!m || !m.grupo_jid || !m.mensaje_id || !m.resumen) continue;
+    const k = m.grupo_jid + '|' + m.mensaje_id;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push({ json: { grupo_jid: m.grupo_jid, mensaje_id: m.mensaje_id, resumen: m.resumen } });
   }
 }
 return out;
@@ -4094,6 +4145,21 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
+    # (16/12) Monto citado sobre un RST en un grupo de banco ("300") para actualizar su resumen y que sume en el corte.
+    parameters = @{ jsCode = $armarMontoVigCode }
+    id = 'c1d2e3f4-0068-4b00-8b00-mayor0000068'; name = 'Armar Monto Vig'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-900)
+  },
+  [ordered]@{
+    # Actualiza solo "resumen" en vigilancia_rst_mayor (conserva cobro/cobro_en/cobrado_por).
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'vigilancia_rst_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( @{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $json.grupo_jid }}' },
+                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $json.mensaje_id }}' } ) }
+                    dataToSend = 'defineBelow'
+                    fieldsUi = @{ fieldValues = @( @{ fieldId = 'resumen'; fieldValue = '={{ $json.resumen }}' } ) } }
+    id = 'c1d2e3f4-0069-4b00-8b00-mayor0000069'; name = 'Actualizar Monto Vig'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-900)
+    onError = 'continueRegularOutput'; credentials = $supaCred
+  },
+  [ordered]@{
     parameters = @{ jsCode = $decidirPublicacionCode }
     id = 'c1d2e3f4-0013-4b00-8b00-mayor0000013'; name = 'Decidir Publicacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3256,300)
   },
@@ -4286,12 +4352,13 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 }, @{ node='Armar Monto Vig'; type='main'; index=0 } ) ) }
   'Armar Movimientos'      = @{ main = @( ,@( @{ node='Guardar Movimientos'; type='main'; index=0 } ) ) }
   'Armar Corte'            = @{ main = @( ,@( @{ node='Guardar Corte'; type='main'; index=0 } ) ) }
   'Armar Entrega'          = @{ main = @( ,@( @{ node='Guardar Entrega'; type='main'; index=0 } ) ) }
   'Armar Anulacion'        = @{ main = @( ,@( @{ node='Anular Movimiento'; type='main'; index=0 } ) ) }
   'Armar No Cobrar'        = @{ main = @( ,@( @{ node='Marcar No Cobrar'; type='main'; index=0 } ) ) }
+  'Armar Monto Vig'        = @{ main = @( ,@( @{ node='Actualizar Monto Vig'; type='main'; index=0 } ) ) }
   '¿Es Solo Ensayo?'       = @{ main = ( @( ,@( @{ node='Sin Enviar (Ensayo)'; type='main'; index=0 } ) ) + @( ,@( @{ node='Enviar'; type='main'; index=0 } ) ) ) }
   'Sin Enviar (Ensayo)'    = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 } ) ) }
   'Enviar'                 = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
