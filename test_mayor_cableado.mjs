@@ -141,7 +141,7 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
   const ENVIA = /sendText|sendMedia|sendSticker|sendWhatsAppAudio|sendReaction|sendPoll|sendList|sendButtons|message\/send/i;
   const tipoEnvia = n => /evolutionApi|telegram|slack|whatsApp|gmail|emailSend|sendEmail/i.test(n.type) || (/httpRequest/.test(n.type) && ENVIA.test(JSON.stringify(n.parameters)));
   const enviaMayor = mayor.nodes.filter(tipoEnvia).map(n => n.name).sort();
-  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'solo tres nodos mandan a WhatsApp: "Enviar", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + enviaMayor);
+  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'solo cuatro nodos mandan a WhatsApp: "Enviar", "Enviar Resumen a Cobros", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + enviaMayor);
   // el destino de cada mensaje sale SIEMPRE del item que armo "Decidir Publicacion" (nunca un id escrito a mano)
   const enviar = nodo(mayor, 'Enviar').parameters, reenviar = nodo(mayor, 'Reenviar sin Cita').parameters;
   chk(/\$json\.jid/.test(enviar.jsonBody) && !/@g\.us|@s\.whatsapp\.net/.test(JSON.stringify(enviar)), '"Enviar": el destino sale del item (json.jid), sin ids escritos a mano');
@@ -213,7 +213,7 @@ console.log('=== 5) El workflow del mayor ===');
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true
       && gm.parameters.tableId === 'movimientos_mayor' && gm.parameters.operation === 'create' && gm.onError === 'continueRegularOutput'
-      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar","Armar Monto Vig"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
+      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar","Armar Monto Vig","Armar Consolidado"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
       && JSON.stringify(sale('Armar Anulacion')) === '["Anular Movimiento"]' && nodo(mayor, 'Anular Movimiento').parameters.tableId === 'movimientos_mayor' && nodo(mayor, 'Anular Movimiento').onError === 'continueRegularOutput',
       'el saldo: lee saldo_mayor y anota/anula en movimientos_mayor (Decidir Publicacion -> Armar Movimientos/Armar Anulacion)');
   // (12/12) "NO COBRAR": ve si ya cobraron la publicacion vieja y la pasa a 'verificar' en la vigilancia (filtro MANUAL, solo si seguia pendiente)

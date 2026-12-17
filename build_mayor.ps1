@@ -2030,6 +2030,22 @@ let VIG_PUB = [];
 try { VIG_PUB = $('Cobro de lo Publicado').all().map(i => i.json).filter(v => v && v.mensaje_id); } catch(e){ VIG_PUB = []; }
 const noCobrarVig = [];        // las publicaciones viejas que pasan a 'verificar' en vigilancia_rst_mayor ("Armar No Cobrar")
 const montosVig = [];          // montos citados en grupos de banco para actualizar resumen en vigilancia_rst_mayor (16/12)
+let consolidadoCobros = null;  // (Kelvin, 16/12) corte/cierre de banco para el resumen consolidado en COBROS tras 1 min
+function nombreBancoBonito(nom){
+  const q = quitar(String(nom || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/pichincha/.test(q)) return 'Pichincha';
+  if (/guayaquil/.test(q)) return 'Guayaquil';
+  if (/produbanco/.test(q)) return 'Produbanco';
+  if (/pacifico/.test(q)) return 'Pacífico';
+  if (/\bjep\b/.test(q)) return 'Coop JEP';
+  if (/bolivariano/.test(q)) return 'Bolivariano';
+  if (/solidario/.test(q)) return 'Solidario';
+  if (/austro/.test(q)) return 'Austro';
+  if (/internacional/.test(q)) return 'Internacional';
+  if (/bolivares/.test(q)) return 'Bolívares';
+  if (/cobros/.test(q)) return 'Cobros';
+  return q ? q.replace(/\b\w/g, c => c.toUpperCase()) : 'Banco';
+}
 function publicadoDe(o){
   let ps = (Array.isArray(RB.pubs) ? RB.pubs : []).filter(p => p && p.grupo_jid);
   if (!ps.length && o && o.grupo_destino){
@@ -3096,6 +3112,18 @@ else if (grupo.tipo === 'cliente'){
     const texto = ls.join('\n');
     envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + bancoNom + ' (citando cierre del día):\n' + texto });
     if (avCierre) envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avCierre, vista: avCierre });
+    const kCobC = Object.keys(destinos).find(k => /\bcobros\b/.test(k));
+    const jidCobC = kCobC ? destinos[kCobC] : '';
+    if (jidCobC && rstDiaN > 0){
+      const hastaC = fila.fecha_mensaje || new Date().toISOString();
+      const hora24C = new Date((Date.parse(hastaC) || Date.now()) - 5 * 3600000).toISOString().slice(11, 16);
+      const esCobC = /\bcobros\b/.test(quitar(grupo.nombre || ''));
+      consolidadoCobros = {
+        cobros_jid: jidCobC, grupo_jid: grupo.grupo_jid, banco: nombreBancoBonito(grupo.nombre),
+        es_cobros: esCobC, tipo: 'cierre', dia: diaHoy, monto: rstDia, n: rstDiaN, hora: hora24C, ts: Date.now(),
+        token: String(Date.now()) + '_' + String(fila.mensaje_id || 'x').slice(-10)
+      };
+    }
   }
 } else if (esCorte(grupo, fila)){
   // ---------- CORTE DEL BANCO (solo hoy, desglosado por cobrador + total del corte, 30/11) ----------
@@ -3149,6 +3177,17 @@ else if (grupo.tipo === 'cliente'){
     if (n > 0 && total > 0){
       cortes.push({ hasta, cobrador: fila.autor_numero || 'desconocido', cobrador_nombre: String(datos.autor_nombre || '').slice(0, 60) || null, grupo_jid: grupo.grupo_jid,
                     n_rst: n, total_usd: total, mensaje_id: fila.mensaje_id });
+    }
+    const kCobK = Object.keys(destinos).find(k => /\bcobros\b/.test(k));
+    const jidCobK = kCobK ? destinos[kCobK] : '';
+    const esCobK = /\bcobros\b/.test(quitar(grupo.nombre || ''));
+    if (jidCobK && n > 0 && (total > 0 || esCobK)){
+      const hora24K = ec(hasta).toISOString().slice(11, 16);
+      consolidadoCobros = {
+        cobros_jid: jidCobK, grupo_jid: grupo.grupo_jid, banco: nombreBancoBonito(grupo.nombre),
+        es_cobros: esCobK, tipo: 'corte', dia: diaEcuador(hasta), monto: total, n, hora: hora24K, ts: Date.now(),
+        token: String(Date.now()) + '_' + String(fila.mensaje_id || 'x').slice(-10)
+      };
     }
   }
 } else if (esRecibido(grupo, fila)){
@@ -3342,7 +3381,7 @@ if (!real){
   const siempreEns = envios.filter(e => e.siempre).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: '' }, e) }));
   return [{ json: Object.assign({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, fila_id: filaDestino, estado_fila: (anotar ? estadoFila : 'ensayo'), grupo_destino: (filaEditada && grupoDestinoFila) ? grupoDestinoFila : '',
                     vigila: vigFoto || undefined,
-                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined, montosVig: montosVig.length ? montosVig : undefined }, fotoVista) }].concat(siempreEns);
+                    redisSet: redisSiempre.length ? redisSiempre : undefined, movimientos: nuevos.length ? nuevos : undefined, cortes: cortes.length ? cortes : undefined, entregas: entregas.length ? entregas : undefined, anulaciones: anulaciones.length ? anulaciones : undefined, montosVig: montosVig.length ? montosVig : undefined, consolidadoCobros: consolidadoCobros || undefined }, fotoVista) }].concat(siempreEns);
 }
 // REAL: los RST salen de verdad, pero los PEDIDOS siguen siendo solo vista previa en el grupo de avisos.
 const salida = envios.filter(e => !e.soloEnsayo).map(e => ({ json: Object.assign({ fila_id: filaDestino, estado_fila: estadoFila, grupo_destino: grupoDestinoFila }, e) }));
@@ -3366,6 +3405,8 @@ if (anulaciones.length && salida.length) salida[0].json.anulaciones = anulacione
 if (noCobrarVig.length && salida.length) salida[0].json.noCobrar = noCobrarVig;
 // y los montos citados en grupos de banco (16/12): actualizan resumen en vigilancia_rst_mayor ("Armar Monto Vig" -> "Actualizar Monto Vig")
 if (montosVig.length && salida.length) salida[0].json.montosVig = montosVig;
+// y el corte/cierre para el resumen consolidado en COBROS tras 1 minuto (16/12)
+if (consolidadoCobros && salida.length) salida[0].json.consolidadoCobros = consolidadoCobros;
 return salida;
 '@
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -3599,6 +3640,114 @@ for (const it of $input.all()){
   }
 }
 return out;
+'@
+$armarConsolidadoCode = @'
+// (Kelvin, 16/12) Extrae el corte/cierre de banco para acumularlo en la tanda de COBROS (1 minuto de espera).
+for (const it of $input.all()){
+  const c = (it.json || {}).consolidadoCobros;
+  if (c && c.cobros_jid && c.banco && c.token) return [{ json: c }];
+}
+return [];
+'@
+$agregarTandaCobrosCode = @'
+// (Kelvin, 16/12) Acumula los cortes/cierres de bancos hechos en el momento en Redis ("consolidadoCobros:tanda").
+// Cada corte nuevo renueva el token: asi solo la ULTIMA ejecucion (1 minuto despues del ultimo corte) envia el resumen a COBROS.
+const c = $('Armar Consolidado').first().json || {};
+let prev = null;
+try {
+  const raw = ($input.first().json || {}).tanda;
+  if (raw) prev = typeof raw === 'string' ? JSON.parse(raw) : raw;
+} catch(e){ prev = null; }
+const ahora = Date.now();
+const vigente = prev && prev.dia === c.dia && prev.tipo === c.tipo && Array.isArray(prev.bancos) && prev.ts && (ahora - prev.ts) < 15 * 60000;
+const bancos = vigente ? prev.bancos.slice() : [];
+const idx = bancos.findIndex(b => b && b.grupo_jid === c.grupo_jid);
+const entrada = { banco: c.banco, grupo_jid: c.grupo_jid, monto: Number(c.monto) || 0, es_cobros: !!c.es_cobros, hora: c.hora, ts: ahora };
+if (idx >= 0) bancos[idx] = entrada; else bancos.push(entrada);
+const tanda = { dia: c.dia, tipo: c.tipo, cobros_jid: c.cobros_jid, hora: c.hora, ts: ahora, token: c.token, bancos };
+return [{ json: { clave: 'consolidadoCobros:tanda', valor: JSON.stringify(tanda), ttl: 3600, token: c.token, cobros_jid: c.cobros_jid, dia: c.dia, tipo: c.tipo } }];
+'@
+$armarResumenCobrosCode = @'
+// (Kelvin, 16/12) Despues de 1 minuto sin cortes nuevos: arma el mensaje consolidado para COBROS
+// con cada banco en una linea, menos los gastos de COBROS, y el total neto.
+const mi = $('Agregar a Tanda Cobros').first().json || {};
+let tanda = null;
+try {
+  const raw = ($('Verificar Tanda Cobros').first().json || {}).tanda;
+  if (raw) tanda = typeof raw === 'string' ? JSON.parse(raw) : raw;
+} catch(e){ tanda = null; }
+if (!tanda || !tanda.token || tanda.token !== mi.token || !Array.isArray(tanda.bancos) || !tanda.bancos.length) return [];
+
+let ultimo = null;
+try {
+  const rawU = ($('Leer Ultimo Consolidado').first().json || {}).ultimo;
+  if (rawU) ultimo = typeof rawU === 'string' ? JSON.parse(rawU) : rawU;
+} catch(e){ ultimo = null; }
+const mismoDiaU = ultimo && ultimo.dia === tanda.dia;
+const yaGastos = new Set(mismoDiaU && Array.isArray(ultimo.gastos_ids) ? ultimo.gastos_ids : []);
+const yaIngresos = new Set(mismoDiaU && Array.isArray(ultimo.ingresos_ids) ? ultimo.ingresos_ids : []);
+
+const bancos = tanda.bancos.filter(b => b && !b.es_cobros && Number(b.monto) > 0);
+const cobrosEnTanda = tanda.bancos.find(b => b && b.es_cobros);
+
+const montoDeResumen = res => {
+  const m = String(res || '').match(/(-?\d+(?:\.\d+)?)\$/);
+  return m ? parseFloat(m[1]) : 0;
+};
+let filasCobros = [];
+try { filasCobros = $('Leer Gastos Cobros').all().map(i => i.json).filter(r => r && r.mensaje_id && r.resumen); } catch(e){ filasCobros = []; }
+
+let totalGastos = 0, ingresosCobros = 0;
+const gastosUsados = [], ingresosUsados = [];
+for (const r of filasCobros){
+  const v = montoDeResumen(r.resumen);
+  if (!v) continue;
+  if (v < 0){
+    if (tanda.tipo === 'cierre' || !yaGastos.has(r.mensaje_id)){
+      totalGastos += Math.abs(v);
+      gastosUsados.push(r.mensaje_id);
+    }
+  } else if (v > 0 && cobrosEnTanda){
+    if (tanda.tipo === 'cierre' || !yaIngresos.has(r.mensaje_id)){
+      ingresosCobros += v;
+      ingresosUsados.push(r.mensaje_id);
+    }
+  }
+}
+totalGastos = Math.round(totalGastos * 100) / 100;
+ingresosCobros = Math.round(ingresosCobros * 100) / 100;
+
+if (!bancos.length && ingresosCobros <= 0 && totalGastos <= 0) return [];
+
+const fmtUsd = n => Number(Math.abs(Math.round((Number(n) || 0) * 100) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const titulo = (tanda.tipo === 'cierre' ? 'Cierre del día hasta las ' : 'Corte hasta las ') + (tanda.hora || '');
+const lineas = [titulo];
+let totalNeto = 0;
+for (const b of bancos){
+  const m = Math.round((Number(b.monto) || 0) * 100) / 100;
+  totalNeto += m;
+  lineas.push(b.banco + ': $' + fmtUsd(m));
+}
+if (ingresosCobros > 0){
+  totalNeto += ingresosCobros;
+  lineas.push('Cobros: $' + fmtUsd(ingresosCobros));
+}
+if (totalGastos > 0){
+  totalNeto -= totalGastos;
+  lineas.push('Menos gastos: -$' + fmtUsd(totalGastos));
+}
+totalNeto = Math.round(totalNeto * 100) / 100;
+lineas.push('Total: ' + (totalNeto < 0 ? '-$' : '$') + fmtUsd(totalNeto));
+
+const nuevosGastos = Array.from(new Set([...yaGastos, ...gastosUsados]));
+const nuevosIngresos = Array.from(new Set([...yaIngresos, ...ingresosUsados]));
+return [{
+  json: {
+    jid: tanda.cobros_jid,
+    texto: lineas.join('\n'),
+    ultimo_valor: JSON.stringify({ dia: tanda.dia, ts: Date.now(), gastos_ids: nuevosGastos, ingresos_ids: nuevosIngresos })
+  }
+}];
 '@
 $armarMovimientosCode = @'
 // Los pagos y pedidos de este mensaje (Parte B, 27/11): "Decidir Publicacion" los trae en el campo "movimientos".
@@ -4168,6 +4317,68 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
+    # (16/12) Consolidado de cortes/cierres de bancos hacia COBROS tras 1 minuto de espera sin nuevos cortes.
+    parameters = @{ jsCode = $armarConsolidadoCode }
+    id = 'c1d2e3f4-0070-4b00-8b00-mayor0000070'; name = 'Armar Consolidado'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-1080)
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'consolidadoCobros:tanda'; keyType = 'string'; propertyName = 'tanda'; options = @{} }
+    id = 'c1d2e3f4-0071-4b00-8b00-mayor0000071'; name = 'Leer Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3652,-1080)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $agregarTandaCobrosCode }
+    id = 'c1d2e3f4-0072-4b00-8b00-mayor0000072'; name = 'Agregar a Tanda Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3872,-1080)
+  },
+  [ordered]@{
+    parameters = @{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = 3600 }
+    id = 'c1d2e3f4-0073-4b00-8b00-mayor0000073'; name = 'Guardar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4092,-1080)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ amount = 1; unit = 'minutes' }
+    id = 'c1d2e3f4-0074-4b00-8b00-mayor0000074'; name = 'Esperar 1 Minuto Cobros'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(4312,-1080)
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'consolidadoCobros:tanda'; keyType = 'string'; propertyName = 'tanda'; options = @{} }
+    id = 'c1d2e3f4-0075-4b00-8b00-mayor0000075'; name = 'Verificar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4532,-1080)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "grupo_jid=eq." + $("Agregar a Tanda Cobros").first().json.cobros_jid + "&cobro=eq.cobrado&recibido_en=gte." + $("Agregar a Tanda Cobros").first().json.dia + "T05:00:00Z" }}' }
+    id = 'c1d2e3f4-0076-4b00-8b00-mayor0000076'; name = 'Leer Gastos Cobros'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(4752,-1080)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'consolidadoCobros:ultimo'; keyType = 'string'; propertyName = 'ultimo'; options = @{} }
+    id = 'c1d2e3f4-0077-4b00-8b00-mayor0000077'; name = 'Leer Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4972,-1080)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $armarResumenCobrosCode }
+    id = 'c1d2e3f4-0078-4b00-8b00-mayor0000078'; name = 'Armar Resumen Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(5192,-1080)
+  },
+  [ordered]@{
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'
+                    options = @{ timeout = 60000 } }
+    id = 'c1d2e3f4-0079-4b00-8b00-mayor0000079'; name = 'Enviar Resumen a Cobros'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(5412,-1080)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $evoHeaderCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'set'; key = 'consolidadoCobros:tanda'; value = '{}'; keyType = 'string'; expire = $true; ttl = 60 }
+    id = 'c1d2e3f4-0080-4b00-8b00-mayor0000080'; name = 'Limpiar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5632,-1160)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'set'; key = 'consolidadoCobros:ultimo'; value = '={{ $("Armar Resumen Cobros").first().json.ultimo_valor }}'; keyType = 'string'; expire = $true; ttl = 86400 }
+    id = 'c1d2e3f4-0081-4b00-8b00-mayor0000081'; name = 'Guardar Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5632,-980)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
+  [ordered]@{
     parameters = @{ jsCode = $decidirPublicacionCode }
     id = 'c1d2e3f4-0013-4b00-8b00-mayor0000013'; name = 'Decidir Publicacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3256,300)
   },
@@ -4360,7 +4571,17 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 }, @{ node='Armar Monto Vig'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 }, @{ node='Armar Monto Vig'; type='main'; index=0 }, @{ node='Armar Consolidado'; type='main'; index=0 } ) ) }
+  'Armar Consolidado'      = @{ main = @( ,@( @{ node='Leer Tanda Cobros'; type='main'; index=0 } ) ) }
+  'Leer Tanda Cobros'      = @{ main = @( ,@( @{ node='Agregar a Tanda Cobros'; type='main'; index=0 } ) ) }
+  'Agregar a Tanda Cobros' = @{ main = @( ,@( @{ node='Guardar Tanda Cobros'; type='main'; index=0 } ) ) }
+  'Guardar Tanda Cobros'   = @{ main = @( ,@( @{ node='Esperar 1 Minuto Cobros'; type='main'; index=0 } ) ) }
+  'Esperar 1 Minuto Cobros'= @{ main = @( ,@( @{ node='Verificar Tanda Cobros'; type='main'; index=0 } ) ) }
+  'Verificar Tanda Cobros' = @{ main = @( ,@( @{ node='Leer Gastos Cobros'; type='main'; index=0 } ) ) }
+  'Leer Gastos Cobros'     = @{ main = @( ,@( @{ node='Leer Ultimo Consolidado'; type='main'; index=0 } ) ) }
+  'Leer Ultimo Consolidado'= @{ main = @( ,@( @{ node='Armar Resumen Cobros'; type='main'; index=0 } ) ) }
+  'Armar Resumen Cobros'   = @{ main = @( ,@( @{ node='Enviar Resumen a Cobros'; type='main'; index=0 } ) ) }
+  'Enviar Resumen a Cobros'= @{ main = @( ,@( @{ node='Limpiar Tanda Cobros'; type='main'; index=0 }, @{ node='Guardar Ultimo Consolidado'; type='main'; index=0 } ) ) }
   'Armar Movimientos'      = @{ main = @( ,@( @{ node='Guardar Movimientos'; type='main'; index=0 } ) ) }
   'Armar Corte'            = @{ main = @( ,@( @{ node='Guardar Corte'; type='main'; index=0 } ) ) }
   'Armar Entrega'          = @{ main = @( ,@( @{ node='Guardar Entrega'; type='main'; index=0 } ) ) }

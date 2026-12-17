@@ -2586,5 +2586,60 @@ console.log('=== RST CORREGIDO (Kelvin, 16/12, Julio E): mismo código con OTRO 
   chk(!r.envios.some(e => /lo anulamos/i.test(e.texto || '')), 'borrar despues el viejo que ya quedó anulado: no se le pregunta "¿Lo anulamos?"', '-> ' + JSON.stringify(r.envios.map(e => String(e.texto || '').slice(0, 60))));
 }
 
+console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 1 min de espera + menos gastos ===');
+{
+  const COBROS_JID = '120363000000000199@g.us';
+  const runC = (nombre, inp, mapa) => new Function('$input', '$', code(nombre))(
+    { all: () => (Array.isArray(inp) ? inp : [inp]).map(json => ({ json })), first: () => ({ json: Array.isArray(inp) ? inp[0] : inp }) },
+    n => ({ first: () => ({ json: Array.isArray(mapa[n]) ? mapa[n][0] : mapa[n] }), all: () => (Array.isArray(mapa[n]) ? mapa[n] : [mapa[n]]).map(json => ({ json })) })
+  ).map(i => i.json);
+
+  // 1) Acumular 4 bancos seguidos (ejemplo exacto de Kelvin: 450 + 320 + 180 + 150)
+  const cortesEj = [
+    { cobros_jid: COBROS_JID, grupo_jid: ID('PICHINCHA'), banco: 'Pichincha', es_cobros: false, tipo: 'corte', dia: '2026-12-16', monto: 450, n: 3, hora: '14:29', ts: Date.now(), token: 't1' },
+    { cobros_jid: COBROS_JID, grupo_jid: ID('GUAYAQUIL'), banco: 'Guayaquil', es_cobros: false, tipo: 'corte', dia: '2026-12-16', monto: 320, n: 2, hora: '14:29', ts: Date.now(), token: 't2' },
+    { cobros_jid: COBROS_JID, grupo_jid: ID('PRODUBANCO'), banco: 'Produbanco', es_cobros: false, tipo: 'corte', dia: '2026-12-16', monto: 180, n: 1, hora: '14:30', ts: Date.now(), token: 't3' },
+    { cobros_jid: COBROS_JID, grupo_jid: ID('PACIFICO'), banco: 'Pacífico', es_cobros: false, tipo: 'corte', dia: '2026-12-16', monto: 150, n: 1, hora: '14:30', ts: Date.now(), token: 't4' },
+  ];
+  let tandaJson = '';
+  let ultimoGuardar = null;
+  for (const c of cortesEj) {
+    const ext = runC('Armar Consolidado', [{ consolidadoCobros: c }], {});
+    const g = runC('Agregar a Tanda Cobros', [{ tanda: tandaJson }], { 'Armar Consolidado': ext[0] });
+    tandaJson = g[0].valor;
+    ultimoGuardar = g[0];
+  }
+  // 2) Ejecucion anterior (t1) despues del minuto: su token ya no es el ultimo (t4) -> NO envia nada
+  const viejoRes = runC('Armar Resumen Cobros', [{}], {
+    'Agregar a Tanda Cobros': { token: 't1', cobros_jid: COBROS_JID },
+    'Verificar Tanda Cobros': { tanda: tandaJson },
+    'Leer Gastos Cobros': [{ mensaje_id: 'G1', resumen: 'COBROS -85$ (gastos)' }],
+    'Leer Ultimo Consolidado': { ultimo: '' }
+  });
+  chk(viejoRes.length === 0, 'si otro banco corto durante el minuto (token viejo): no envia duplicado', '-> ' + JSON.stringify(viejoRes));
+
+  // 3) Ultima ejecucion (t4) despues del minuto: envia formato exacto con menos gastos -$85.00 y Total $1,015.00
+  const esperado = ['Corte hasta las 14:30', 'Pichincha: $450.00', 'Guayaquil: $320.00', 'Produbanco: $180.00', 'Pacífico: $150.00', 'Menos gastos: -$85.00', 'Total: $1,015.00'].join(SALTO);
+  const finalRes = runC('Armar Resumen Cobros', [{}], {
+    'Agregar a Tanda Cobros': ultimoGuardar,
+    'Verificar Tanda Cobros': { tanda: tandaJson },
+    'Leer Gastos Cobros': [{ mensaje_id: 'G1', resumen: 'COBROS -85$ (gastos)' }],
+    'Leer Ultimo Consolidado': { ultimo: '' }
+  });
+  chk(finalRes.length === 1 && finalRes[0].jid === COBROS_JID && finalRes[0].texto === esperado,
+      'consolidado a COBROS arma el texto exacto (bancos + menos gastos + total)', '-> ' + JSON.stringify(finalRes[0] && finalRes[0].texto));
+
+  // 4) Segundo corte del mismo dia: el gasto G1 ya fue descontado, no se vuelve a restar
+  const tanda2 = JSON.stringify({ dia: '2026-12-16', tipo: 'corte', cobros_jid: COBROS_JID, hora: '18:00', ts: Date.now(), token: 't5', bancos: [{ banco: 'Pichincha', grupo_jid: ID('PICHINCHA'), monto: 200, es_cobros: false, hora: '18:00', ts: Date.now() }] });
+  const res2 = runC('Armar Resumen Cobros', [{}], {
+    'Agregar a Tanda Cobros': { token: 't5', cobros_jid: COBROS_JID },
+    'Verificar Tanda Cobros': { tanda: tanda2 },
+    'Leer Gastos Cobros': [{ mensaje_id: 'G1', resumen: 'COBROS -85$ (gastos)' }, { mensaje_id: 'G2', resumen: 'COBROS -15$ (parqueo)' }],
+    'Leer Ultimo Consolidado': { ultimo: finalRes[0].ultimo_valor }
+  });
+  chk(res2.length === 1 && res2[0].texto === ['Corte hasta las 18:00', 'Pichincha: $200.00', 'Menos gastos: -$15.00', 'Total: $185.00'].join(SALTO),
+      'en el 2do corte del dia solo resta gastos nuevos (no repite G1)', '-> ' + JSON.stringify(res2[0] && res2[0].texto));
+}
+
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
