@@ -68,3 +68,10 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - Nombrar los workflows de forma descriptiva y en español.
 - Incluir una nota dentro de cada workflow explicando su propósito.
 - Documentar las credenciales/integraciones necesarias para que funcione.
+
+## Reglas técnicas del proyecto
+- **Lector de pedidos compartido (mayor + detal):** el detal copia al construirse el lector del mayor
+  (en `build_mayor.ps1`, desde `function aNumero(s){` hasta `function esAncla(linea){`).
+  Si se cambia ese tramo, en el MISMO trabajo hay que reconstruir y desplegar el mayor
+  (`build_mayor.ps1`) y también el detal (`build_ia_atencion.ps1` y `build_operacion_publicar.ps1`),
+  y correr `test_mayor_parser.mjs` y `test_detal_paises.mjs`. No renombrar esas dos funciones.
