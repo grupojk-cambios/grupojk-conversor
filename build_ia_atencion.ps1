@@ -1432,6 +1432,45 @@ else if (capturasOp.length && propuestaNueva) estado = 'confirmar_cuenta';
 else if (capturasOp.length) estado = 'falta_cuenta';
 else if (cuentasAhora.length) estado = 'falta_captura';
 
+// ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin): ¿DE QUE PAIS ES CADA CUENTA? =====
+// Las cuentas de Colombia, Peru, Chile... ya no van a transferir sino al grupo de su pais (ver detal_paises.js; la captura
+// sigue yendo a transferir). Si el pais NO es seguro (un banco que esta en varios paises, o nada que lo diga), la operacion
+// NO se pasa: se le pregunta al cliente "¿Ese envío es para X?" y queda guardada hasta que conteste (como cuando falta el
+// monto). Si todas las opciones van a transferir de todos modos (ej. Venezuela o Zelle), no se le pregunta nada.
+__DESTINO_DETAL__
+let paisConfirmado = '', preguntaPaisNueva = null, notaPais = '';
+const pregPaisVieja = (op.paisPregunta && vigente(op.paisPregunta) && Array.isArray(op.paisPregunta.opciones)) ? op.paisPregunta : null;
+if (estado === 'completo'){
+  let duda = null;
+  try {
+    const bloquesPais = [];
+    for (const m of cuentasOp){
+      const t = limpiarNotasBot(m && m.texto);
+      if (!t) continue;
+      for (const bloque of cuentasDelMensaje(t)) bloquesPais.push({ bloque, textoMensaje: t });
+    }
+    if (!bloquesPais.length){
+      const todo = cuentasOp.map(m => limpiarNotasBot(m && m.texto)).filter(Boolean).join('\n\n');
+      if (todo) bloquesPais.push({ bloque: todo, textoMensaje: '' });
+    }
+    duda = DESTINO_DETAL.dudaDePais(bloquesPais);
+  } catch(e){ duda = null; }      // (si algo falla aqui, sigue como siempre: lo que no es seguro va a transferir)
+  if (duda){
+    const resp = pregPaisVieja ? DESTINO_DETAL.respuestaPais(textoAhora, pregPaisVieja.opciones) : null;
+    if (resp && resp.pais) paisConfirmado = resp.pais;
+    else {
+      estado = 'confirmar_pais';
+      const dijoNo = !!(resp && (resp.no || resp.duda)) || !!(pregPaisVieja && pregPaisVieja.dijoNo);
+      const pregunta = DESTINO_DETAL.preguntaPais(duda.opciones, duda.varias, dijoNo);
+      preguntaPaisNueva = { opciones: duda.opciones, varias: duda.varias, dijoNo, ts: pregPaisVieja ? pregPaisVieja.ts : ahora, hasta: venceEn(ahora) };
+      const envio = duda.varias ? 'cada envio' : 'el envio';
+      notaPais = (!pregPaisVieja || (resp && (resp.no || resp.duda)))
+        ? 'ya tengo la captura del deposito y la cuenta destino, pero NO se a que pais va ' + envio + '. NO se procesa todavia. Responde SOLO: "' + pregunta + '"'
+        : 'todavia no se a que pais va ' + envio + ' y NO se procesa hasta saberlo. Si pregunto otra cosa, respondelo; y al final preguntale corto: "' + pregunta + '"';
+    }
+  }
+}
+
 const NOTA = {
   completo:      'ya tengo la captura del deposito y la cuenta destino de este cliente; se pasaron a operaciones. Responde SOLO: "Listo, recibido! Procesamos tu remesa enseguida ✅"',
   falta_cuenta:  nuevas.length
@@ -1448,6 +1487,7 @@ if (corregir) NOTA.nada = 'la operadora pidio verificar los datos de una cuenta 
   + 'y todavia no los manda corregidos. Si pregunta que esta mal o que tiene que hacer, dile corto que revise bien los datos de esa cuenta '
   + '(banco, numero de cuenta o telefono, titular y cedula) y te los mande corregidos. Si escribe otra cosa, respondele normal.';
 if (propuestaNueva) NOTA.confirmar_cuenta = 'el cliente quiere usar la misma cuenta destino de la vez pasada. Responde SOLO esto, con la cuenta copiada tal cual: "¿Te lo envío a esta cuenta? 👇\n\n' + propuestaNueva.mensajes[0].texto + '\n\nResponde *sí* para confirmar"';
+if (notaPais) NOTA.confirmar_pais = notaPais;
 if (estado === 'falta_monto'){
   const varias = cuentasDep.length > 1;
   NOTA.falta_monto = cuentasAhora.length
@@ -1578,13 +1618,14 @@ if (estado === 'completo'){
   // reconocerlas si las vuelve a mandar.
   const recordar = capturasGuardadas.concat(capturas.filter(c => c.clase !== 'repetida'));
   nueva.hechos = hechos.concat(recordar.map(huellaDeposito));
-} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida'){
+} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida' || estado === 'confirmar_pais'){
   nueva.capturas = capturasOp.map(c => ({ id: c.id, texto: c.texto, ts: c.ts, ref: c.ref, monto: c.monto, huella: c.huella,
                                          banco: c.banco || '', destino: c.destino || '',
                                          hasta: (typeof c.hasta === 'number') ? c.hasta : venceEn(c.ts || ahora) }));
   if (propuestaNueva) nueva.cuentaPropuesta = propuestaNueva;
   // Falta el monto, no cuadra, o cuenta repetida por confirmar: las cuentas quedan guardadas.
-  if (estado === 'falta_monto' || estado === 'no_cuadra') nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
+  if (estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_pais') nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
+  if (estado === 'confirmar_pais' && preguntaPaisNueva) nueva.paisPregunta = preguntaPaisNueva;      // (17/12)
   if (estado === 'confirmar_repetida' && pedirConfirmarRepetida) {
     nueva.cuenta = { mensajes: pedirConfirmarRepetida.mensajes, ts: ahora, hasta: venceEn(ahora) };
     nueva.confirmarRepetida = { ts: ahora, hasta: venceEn(ahora) };
@@ -1612,7 +1653,7 @@ if (estado === 'no_cuadra'){
   const datos = { token: nueva.noCuadra.ts, deposito: cuadre.deposito, suma: cuadre.suma, montos: cuadre.montos, moneda: cuadre.moneda };
   if (!noCuadraViejo) vigilarMonto = Object.assign({ modo: 'vigilar' }, datos);
   else if (escalarAhora) vigilarMonto = Object.assign({ modo: 'escalar' }, datos);
-} else if (noCuadraViejo && estado !== 'completo' && nueva.capturas.length && nueva.cuenta){
+} else if (noCuadraViejo && estado !== 'completo' && estado !== 'confirmar_pais' && nueva.capturas.length && nueva.cuenta){
   nueva.noCuadra = noCuadraViejo;      // todavia no lo arreglo (ej. le falta el monto a una, o mando una captura repetida)
 }
 // "Verificar datos": cuando llegan los datos corregidos se arma la correccion ("Preparar Correccion" la
@@ -1621,7 +1662,7 @@ if (estado === 'no_cuadra'){
 let correccion = null;
 if (estado === 'correccion'){
   correccion = { publicacion: corregir.publicacion || '', nombre: corregir.nombre || '', cabecera: corregir.cabecera || '', idCaptura: corregir.idCaptura || '',
-                 nota: corregir.nota || '', idCuenta: (cuentasAhora[0] && cuentasAhora[0].id) || '', texto: cuentasAhora.map(m => m.texto).join('\n\n') };
+                 nota: corregir.nota || '', grupo: corregir.grupo || '', idCuenta: (cuentasAhora[0] && cuentasAhora[0].id) || '', texto: cuentasAhora.map(m => m.texto).join('\n\n') };
 } else if (corregir && estado !== 'completo'){
   nueva.corregir = corregir;
 }
@@ -1798,6 +1839,7 @@ return [{ json: Object.assign({}, base, {
   correccion,
   esVip: Boolean(vipGuardado || mencionoVip),
   monedaDeposito: monedaDep || '',
+  paisConfirmado: paisConfirmado || '',
   capturasLeidas: capturas.map(c => ({ ref: c.ref, monto: c.monto, clase: c.clase }))
 }), pairedItem: { item: 0 } }];
 '@
@@ -2068,9 +2110,25 @@ const bloques = bloquesDeCuentas(ro.mensajesAprobar || [], nombre, cuentasTexto,
   monedaDeposito: ro.monedaDeposito || ''
 });
 const base = filaBase(ro.registro, jid, nombre, ro.idImagen);
-return bloques.map((b, i) => ({ json: Object.assign({}, base, {
+// DETAL A GRUPOS DE PAIS (17/12): de noche tambien se decide AQUI a que grupo va cada cuenta y con que texto (el monto local
+// con las tasas de AHORA, las que se le cotizaron al cliente). "Liberar operaciones de la noche" solo busca el grupo y lo
+// publica al abrir; si no lo encuentra, la cuenta va a transferir como siempre.
+__DESTINO_DETAL__
+let porPais = bloques;
+try {
+  let paisesN = [];
+  try { const sd = $getWorkflowStaticData('global'); if (sd && Array.isArray(sd.paisesData)) paisesN = sd.paisesData; } catch(e){}
+  const regN = ro.registro || {};
+  porPais = DESTINO_DETAL.repartirPorPais(bloques, {
+    nombre, soloTexto: true, confirmado: ro.paisConfirmado || '', paises: paisesN,
+    mensajes: (ro.mensajesAprobar || []).map(m => ({ id: (m && m.id) || '', texto: limpiarNotasBot(m && m.texto) })),
+    origen: DESTINO_DETAL.origenDelDeposito(regN.capturas, ro.monedaDeposito)
+  });
+} catch(e){ porPais = bloques; }
+return porPais.map((b, i) => ({ json: Object.assign({}, base, {
   estado: 'en_espera',
-  cuentas: [{ id: b.idCuenta || '', texto: b.texto, monto: b.monto, vip: Boolean(b.vip) }],
+  cuentas: [Object.assign({ id: b.idCuenta || '', texto: b.texto, monto: b.monto, vip: Boolean(b.vip) },
+                          b.grupoNombre && b.textoPais ? { pais: b.pais || '', grupoPais: b.grupoNombre, textoPais: b.textoPais } : (b.pais ? { pais: b.pais } : {}))],
   id_msgs_grupo: [],
   fuera_de_horario: true,
   publicado_en: null,
@@ -2189,7 +2247,7 @@ const nombre = String(c.nombre || 'Cliente');
 const cabecera = montoNuevo ? (nombre + ' - $' + montoNuevo) : (c.cabecera || nombre);
 const texto = '✏️ DATOS CORREGIDOS (la operadora pidió: ' + String(c.nota || 'verificar') + ')\n' + cabecera + '\n\n' + String(c.texto).trim();
 return [{ json: { modoPublicar: 'correccion', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
-                  datos: String(c.texto).trim(), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto } }];
+                  datos: String(c.texto).trim(), grupo: String(c.grupo || ''), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -2666,16 +2724,30 @@ const sinCarita = out.replace(/[ \t]*😊[ \t]*/gu, ' ').replace(/[ \t]+\n/g, '\
 if (sinCarita) out = sinCarita;
 if (!out) return [{ json: $json }];
 const base = { ...$json, output: out };
-if (!/tasa\s*:/i.test(out)) return [{ json: base }];
+// LA CUENTA EN SU PROPIO MENSAJE (17/12, Kelvin: "la regla es que sean separadas las respuestas"): lo que dice el bot
+// ("Recibi los datos... Te paso la cuenta de Ecuador 👇") va en un mensaje y la cuenta, desde su titulo "*CUENTA AUTORIZADA*"
+// (todas lo llevan: lo pone "Code in JavaScript" con la fecha), en OTRO; si son varias cuentas, una por mensaje.
+// Asi el cliente la copia o la reenvia limpia. Si la respuesta es solo la cuenta, va sola como siempre.
+const RX_CUENTA = /^\s*\*?\s*cuenta\s+autorizada\b/i;
+const todas = out.split(/\n/);
+const cortes = todas.map((l, i) => RX_CUENTA.test(l) ? i : -1).filter(i => i >= 0);
+const cuentasAparte = cortes.map((c, k) => todas.slice(c, k + 1 < cortes.length ? cortes[k + 1] : todas.length).join('\n').trim()).filter(Boolean);
+const texto = cortes.length ? todas.slice(0, cortes[0]).join('\n').replace(/(\n\s*-{3,}\s*)+$/, '').trim() : out;
+// Varias cotizaciones: una por mensaje, cortando despues de cada "Tasa:".
 // El "---" que separa las cotizaciones (lo pide el prompt) no se le manda al cliente: llegaba al inicio del 2do mensaje.
-const lineas = out.split(/\n/).map(l => l.trim()).filter(l => l.length && !/^-{3,}$/.test(l));
-const mensajes = [];
-let buf = [];
-for (const l of lineas) {
-  buf.push(l);
-  if (/tasa\s*:/i.test(l)) { mensajes.push(buf.join('\n')); buf = []; }
-}
-if (buf.length) mensajes.push(buf.join('\n')); // cola sin "Tasa:" (preguntas/cierre)
+const partir = t => {
+  if (!/tasa\s*:/i.test(t)) return [t];
+  const lineas = t.split(/\n/).map(l => l.trim()).filter(l => l.length && !/^-{3,}$/.test(l));
+  const msjs = [];
+  let buf = [];
+  for (const l of lineas) {
+    buf.push(l);
+    if (/tasa\s*:/i.test(l)) { msjs.push(buf.join('\n')); buf = []; }
+  }
+  if (buf.length) msjs.push(buf.join('\n')); // cola sin "Tasa:" (preguntas/cierre)
+  return msjs.length > 1 ? msjs : [t];
+};
+const mensajes = (texto ? partir(texto) : []).concat(cuentasAparte);
 if (mensajes.length <= 1) return [{ json: base }];
 return mensajes.map(m => ({ json: { ...base, output: m } }));
 '@
@@ -2952,11 +3024,16 @@ const monedaDeposito = String(ro.monedaDeposito || '');
 let mensajesCombinar = [];
 try { mensajesCombinar = $('Cuando lo Llama el Bot').first().json.mensajes || []; } catch(e){}
 
+// DETAL A GRUPOS DE PAIS (17/12): las tasas (las mismas de la calculadora) para que "Separar Cuentas" saque el monto en
+// moneda local de las cuentas que van al grupo de su pais, y el pais que confirmo el cliente si se le pregunto.
+let paisesDetal = [];
+try { const sd = $getWorkflowStaticData('global'); if (sd && Array.isArray(sd.paisesData)) paisesDetal = sd.paisesData; } catch(e){}
 return [{ json: { modoPublicar: 'aprobar', aprobado: true, jid, nombre, nombreMostrar, numero, datosCuenta, idCuenta,
                   montoComprobante, idImagen, mensajeCombinado: combinado,
                   mensajesAprobar: desdeOperacion ? (ro.mensajesAprobar || []) : undefined,
                   mensajes: mensajesCombinar, modoTarifa, comisionVip, esVipGlobal, monedaDeposito,
-                  registro: desdeOperacion ? (ro.registro || null) : null } }];
+                  registro: desdeOperacion ? (ro.registro || null) : null,
+                  paisConfirmado: desdeOperacion ? String(ro.paisConfirmado || '') : '', paises: paisesDetal } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -3359,6 +3436,22 @@ foreach($n in $nodes){
     $n.parameters.jsCode = $n.parameters.jsCode.Replace('__MOTOR_JK__', $motorJs)
     if($n.parameters.jsCode.Contains('__MOTOR_JK__')){ throw ('Quedo un __MOTOR_JK__ sin reemplazar en ' + $n.name) }
   }
+}
+
+# ===== DETAL A GRUPOS DE PAIS (17/12): la pieza compartida (lector del mayor + reglas del detal), ver detal_paises.ps1 =====
+. (Join-Path $PSScriptRoot 'detal_paises.ps1')
+$destinoSinMotor = Get-DestinoDetalJs $PSScriptRoot $false
+$destinoConMotor = Get-DestinoDetalJs $PSScriptRoot $true
+foreach($n in $nodes){
+  if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__DESTINO_DETAL__')){
+    $js = $destinoSinMotor
+    if($n.name -eq 'Armar Filas Noche'){ $js = $destinoConMotor }
+    $n.parameters.jsCode = $n.parameters.jsCode.Replace('__DESTINO_DETAL__', $js)
+  }
+}
+foreach($nom in @('Revisar Operacion', 'Armar Filas Noche')){
+  $nd = $nodes | Where-Object { $_.name -eq $nom }
+  if(-not $nd -or -not $nd.parameters.jsCode.Contains('const DESTINO_DETAL = (function(){')){ throw ('No quedo DESTINO_DETAL en ' + $nom) }
 }
 
 $wf = [ordered]@{

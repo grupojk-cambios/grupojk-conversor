@@ -52,9 +52,26 @@ console.log('=== 2) El 😊 no va nunca ===');
 
 console.log('=== 3) Lo de antes sigue igual ===');
 {
-  const cuenta = 'Te paso la cuenta de Ecuador 👇' + SALTO + SALTO + '*CUENTA AUTORIZADA USD*' + SALTO + '1) 2200000001' + SALTO + '*Pichincha ahorro*';
-  let r = separar(cuenta);
-  chk(r.length === 1 && r[0].output === cuenta, 'una respuesta normal (con renglones vacios) queda tal cual');
+  const normal = 'Perfecto 👍' + SALTO + SALTO + 'Cuando hagas el depósito, envíame la captura.';
+  let r = separar(normal);
+  chk(r.length === 1 && r[0].output === normal, 'una respuesta normal (con renglones vacios) queda tal cual');
+  // 17/12, Kelvin: la cuenta va en un mensaje APARTE de lo que dice el bot (numeros inventados)
+  const cuenta = '*CUENTA AUTORIZADA USD*' + SALTO + '_Válida solo hoy, jueves 17 de diciembre_' + SALTO + SALTO + '1) 0000000001' + SALTO + '*Pichincha ahorro*' + SALTO + '*TITULAR PRUEBA*';
+  r = separar('Te paso la cuenta de Ecuador 👇' + SALTO + SALTO + cuenta);
+  chk(r.length === 2 && r[0].output === 'Te paso la cuenta de Ecuador 👇' && r[1].output === cuenta, 'texto + cuenta -> 2 mensajes: primero el texto, despues la cuenta tal cual', '-> ' + JSON.stringify(textos(r)));
+  r = separar('Buenos días 🙌 Recibí los datos de la cuenta 👍 Cuando hagas el depósito, envíame la captura. Te paso la cuenta de Ecuador 👇' + SALTO + SALTO + '*CUENTA AUTORIZADA*' + SALTO + '_Válida solo hoy_' + SALTO + SALTO + '*Cuentas autorizadas para ECUADOR*' + SALTO + '🏦1) 0000000002' + SALTO + '➖➖➖' + SALTO + '🏦2) 0000000003' + SALTO + SALTO + '*CAMBIOS JK*');
+  chk(r.length === 2 && /^Buenos días/.test(r[0].output) && !/0000/.test(r[0].output) && /^\*CUENTA AUTORIZADA\*/.test(r[1].output) && /Cuentas autorizadas para ECUADOR/.test(r[1].output) && /CAMBIOS JK\*$/.test(r[1].output),
+      '   ...el caso del 17/12 (cuenta con varios bancos): la cuenta entera en el 2do mensaje', '-> ' + JSON.stringify(textos(r)));
+  r = separar(cuenta);
+  chk(r.length === 1 && r[0].output === cuenta, 'si la respuesta es SOLO la cuenta, va sola como siempre');
+  r = separar('Te paso las cuentas 👇' + SALTO + cuenta + SALTO + SALTO + '*CUENTA AUTORIZADA*' + SALTO + '🏦 *Plin*' + SALTO + '000000004');
+  chk(r.length === 3 && r[0].output === 'Te paso las cuentas 👇' && r[1].output === cuenta && /Plin/.test(r[2].output), 'dos cuentas (dos paises) -> texto y una cuenta por mensaje', '-> ' + JSON.stringify(textos(r)));
+  r = separar('Te paso la cuenta 👇' + SALTO + '---' + SALTO + cuenta);
+  chk(r.length === 2 && r[0].output === 'Te paso la cuenta 👇', '   ...sin el "---" colgando del texto');
+  r = separar('Enviando 100 USD desde Ecuador, el destinatario recibe 92.000,00 VES en Venezuela.' + SALTO + 'Tasa: 920.00 VES' + SALTO + SALTO + 'Te paso la cuenta de Ecuador 👇' + SALTO + cuenta);
+  chk(r.length === 3 && /Tasa: 920/.test(r[0].output) && r[1].output === 'Te paso la cuenta de Ecuador 👇' && r[2].output === cuenta, 'cotizacion + texto + cuenta -> 3 mensajes', '-> ' + JSON.stringify(textos(r)));
+  r = separar('Recuerda que la cuenta autorizada cambia todos los días.');
+  chk(r.length === 1, 'una frase que solo NOMBRA la cuenta autorizada (no empieza el renglon con el titulo) no se corta');
   r = separar('Enviando 100 USD desde Ecuador, el destinatario recibe 92.000,00 VES en Venezuela.' + SALTO + 'Tasa: 920.00 VES' + SALTO + '---' + SALTO
     + 'Enviando 100 USD desde Ecuador, el destinatario recibe 380.000,00 COP en Colombia. 😊' + SALTO + 'Tasa: 3800.00 COP');
   chk(r.length === 2 && /Tasa: 920\.00 VES$/.test(r[0].output) && /^Enviando 100 USD/.test(r[1].output) && /Tasa: 3800\.00 COP$/.test(r[1].output)

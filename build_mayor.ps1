@@ -418,7 +418,7 @@ function paisDe(b, ctx){
   if (/\byape\b|\bplin\b|\bbcp\b|interbank|\bcci\b|\bsoles\b/.test(b)) senales.push('Perú');
   // (28/11, protocolo de pedidos secciones 5 y 6: el RUT con K, CuentaRUT, Mach-BCI...; el CBU/CVU de 22 digitos, el CUIT y los bancos)
   if (/\brut\b|banco estado|bancoestado|cuenta vista|cuentarut|\bmach\b|\bbci\b|banco de chile|\bclp\b|pesos chilenos/.test(b) || (b.match(RX_RUT) || []).length) senales.push('Chile');
-  if (/\bcbu\b|\bcvu\b|\balias\b|\bcuit\b|\bcuil\b|brubank|\bprex\b|\buala\b|galicia|banco nacion|\bbna\b|pesos argentinos/.test(b) || (b.match(RX_CUIT) || []).length
+  if (/\bcbu\b|\bcvu\b|\balias\b|\bcuit\b|\bcuil\b|brubank|\bprex\b|\buala\b|galicia|banco nacion\b|\bbna\b|pesos argentinos/.test(b) || (b.match(RX_CUIT) || []).length
       || ctx.largos.some(n => n.length === 22)) senales.push('Argentina');
   if (/\bclabe\b|\bspei\b|pesos mexicanos/.test(b) || ctx.largos.some(n => n.length === 18)) senales.push('México');
   if (ctx.bancoEC && ctx.largos.some(n => n.length >= 8 && n.length <= 12) && !senales.length) senales.push('Ecuador');

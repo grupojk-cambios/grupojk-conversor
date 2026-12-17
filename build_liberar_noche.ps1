@@ -9,6 +9,8 @@
 #  con estado 'en_espera', una fila por cuenta destino. Este workflow las toma al
 #  abrir y, una operacion por vez:
 #    1. publica la captura y cada cuenta en el grupo de transferir, igual que de dia
+#       (17/12: la cuenta de otro pais -Colombia, Peru, Chile...- va al grupo de su pais, con el
+#       texto que armo el bot de noche; el grupo sale de grupos_mayor, nodo "Leer Grupos de Pais")
 #    2. guarda en Redis (grupoMsg:<id>) de quien es cada publicacion, para que la foto
 #       que devuelva la operadora le llegue al cliente
 #    3. le manda al cliente el sticker de PEDIDO APROBADO
@@ -52,6 +54,19 @@ $agruparCode = @'
 // de un mismo deposito comparten id_msg_captura. Se publican en el orden en que llegaron.
 // Si no hay ninguna, el workflow termina aqui sin hacer nada.
 const PRUEBA = __FILAS_PRUEBA__;
+// DETAL A GRUPOS DE PAIS (17/12, Kelvin): la cuenta que de noche quedo para un grupo de pais (cuentas[0].grupoPais y su
+// texto textoPais, ver "Armar Filas Noche" del bot) se publica en ESE grupo. Si el grupo no aparece en grupos_mayor, va a
+// transferir como siempre. En las pruebas (-Prueba / -SoloNumero) todo va al grupo de avisos.
+const USAR_GRUPOS_PAIS = __USAR_GRUPOS_PAIS__;
+let gruposPais = [];
+try { gruposPais = $('Leer Grupos de Pais').all().map(i => i.json); } catch(e){ gruposPais = []; }
+const sinAcentos = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const jidDePais = clave => {
+  if (!USAR_GRUPOS_PAIS || !clave) return '';
+  const rx = new RegExp('\\b' + sinAcentos(clave) + '\\b');
+  const g = gruposPais.find(x => x && x.tipo === 'destino' && x.activo !== false && x.grupo_jid && rx.test(sinAcentos(x.nombre)));
+  return g ? String(g.grupo_jid) : '';
+};
 const listaDe = v => { if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch(e){ return []; } };
 const filas = (PRUEBA || $input.all().map(i => i.json))
   .filter(r => r && r.id !== undefined && r.id !== null && !r.error && r.estado === 'en_espera')
@@ -69,13 +84,14 @@ for (const r of filas){
   const c = listaDe(r.cuentas)[0] || {};
   const monto = (typeof c.monto === 'number') ? c.monto : null;
   const esVip = Boolean(c.vip || /\bvip\b/i.test(String(c.texto || '')));
-  // La misma cabecera que de dia: "nombre - $monto" (o "nombre - $monto VIP").
-  op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip,
-                  cuenta: op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
+  // La misma cabecera que de dia: "nombre - $monto" (o "nombre - $monto VIP"); o el texto del grupo de su pais.
+  const grupo = (c.grupoPais && c.textoPais) ? jidDePais(c.grupoPais) : '';
+  op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip, grupo, pais: c.pais || '',
+                  cuenta: grupo ? String(c.textoPais) : op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
 }
 return ops.map(o => ({ json: o }));
 '@
-$agruparCode = $agruparCode.Replace('__FILAS_PRUEBA__', $filasPrueba)
+$agruparCode = $agruparCode.Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
 
 # ===================== CODIGO: SEPARAR CUENTAS DE LA OPERACION =====================
 $separarCode = @'
@@ -105,7 +121,7 @@ $nota = @'
 **Lunes a sábado 9:05 y domingo 10:05** (hora de Ecuador).
 
 De noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:
-1. publica la captura y cada cuenta en el grupo de transferir, igual que de día
+1. publica la captura y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)
 2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente
 3. le manda al cliente el sticker **PEDIDO APROBADO**
 4. pasa las filas a **en_proceso**
@@ -131,7 +147,13 @@ $nodes = @(
     # al dia siguiente; Kelvin ve el error en las ejecuciones).
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_detal_por_whatsapp'; returnAll = $true; filterType = 'string'; filterString = $filtroEspera }
     id = 'b1c2d3e4-0002-4a00-8a00-liberar00002'; name = 'Leer Operaciones en Espera'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(176,300)
-    alwaysOutputData = $true; credentials = $supaCred
+    alwaysOutputData = $true; executeOnce = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Los grupos de cada pais (los mismos del mayor). Ningun numero de grupo en el codigo. Si falla, todo va a transferir.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'grupos_mayor'; returnAll = $true }
+    id = 'b1c2d3e4-0014-4a00-8a00-liberar00014'; name = 'Leer Grupos de Pais'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(88,480)
+    alwaysOutputData = $true; executeOnce = $true; onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
     parameters = @{ jsCode = $agruparCode }
@@ -169,12 +191,12 @@ $nodes = @(
     id = 'b1c2d3e4-0009-4a00-8a00-liberar00009'; name = 'Separar Cuentas de la Operacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1408,300)
   },
   [ordered]@{
-    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify({ number: "' + $grupo + '", text: $json.cuenta }) }}'; options = @{} }
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify({ number: ($json.grupo || "' + $grupo + '"), text: $json.cuenta }) }}'; options = @{} }
     id = 'b1c2d3e4-0010-4a00-8a00-liberar00010'; name = 'Publicar Cuenta'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1584,300)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
   },
   [ordered]@{
-    parameters = @{ operation = 'set'; key = $claveGrupoMsg; value = $valorGrupoMsg.Replace('__IDCUENTA__', "(`$('Separar Cuentas de la Operacion').item.json.idCuenta || '')"); keyType = 'string'; expire = $true; ttl = $SEG_MEMORIA_PUBLICACION }
+    parameters = @{ operation = 'set'; key = $claveGrupoMsg; value = $valorGrupoMsg.Replace('__IDCUENTA__', "(`$('Separar Cuentas de la Operacion').item.json.idCuenta || '')").Replace(' }) }}', ", grupo: (`$('Separar Cuentas de la Operacion').item.json.grupo || ''), pais: (`$('Separar Cuentas de la Operacion').item.json.pais || '') }) }}"); keyType = 'string'; expire = $true; ttl = $SEG_MEMORIA_PUBLICACION }
     id = 'b1c2d3e4-0011-4a00-8a00-liberar00011'; name = 'Marcar Publicacion Cuenta'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1760,300)
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
@@ -191,7 +213,8 @@ $nodes = @(
 )
 
 $connections = [ordered]@{
-  'Cada Mañana'                     = @{ main = @( ,@( @{ node='Leer Operaciones en Espera'; type='main'; index=0 } ) ) }
+  'Cada Mañana'                     = @{ main = @( ,@( @{ node='Leer Grupos de Pais'; type='main'; index=0 } ) ) }
+  'Leer Grupos de Pais'             = @{ main = @( ,@( @{ node='Leer Operaciones en Espera'; type='main'; index=0 } ) ) }
   'Leer Operaciones en Espera'      = @{ main = @( ,@( @{ node='Agrupar Operaciones'; type='main'; index=0 } ) ) }
   'Agrupar Operaciones'             = @{ main = @( ,@( @{ node='Una por Una'; type='main'; index=0 } ) ) }
   # Salida 0 = "listo" (ya no quedan): no hace nada. Salida 1 = la operacion de esta vuelta.

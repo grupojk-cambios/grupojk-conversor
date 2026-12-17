@@ -1097,7 +1097,9 @@ try {
 } catch(e){ op = {}; }
 if (!op || typeof op !== 'object' || Array.isArray(op)) op = {};
 op.corregir = { ts: Date.now(), publicacion: v.publicacion, nombre: v.nombre, cabecera: v.cabecera, idCaptura: v.idCaptura,
-                nota: v.nota, datos: String(v.datos || '').slice(0, 1500) };
+                nota: v.nota, datos: String(v.datos || '').slice(0, 1500),
+                // 17/12: el grupo donde la operadora pidio verificar (transferir o el grupo del pais): ahi vuelve la correccion
+                grupo: String(v.jidGrupo || '') };
 return [{ json: Object.assign({}, v, { operacionNueva: JSON.stringify(op) }) }];
 '@
     }

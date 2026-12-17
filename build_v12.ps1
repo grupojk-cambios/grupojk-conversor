@@ -1581,7 +1581,19 @@ const GRUPOS_DEL_DETAL = __GRUPOS_DEL_DETAL__;
 if (esGrupo && GRUPOS_DEL_DETAL.indexOf(jid) === -1){
   let grupoMayor = null;
   try { grupoMayor = $('Grupos Mayor').all().map(i => i.json).find(g => g && g.grupo_jid === jid && g.activo !== false) || null; } catch(e){}
-  if (grupoMayor) return [{ json: { accionPausa: 'mayor', grupo: grupoMayor, data: dat } }];
+  // DETAL A GRUPOS DE PAIS (17/12, Kelvin): las cuentas del detal de Colombia, Peru, Chile... ahora se publican en el grupo de
+  // su pais, que tambien es un grupo del mayor. Si la operadora de ese grupo CITA una publicacion del detal (eso lo dice Redis:
+  // grupoMsg:<id citado>, nodo "Redis Leer Publicacion Detal") con la foto, un texto corto (".", "ok") o "verificar", eso es
+  // del detal: sigue abajo (entregar / verificar), igual que en transferir. Todo lo demas sigue yendo al mayor como siempre.
+  // (El mayor no usa grupoMsg: una cita a una publicacion del mayor nunca entra aqui.)
+  let pubDetal = '';
+  if (grupoMayor && String(grupoMayor.tipo || '') === 'destino'){
+    try { pubDetal = String($('Redis Leer Publicacion Detal').first().json.pubDetal || ''); } catch(e){ pubDetal = ''; }
+  }
+  const mDet = dat.message || {};
+  const delDetal = !!pubDetal && (!!mDet.imageMessage || (texto.length > 0 && texto.length <= 12)
+    || /verific|correg|corrig|dato.{0,12}(mal|errad|incorrect)|(mal|errad|incorrect).{0,12}dato|no coincide|rebot/i.test(texto));
+  if (grupoMayor && !delDetal) return [{ json: { accionPausa: 'mayor', grupo: grupoMayor, data: dat } }];
 }
 
 // ===== REGISTRO DE CLIENTES NUEVOS: KELVIN APRUEBA (15/12) =====
@@ -3369,6 +3381,20 @@ if ($CUENTAS_ACTIVO) {
   while ($connections['Router Pausa'].main.Count -lt 10) { $connections['Router Pausa'].main += ,@() }
   $connections['Router Pausa'].main += ,@( @{ node='Avisos Cuentas y Tasas'; type='main'; index=0 } )
 }
+
+# ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====
+# ¿Lo citado es una publicacion del DETAL? (grupoMsg:<id>, la anotan publicar/liberar). Con eso "Solo Estos Numeros" sabe que en un
+# grupo de pais la foto de la operadora es del detal y no del mayor. Va justo antes de "Solo Estos Numeros", sea cual sea el anterior.
+$nodes += [ordered]@{
+  parameters = @{ operation = 'get'; key = "={{ 'grupoMsg:' + (function(){ const d = `$('Webhook Evolution API').first().json.body.data || {}; const m = d.message || {}; const c = d.contextInfo || (m.imageMessage && m.imageMessage.contextInfo) || (m.extendedTextMessage && m.extendedTextMessage.contextInfo) || {}; return c.stanzaId || 'nada'; })() }}"; keyType = 'string'; propertyName = 'pubDetal'; options = @{} }
+  id = 'c4d5e6f7-0120-4a00-8a00-botpubdetal1'; name = 'Redis Leer Publicacion Detal'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-250,-900)
+  onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
+  credentials = $redisCred
+}
+$antesDeSolo = @($connections.Keys | Where-Object { $_ -ne 'Redis Leer Publicacion Detal' -and @($connections[$_].main | ForEach-Object { $_ } | Where-Object { $_ -and $_.node -eq 'Solo Estos Numeros' }).Count -gt 0 })
+if ($antesDeSolo.Count -ne 1) { throw ('Se esperaba UN nodo antes de Solo Estos Numeros y hay ' + $antesDeSolo.Count) }
+$connections[$antesDeSolo[0]] = @{ main = @( ,@( @{ node='Redis Leer Publicacion Detal'; type='main'; index=0 } ) ) }
+$connections['Redis Leer Publicacion Detal'] = @{ main = @( ,@( @{ node='Solo Estos Numeros'; type='main'; index=0 } ) ) }
 
 $body = [ordered]@{ name = 'Bot WhatsApp CAMBIOS JK'; nodes = $nodes; connections = $connections; settings = @{ executionOrder = 'v1' } }
 

@@ -738,12 +738,36 @@ function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts
   }
   return out;
 }
-return bloquesDeCuentas(lista, nombre, ap.datosCuenta, ap.idCuenta, montoDelDeposito(ro, ap.montoComprobante), {
+const cuentasSep = bloquesDeCuentas(lista, nombre, ap.datosCuenta, ap.idCuenta, montoDelDeposito(ro, ap.montoComprobante), {
   modoTarifa: ap.modoTarifa || 'detal',
   comisionVip: ap.comisionVip,
   esVipGlobal: Boolean(ap.esVipGlobal),
   monedaDeposito: ap.monedaDeposito || ''
-}).map(b => ({ json: b }));
+});
+
+// ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====
+// "el capture o pago va al mismo grupo transferir depo y el pedido o datos si van a grupo pais correspondiente".
+// Cada cuenta de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay o Cuba va al grupo de su pais (lo busca en
+// grupos_mayor, nodo "Leer Grupos de Pais") con el monto en moneda local (tasa del detal, la misma de la calculadora; si el
+// cliente ya lo escribio, el suyo). Venezuela, Banesco, Ecuador, las cajas, o si algo no se pudo: a transferir, como siempre.
+// Si el pais no era seguro, "Revisar Operacion" ya le pregunto al cliente y aqui llega lo que contesto (paisConfirmado).
+// Las reglas estan en detal_paises.js; el pais lo lee el MISMO lector del mayor.
+__DESTINO_DETAL__
+let repartidas = cuentasSep;
+try {
+  let grupos = [];
+  try { grupos = $('Leer Grupos de Pais').all().map(i => i.json); } catch(e){ grupos = []; }
+  repartidas = DESTINO_DETAL.repartirPorPais(cuentasSep, {
+    nombre, grupos, confirmado: ap.paisConfirmado || '', paises: Array.isArray(ap.paises) ? ap.paises : [],
+    mensajes: (lista || []).map(m => ({ id: (m && m.id) || '', texto: limpiarNotasBot(m && m.texto) })),
+    origen: DESTINO_DETAL.origenDelDeposito((ap.registro || {}).capturas, ap.monedaDeposito)
+  });
+} catch(e){
+  // (si algo falla aqui, todas van a transferir como antes)
+  repartidas = cuentasSep.map(c => Object.assign({}, c, { grupo: '', notaPais: 'error: ' + String(e && e.message || e) }));
+}
+// (pairedItem 0: ahora entran las filas de grupos_mayor, y todas las cuentas vienen de la misma publicacion)
+return repartidas.map(b => ({ json: b, pairedItem: { item: 0 } }));
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -866,7 +890,8 @@ const base = filaBase(reg, ap.numero || ap.jid, ap.nombreMostrar || ap.nombre, a
 const ahoraIso = new Date().toISOString();
 return separadas.map((c, i) => ({ json: Object.assign({}, base, {
   estado: 'en_proceso',
-  cuentas: [{ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) }],
+  cuentas: [Object.assign({ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) },
+                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre } : (c.pais ? { pais: c.pais } : {}))],
   // La foto de la captura va con la primera cuenta: si la operadora responde a la foto, es esa.
   id_msgs_grupo: [idDe(enviadas[i]), i === 0 ? idFoto : ''].filter(Boolean),
   fuera_de_horario: false,
@@ -1101,6 +1126,56 @@ $connections = [ordered]@{
     )
   }
 }
+
+# ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====
+# Cada cuenta de otro pais va al grupo de su pais (ver detal_paises.js); la captura sigue yendo a transferir.
+. (Join-Path $PSScriptRoot 'detal_paises.ps1')
+$destinoDetal = Get-DestinoDetalJs $PSScriptRoot $true
+$nodoDe = { param($nom) $x = $nodes | Where-Object { $_.name -eq $nom }; if(-not $x){ throw ('No existe el nodo ' + $nom) }; $x }
+$sep = & $nodoDe 'Separar Cuentas'
+$sep.parameters.jsCode = $sep.parameters.jsCode.Replace('__DESTINO_DETAL__', $destinoDetal)
+if(-not $sep.parameters.jsCode.Contains('const DESTINO_DETAL = (function(){')){ throw 'No quedo DESTINO_DETAL en Separar Cuentas' }
+$TRANSFERIR = 'number: "593961230380-1601657528@g.us"'
+# La cuenta va al grupo que eligio "Separar Cuentas" (o a transferir si no eligio ninguno)
+$env = & $nodoDe 'Enviar Cuenta Grupo'
+if(-not $env.parameters.jsonBody.Contains($TRANSFERIR)){ throw 'Enviar Cuenta Grupo ya no manda a transferir fijo: revisar' }
+$env.parameters.jsonBody = $env.parameters.jsonBody.Replace($TRANSFERIR, 'number: ($json.grupo || "593961230380-1601657528@g.us")')
+# La correccion vuelve al grupo donde la operadora pidio verificar
+$pcor = & $nodoDe 'Publicar Correccion'
+if(-not $pcor.parameters.jsonBody.Contains($TRANSFERIR)){ throw 'Publicar Correccion ya no manda a transferir fijo: revisar' }
+$pcor.parameters.jsonBody = $pcor.parameters.jsonBody.Replace($TRANSFERIR, 'number: ($json.grupo || "593961230380-1601657528@g.us")')
+# En Redis se anota tambien el grupo (lo usa la correccion si la operadora del pais pide verificar)
+$mpc = & $nodoDe 'Marcar Publicacion Cuenta'
+$fin = "json.idImagen }) }}"
+if(($mpc.parameters.value.Split(@($fin), [StringSplitOptions]::None).Count - 1) -ne 1){ throw 'Marcar Publicacion Cuenta cambio: revisar' }
+$mpc.parameters.value = $mpc.parameters.value.Replace($fin, 'json.idImagen, grupo: ($(''Separar Cuentas'').item.json.grupo || ''''), pais: ($(''Separar Cuentas'').item.json.pais || '''') }) }}')
+$rgc = & $nodoDe 'Redis Guardar Publicacion Correccion'
+$fin2 = 'json.publicacion }) }}'
+if(($rgc.parameters.value.Split(@($fin2), [StringSplitOptions]::None).Count - 1) -ne 1){ throw 'Redis Guardar Publicacion Correccion cambio: revisar' }
+$rgc.parameters.value = $rgc.parameters.value.Replace($fin2, 'json.publicacion, grupo: ($("Cuando lo Llama el Bot").first().json.grupo || "") }) }}')
+# Nodo nuevo: los grupos de cada pais salen de grupos_mayor (los mismos del mayor; ningun numero de grupo en el codigo)
+$supaCred = (& $nodoDe 'Guardar Operacion en Supabase').credentials
+$nodes += [ordered]@{
+  parameters = [ordered]@{ tableId = 'grupos_mayor'; operation = 'getAll'; returnAll = $true; resource = 'row' }
+  id = 'pub22000-0030-4a00-9a00-pubgrupais01'
+  name = 'Leer Grupos de Pais'
+  type = 'n8n-nodes-base.supabase'
+  typeVersion = 1
+  position = @(2740, 400)
+  alwaysOutputData = $true
+  executeOnce = $true
+  onError = 'continueRegularOutput'
+  credentials = $supaCred
+}
+# Enviar Imagen Grupo -> Leer Grupos de Pais -> Separar Cuentas
+$conImg = $connections['Enviar Imagen Grupo'].main[0]
+$k = 0
+foreach($c in $conImg){ if($c.node -eq 'Separar Cuentas'){ $c.node = 'Leer Grupos de Pais'; $k++ } }
+if($k -ne 1){ throw 'No encontre Enviar Imagen Grupo -> Separar Cuentas' }
+$connections['Leer Grupos de Pais'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Separar Cuentas'; type = 'main'; index = 0 } ) ) }
+# La nota del workflow
+$nota = & $nodoDe 'Nota'
+$nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir."
 
 $wf = [ordered]@{
   name = 'Bot JK - Publicar y Registrar Operacion'

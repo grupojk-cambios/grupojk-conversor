@@ -56,6 +56,28 @@ console.log('=== 1) Agrupar las operaciones en espera ===');
   const caida = new Function('$input', code('Agrupar Operaciones'))({ all: () => [{ json: { error: { message: 'Supabase no responde' } } }] });
   chk(caida.length === 0, 'si Supabase falla: no publica nada');
   chk(/const PRUEBA = null;/.test(code('Agrupar Operaciones')), 'NO esta en modo prueba');
+  chk(/const USAR_GRUPOS_PAIS = true;/.test(code('Agrupar Operaciones')), 'usa los grupos de pais');
+
+  // DETAL A GRUPOS DE PAIS (17/12): la que de noche quedo para un grupo de pais va a ESE grupo (datos inventados)
+  const GRUPOS = [{ tipo: 'destino', nombre: 'COLOMBIA 🇨🇴 PEDIDOS', grupo_jid: '120000000000000001@g.us' },
+                  { tipo: 'destino', nombre: 'PERÚ pedidos', grupo_jid: '120000000000000002@g.us' },
+                  { tipo: 'cliente', nombre: 'Colombia Cliente PEDIDOS', grupo_jid: '120000000000000009@g.us' }];
+  const conPais = [
+    { id: 20, creado: '2026-11-21T01:00:00Z', whatsapp: '593990000004', nombre_cliente: 'Luz Prueba', estado: 'en_espera', id_msg_captura: 'CAP-4',
+      cuentas: [{ id: 'C4', texto: 'Nequi' + SALTO + '3000000000' + SALTO + 'Luz Prueba', monto: 50, pais: 'Colombia', grupoPais: 'COLOMBIA',
+                  textoPais: 'LUZ PRUEBA' + SALTO + SALTO + 'Nequi' + SALTO + '3000000000' + SALTO + 'Luz Prueba' + SALTO + '50$' + SALTO + '190.000 pesos' }] },
+    { id: 21, creado: '2026-11-21T01:00:00Z', whatsapp: '593990000004', nombre_cliente: 'Luz Prueba', estado: 'en_espera', id_msg_captura: 'CAP-4',
+      cuentas: [{ id: 'C5', texto: 'Yape 900000000 Rosa Prueba', monto: 20, pais: 'Perú', grupoPais: 'PERU', textoPais: 'LUZ PRUEBA' + SALTO + SALTO + 'Yape 900000000' }] },
+    { id: 22, creado: '2026-11-21T01:00:00Z', whatsapp: '593990000004', nombre_cliente: 'Luz Prueba', estado: 'en_espera', id_msg_captura: 'CAP-4',
+      cuentas: [{ id: 'C6', texto: 'Chile' + SALTO + 'Cuenta RUT 11111111' + SALTO + 'Ana Prueba', monto: 10, pais: 'Chile', grupoPais: 'CHILE', textoPais: 'LUZ PRUEBA' + SALTO + SALTO + 'Cuenta RUT' }] }
+  ];
+  const $g = n => { if (n === 'Leer Grupos de Pais') return { all: () => GRUPOS.map(json => ({ json })) }; throw new Error('nodo inesperado ' + n); };
+  const op4 = new Function('$input', '$', code('Agrupar Operaciones'))({ all: () => conPais.map(json => ({ json })) }, $g)[0].json;
+  chk(op4.filas[0].grupo === '120000000000000001@g.us' && op4.filas[0].cuenta.indexOf('190.000 pesos') !== -1, 'la de Colombia va al grupo COLOMBIA con su texto', '-> ' + op4.filas[0].grupo);
+  chk(op4.filas[1].grupo === '120000000000000002@g.us', 'la de Peru va al grupo PERÚ (con o sin acento)', '-> ' + op4.filas[1].grupo);
+  chk(op4.filas[2].grupo === '' && op4.filas[2].cuenta.split(SALTO)[0] === 'Luz Prueba - $10', 'si el grupo del pais no aparece: a transferir como siempre', '-> ' + op4.filas[2].cuenta.split(SALTO)[0]);
+  const sinGrupos = new Function('$input', code('Agrupar Operaciones'))({ all: () => conPais.map(json => ({ json })) })[0].json;
+  chk(sinGrupos.filas.every(f => f.grupo === ''), 'si no se pudieron leer los grupos: todas a transferir');
 }
 
 console.log('');
@@ -115,8 +137,11 @@ console.log('=== 3) Horario, conexiones y seguridad ===');
   const sale = (n, i) => ((((wf.connections[n] || {}).main || [])[i || 0]) || []).map(c => _strip(c.node)).join();
   chk(sale('Una por Una', 0) === '' && sale('Una por Una', 1) === 'Bajar Captura', 'una operacion por vuelta');
   chk(sale('Marcar En Proceso') === 'Una por Una', 'al terminar una, vuelve por la siguiente');
-  const orden = ['Cada Mañana', 'Leer Operaciones en Espera', 'Agrupar Operaciones'];
-  chk(sale(orden[0]) === orden[1] && sale(orden[1]) === orden[2], 'lee Supabase y agrupa');
+  const orden = ['Cada Mañana', 'Leer Grupos de Pais', 'Leer Operaciones en Espera', 'Agrupar Operaciones'];
+  chk(sale(orden[0]) === orden[1] && sale(orden[1]) === orden[2] && sale(orden[2]) === orden[3], 'lee los grupos, las filas de Supabase y agrupa');
+  chk(nodo('Leer Grupos de Pais').executeOnce === true && nodo('Leer Operaciones en Espera').executeOnce === true, 'cada lectura una sola vez');
+  chk(nodo('Leer Grupos de Pais').onError === 'continueRegularOutput', 'si no lee los grupos: todo a transferir, como antes');
+  chk(/number: \(\$json\.grupo \|\| "593961230380-1601657528@g\.us"\)/.test(nodo('Publicar Cuenta').parameters.jsonBody), 'la cuenta va a su grupo (o a transferir)');
   for (const n of wf.nodes.filter(x => /httpRequest|redis|supabase/.test(x.type))) {
     chk(!!n.credentials, n.name + ': con credencial (sin claves en el codigo)');
   }

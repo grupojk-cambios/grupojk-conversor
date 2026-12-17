@@ -4,7 +4,7 @@
                   {
                       "parameters":  {
                                          "color":  4,
-                                         "content":  "## Liberar operaciones de la noche\r\n**Lunes a sábado 9:05 y domingo 10:05** (hora de Ecuador).\r\n\r\nDe noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:\r\n1. publica la captura y cada cuenta en el grupo de transferir, igual que de día\r\n2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente\r\n3. le manda al cliente el sticker **PEDIDO APROBADO**\r\n4. pasa las filas a **en_proceso**\r\n\r\nCredenciales: Evolution apikey Kelvin 0380, Redis memoria para Cambios JK, Supabase Cambios JK.\r\nSe genera con `build_liberar_noche.ps1`. No lo edites aquí: se pisa en el próximo despliegue.",
+                                         "content":  "## Liberar operaciones de la noche\r\n**Lunes a sábado 9:05 y domingo 10:05** (hora de Ecuador).\r\n\r\nDe noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:\r\n1. publica la captura y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)\r\n2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente\r\n3. le manda al cliente el sticker **PEDIDO APROBADO**\r\n4. pasa las filas a **en_proceso**\r\n\r\nCredenciales: Evolution apikey Kelvin 0380, Redis memoria para Cambios JK, Supabase Cambios JK.\r\nSe genera con `build_liberar_noche.ps1`. No lo edites aquí: se pisa en el próximo despliegue.",
                                          "width":  520,
                                          "height":  360
                                      },
@@ -59,6 +59,7 @@
                                        300
                                    ],
                       "alwaysOutputData":  true,
+                      "executeOnce":  true,
                       "credentials":  {
                                           "supabaseApi":  {
                                                               "id":  "JCvvp9JkZ15OpA9E",
@@ -68,7 +69,32 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Las operaciones que llegaron fuera de horario (estado \u0027en_espera\u0027), una por deposito: las cuentas\r\n// de un mismo deposito comparten id_msg_captura. Se publican en el orden en que llegaron.\r\n// Si no hay ninguna, el workflow termina aqui sin hacer nada.\r\nconst PRUEBA = null;\r\nconst listaDe = v =\u003e { if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch(e){ return []; } };\r\nconst filas = (PRUEBA || $input.all().map(i =\u003e i.json))\r\n  .filter(r =\u003e r \u0026\u0026 r.id !== undefined \u0026\u0026 r.id !== null \u0026\u0026 !r.error \u0026\u0026 r.estado === \u0027en_espera\u0027)\r\n  .sort((a, b) =\u003e ((Date.parse(a.creado) || 0) - (Date.parse(b.creado) || 0)) || (a.id - b.id));\r\nconst ops = [], donde = {};\r\nfor (const r of filas){\r\n  const clave = r.id_msg_captura || (\u0027fila-\u0027 + r.id);\r\n  if (donde[clave] === undefined){\r\n    const w = String(r.whatsapp || \u0027\u0027);\r\n    donde[clave] = ops.length;\r\n    ops.push({ jid: w.indexOf(\u0027@\u0027) !== -1 ? w : w + \u0027@s.whatsapp.net\u0027, nombre: r.nombre_cliente || \u0027Cliente\u0027,\r\n               idImagen: r.id_msg_captura || \u0027\u0027, filas: [] });\r\n  }\r\n  const op = ops[donde[clave]];\r\n  const c = listaDe(r.cuentas)[0] || {};\r\n  const monto = (typeof c.monto === \u0027number\u0027) ? c.monto : null;\r\n  const esVip = Boolean(c.vip || /\\bvip\\b/i.test(String(c.texto || \u0027\u0027)));\r\n  // La misma cabecera que de dia: \"nombre - $monto\" (o \"nombre - $monto VIP\").\r\n  op.filas.push({ filaId: r.id, idCuenta: c.id || \u0027\u0027, monto, vip: esVip,\r\n                  cuenta: op.nombre + (monto !== null ? \u0027 - $\u0027 + monto : \u0027\u0027) + (esVip ? \u0027 VIP\u0027 : \u0027\u0027) + \u0027\\n\\n\u0027 + String(c.texto || \u0027(sin datos de la cuenta: revisar el chat)\u0027) });\r\n}\r\nreturn ops.map(o =\u003e ({ json: o }));"
+                                         "tableId":  "grupos_mayor",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row"
+                                     },
+                      "id":  "b1c2d3e4-0014-4a00-8a00-liberar00014",
+                      "name":  "Leer Grupos de Pais",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       88,
+                                       480
+                                   ],
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Las operaciones que llegaron fuera de horario (estado \u0027en_espera\u0027), una por deposito: las cuentas\r\n// de un mismo deposito comparten id_msg_captura. Se publican en el orden en que llegaron.\r\n// Si no hay ninguna, el workflow termina aqui sin hacer nada.\r\nconst PRUEBA = null;\r\n// DETAL A GRUPOS DE PAIS (17/12, Kelvin): la cuenta que de noche quedo para un grupo de pais (cuentas[0].grupoPais y su\r\n// texto textoPais, ver \"Armar Filas Noche\" del bot) se publica en ESE grupo. Si el grupo no aparece en grupos_mayor, va a\r\n// transferir como siempre. En las pruebas (-Prueba / -SoloNumero) todo va al grupo de avisos.\r\nconst USAR_GRUPOS_PAIS = true;\r\nlet gruposPais = [];\r\ntry { gruposPais = $(\u0027Leer Grupos de Pais\u0027).all().map(i =\u003e i.json); } catch(e){ gruposPais = []; }\r\nconst sinAcentos = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase();\r\nconst jidDePais = clave =\u003e {\r\n  if (!USAR_GRUPOS_PAIS || !clave) return \u0027\u0027;\r\n  const rx = new RegExp(\u0027\\\\b\u0027 + sinAcentos(clave) + \u0027\\\\b\u0027);\r\n  const g = gruposPais.find(x =\u003e x \u0026\u0026 x.tipo === \u0027destino\u0027 \u0026\u0026 x.activo !== false \u0026\u0026 x.grupo_jid \u0026\u0026 rx.test(sinAcentos(x.nombre)));\r\n  return g ? String(g.grupo_jid) : \u0027\u0027;\r\n};\r\nconst listaDe = v =\u003e { if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch(e){ return []; } };\r\nconst filas = (PRUEBA || $input.all().map(i =\u003e i.json))\r\n  .filter(r =\u003e r \u0026\u0026 r.id !== undefined \u0026\u0026 r.id !== null \u0026\u0026 !r.error \u0026\u0026 r.estado === \u0027en_espera\u0027)\r\n  .sort((a, b) =\u003e ((Date.parse(a.creado) || 0) - (Date.parse(b.creado) || 0)) || (a.id - b.id));\r\nconst ops = [], donde = {};\r\nfor (const r of filas){\r\n  const clave = r.id_msg_captura || (\u0027fila-\u0027 + r.id);\r\n  if (donde[clave] === undefined){\r\n    const w = String(r.whatsapp || \u0027\u0027);\r\n    donde[clave] = ops.length;\r\n    ops.push({ jid: w.indexOf(\u0027@\u0027) !== -1 ? w : w + \u0027@s.whatsapp.net\u0027, nombre: r.nombre_cliente || \u0027Cliente\u0027,\r\n               idImagen: r.id_msg_captura || \u0027\u0027, filas: [] });\r\n  }\r\n  const op = ops[donde[clave]];\r\n  const c = listaDe(r.cuentas)[0] || {};\r\n  const monto = (typeof c.monto === \u0027number\u0027) ? c.monto : null;\r\n  const esVip = Boolean(c.vip || /\\bvip\\b/i.test(String(c.texto || \u0027\u0027)));\r\n  // La misma cabecera que de dia: \"nombre - $monto\" (o \"nombre - $monto VIP\"); o el texto del grupo de su pais.\r\n  const grupo = (c.grupoPais \u0026\u0026 c.textoPais) ? jidDePais(c.grupoPais) : \u0027\u0027;\r\n  op.filas.push({ filaId: r.id, idCuenta: c.id || \u0027\u0027, monto, vip: esVip, grupo, pais: c.pais || \u0027\u0027,\r\n                  cuenta: grupo ? String(c.textoPais) : op.nombre + (monto !== null ? \u0027 - $\u0027 + monto : \u0027\u0027) + (esVip ? \u0027 VIP\u0027 : \u0027\u0027) + \u0027\\n\\n\u0027 + String(c.texto || \u0027(sin datos de la cuenta: revisar el chat)\u0027) });\r\n}\r\nreturn ops.map(o =\u003e ({ json: o }));"
                                      },
                       "id":  "b1c2d3e4-0003-4a00-8a00-liberar00003",
                       "name":  "Agrupar Operaciones",
@@ -277,7 +303,7 @@
                                                               },
                                          "sendBody":  true,
                                          "sendHeaders":  true,
-                                         "jsonBody":  "={{ JSON.stringify({ number: \"593961230380-1601657528@g.us\", text: $json.cuenta }) }}",
+                                         "jsonBody":  "={{ JSON.stringify({ number: ($json.grupo || \"593961230380-1601657528@g.us\"), text: $json.cuenta }) }}",
                                          "genericAuthType":  "httpHeaderAuth",
                                          "authentication":  "genericCredentialType"
                                      },
@@ -303,7 +329,7 @@
                   },
                   {
                       "parameters":  {
-                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Una por Una\u0027).first().json.jid, nombre: $(\u0027Una por Una\u0027).first().json.nombre, idCuenta: ($(\u0027Separar Cuentas de la Operacion\u0027).item.json.idCuenta || \u0027\u0027), idCaptura: $(\u0027Una por Una\u0027).first().json.idImagen }) }}",
+                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Una por Una\u0027).first().json.jid, nombre: $(\u0027Una por Una\u0027).first().json.nombre, idCuenta: ($(\u0027Separar Cuentas de la Operacion\u0027).item.json.idCuenta || \u0027\u0027), idCaptura: $(\u0027Una por Una\u0027).first().json.idImagen, grupo: ($(\u0027Separar Cuentas de la Operacion\u0027).item.json.grupo || \u0027\u0027), pais: ($(\u0027Separar Cuentas de la Operacion\u0027).item.json.pais || \u0027\u0027) }) }}",
                                          "expire":  true,
                                          "ttl":  172800,
                                          "keyType":  "string",
@@ -372,13 +398,24 @@
                                             "main":  [
                                                          [
                                                              {
-                                                                 "node":  "Leer Operaciones en Espera",
+                                                                 "node":  "Leer Grupos de Pais",
                                                                  "type":  "main",
                                                                  "index":  0
                                                              }
                                                          ]
                                                      ]
                                         },
+                        "Leer Grupos de Pais":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Leer Operaciones en Espera",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
                         "Leer Operaciones en Espera":  {
                                                            "main":  [
                                                                         [
