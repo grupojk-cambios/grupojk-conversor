@@ -2639,6 +2639,31 @@ console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 1 min de espera
   });
   chk(res2.length === 1 && res2[0].texto === ['Corte hasta las 18:00', 'Pichincha: $200.00', 'Menos gastos: -$15.00', 'Total: $185.00'].join(SALTO),
       'en el 2do corte del dia solo resta gastos nuevos (no repite G1)', '-> ' + JSON.stringify(res2[0] && res2[0].texto));
+
+  // 5) Entrega a proveedor / JK en COBROS ("Entrega a mauricio 11770"): va en "Menos entregas" (NO en "Menos gastos") y se registra en entregas_cobradores
+  const GRP_COBROS = { grupo_jid: COBROS_JID, nombre: '🪪COBROS💳', tipo: 'destino', activo: true, publicar: true };
+  const vigEnt = new Function('$input', '$', code('Vigilar Vencimiento'))(
+    { first: () => ({ json: {} }) },
+    n => ({ first: () => ({ json: n === 'Decidir' ? { grupo_jid: COBROS_JID, mensaje_id: 'ENT1', texto: 'Entrega a mauricio 11770 ✅', fecha_mensaje: new Date().toISOString(), datos: { registros: [], autor_nombre: 'Kelvin' } } : n === 'Guardar en Supabase' ? { id: 1 } : { grupo: GRP_COBROS } }) })
+  ).map(i => i.json);
+  chk(vigEnt.length === 1 && vigEnt[0].resumen.startsWith('COBROS ENTREGA -11770$') && vigEnt[0].cobro === 'cobrado',
+      '"Entrega a mauricio 11770 ✅" en COBROS se anota como COBROS ENTREGA -11770$ (resta en Cobros)', '-> ' + JSON.stringify(vigEnt));
+
+  const resEnt = runC('Armar Resumen Cobros', [{}], {
+    'Agregar a Tanda Cobros': { token: 't6', cobros_jid: COBROS_JID },
+    'Verificar Tanda Cobros': { tanda: JSON.stringify({ dia: '2026-12-16', tipo: 'cierre', cobros_jid: COBROS_JID, hora: '18:51', ts: Date.now(), token: 't6', bancos: [{ banco: 'Pichincha', grupo_jid: ID('PICHINCHA'), monto: 12000, es_cobros: false, hora: '18:50', ts: Date.now() }, { banco: 'Cobros', grupo_jid: COBROS_JID, monto: 0, es_cobros: true, hora: '18:51', ts: Date.now() }] }) },
+    'Leer Gastos Cobros': [
+      { mensaje_id: 'G1', resumen: 'COBROS -110$ (gastos)' },
+      { mensaje_id: 'ENT1', resumen: 'COBROS ENTREGA -11770$ (Entrega a mauricio 11770)' }
+    ],
+    'Leer Ultimo Consolidado': { ultimo: '' }
+  });
+  chk(resEnt.length === 1 && resEnt[0].texto === ['Cierre del día hasta las 18:51', 'Pichincha: $12,000.00', 'Menos gastos: -$110.00', 'Menos entregas: -$11,770.00', 'Total: $120.00'].join(SALTO),
+      'en el consolidado las entregas salen en "Menos entregas" (separadas de gastos) y restan del Total', '-> ' + JSON.stringify(resEnt[0] && resEnt[0].texto));
+
+  const rEnt = correr('Entrega a mauricio 11770', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
+  chk(rEnt.envios.some(e => Array.isArray(e.entregas) && e.entregas[0].cobrador === 'entrega_jk' && e.entregas[0].monto_usd === 11770),
+      '"Entrega a mauricio 11770" en COBROS tambien se guarda en entregas_cobradores (entrega_jk)', '-> ' + JSON.stringify(rEnt.envios.map(e => e.entregas)));
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');

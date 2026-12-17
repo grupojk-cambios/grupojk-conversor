@@ -1066,6 +1066,37 @@ function montoCitadoEnBanco(grupo, fila){
   const v = ult === -1 ? parseFloat(s) : ((s.length - ult - 1 === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, ult).replace(/[.,]/g, '') + '.' + s.slice(ult + 1)));
   return (v > 0 && v <= 50000) ? (Math.round(v * 100) / 100) : null;
 }
+// (Kelvin, 16/12) Entrega de efectivo en el grupo COBROS ("Entrega a mauricio 11770", "Entrega proveedor $5,000", "Entrega JK 2000"):
+// se anota en entregas_cobradores (como entrega JK/proveedor) y en vigilancia_rst_mayor como "COBROS ENTREGA -monto$" para restar en COBROS
+// y salir aparte en "Menos entregas" (NO en gastos).
+function entregaEnCobros(grupo, fila){
+  if (!grupo || grupo.tipo !== 'destino' || !/\bcobros\b/.test(quitar(grupo.nombre)) || !fila) return null;
+  const txt = String(fila.texto || '').trim();
+  const tn = quitar(txt);
+  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?)\b/.test(tn)) return null;
+  if (!/\b(entreg[ao]s?|entregad[ao]s?|entregue)\b/.test(tn)) return null;
+  const aNum = raw => {
+    const s = String(raw || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
+    if (!s) return null;
+    const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+    if (u === -1) return parseFloat(s);
+    const dec = s.slice(u + 1);
+    const v = (dec.length === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, u).replace(/[.,]/g, '') + '.' + dec);
+    return isNaN(v) ? null : v;
+  };
+  let mVal = null;
+  const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
+  const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  const mSuelto = txt.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/);
+  if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
+  else if (mUsd) mVal = aNum(mUsd[1] || mUsd[2]);
+  else if (mSuelto) mVal = aNum(mSuelto[1]);
+  if (!(mVal > 0 && mVal <= 500000)) return null;
+  const monto = Math.round(mVal * 100) / 100;
+  const mDest = txt.match(/\b(?:entreg[ao]s?|entregad[ao]s?|entregue)\s+(?:a\s+)?([A-Za-zÁÉÍÓÚáéíóúÑñ][A-Za-zÁÉÍÓÚáéíóúÑñ ]{1,30})/i);
+  const dest = mDest ? mDest[1].replace(/\s+/g, ' ').trim() : 'JK / Proveedor';
+  return { monto, destinatario: dest, nota: txt.replace(/\s+/g, ' ').slice(0, 120) };
+}
 // "si", "sí", "siii", "claro", "correcto", "👍" = 'si' | "no", "nop", "negativo" = 'no' | lo demas = ''. Solo mensajes CORTOS:
 // un "no tengo el codigo todavia, ya se lo paso" no es contestar la pregunta. "no se" (no sé) tampoco.
 function respuestaSiNo(texto){
@@ -1142,6 +1173,8 @@ if (esCierreDia(grupo, fila)) return [{ json: { motivo: 'cierre_dia', cabecera: 
 if (esCorte(grupo, fila)) return [{ json: { motivo: 'corte', cabecera: '' } }];
 // Kelvin o la operadora: "recibido 4100" citando el corte de un cobrador -> se anota la entrega (27/11).
 if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' } }];
+// Entrega de efectivo a proveedor / JK en el grupo COBROS ("Entrega a mauricio 11770", 16/12): se anota en entregas_cobradores.
+if (entregaEnCobros(grupo, fila)) return [{ json: { motivo: 'entrega_cobros', cabecera: '' } }];
 // Alguien cita un RST en un grupo de banco con solo el monto ("300" / "300$") para completarlo/corregirlo en el corte (16/12):
 if (montoCitadoEnBanco(grupo, fila) !== null) return [{ json: { motivo: 'monto_citado', cabecera: '' } }];
 // RST pegado a mano en un grupo de banco SIN monto: avisar en Avisos para que lo citen con el monto (16/12):
@@ -3220,6 +3253,18 @@ else if (grupo.tipo === 'cliente'){
                       nota: 'recibido por ' + quienRecibe + ' (corte de ' + fmt2(total) + '$)', mensaje_id: fila.mensaje_id });
     }
   }
+} else if (motivoHF === 'entrega_cobros'){
+  // ---------- ENTREGA A PROVEEDOR / JK EN COBROS ("Entrega a mauricio 11770", Kelvin 16/12) ----------
+  // Se anota en entregas_cobradores (como entrega JK / proveedor) sin mandar ruido al grupo;
+  // en vigilancia_rst_mayor queda como "COBROS ENTREGA -monto$" para restar en COBROS y salir aparte en "Menos entregas".
+  const ec = entregaEnCobros(grupo, fila);
+  if (ec){
+    entregas.push({ fecha: fila.fecha_mensaje || new Date().toISOString(), cobrador: 'entrega_jk',
+                    cobrador_nombre: ('Entrega a ' + ec.destinatario).slice(0, 60), monto_usd: ec.monto,
+                    nota: 'COBROS: ' + ec.nota, mensaje_id: fila.mensaje_id });
+    envios.push({ etapa: 'ensayo', tipo: 'texto', jid: GRUPO_AVISOS, soloEnsayo: true, texto: '',
+                  vista: '📦 Entrega en COBROS anotada en Supabase: ' + ec.destinatario + ' (' + fmt2(ec.monto) + '$)' });
+  }
 } else if (motivoHF === 'suma_cobrador' && grupo.tipo === 'destino'){
   // ---------- LA SUMA DEL COBRADOR ("1.490$ ✅🚛"): se compara con la del bot (Kelvin, 10/12) ----------
   // Solo avisa en el grupo de avisos si NO cuadra. Al cobrador no se le dice nada.
@@ -3685,6 +3730,7 @@ try {
 } catch(e){ ultimo = null; }
 const mismoDiaU = ultimo && ultimo.dia === tanda.dia;
 const yaGastos = new Set(mismoDiaU && Array.isArray(ultimo.gastos_ids) ? ultimo.gastos_ids : []);
+const yaEntregas = new Set(mismoDiaU && Array.isArray(ultimo.entregas_ids) ? ultimo.entregas_ids : []);
 const yaIngresos = new Set(mismoDiaU && Array.isArray(ultimo.ingresos_ids) ? ultimo.ingresos_ids : []);
 
 const bancos = tanda.bancos.filter(b => b && !b.es_cobros && Number(b.monto) > 0);
@@ -3697,12 +3743,18 @@ const montoDeResumen = res => {
 let filasCobros = [];
 try { filasCobros = $('Leer Gastos Cobros').all().map(i => i.json).filter(r => r && r.mensaje_id && r.resumen); } catch(e){ filasCobros = []; }
 
-let totalGastos = 0, ingresosCobros = 0;
-const gastosUsados = [], ingresosUsados = [];
+let totalGastos = 0, totalEntregas = 0, ingresosCobros = 0;
+const gastosUsados = [], entregasUsadas = [], ingresosUsados = [];
 for (const r of filasCobros){
   const v = montoDeResumen(r.resumen);
   if (!v) continue;
-  if (v < 0){
+  const esEnt = /^COBROS\s+ENTREGA\b/i.test(String(r.resumen || ''));
+  if (v < 0 && esEnt){
+    if (tanda.tipo === 'cierre' || !yaEntregas.has(r.mensaje_id)){
+      totalEntregas += Math.abs(v);
+      entregasUsadas.push(r.mensaje_id);
+    }
+  } else if (v < 0){
     if (tanda.tipo === 'cierre' || !yaGastos.has(r.mensaje_id)){
       totalGastos += Math.abs(v);
       gastosUsados.push(r.mensaje_id);
@@ -3715,9 +3767,10 @@ for (const r of filasCobros){
   }
 }
 totalGastos = Math.round(totalGastos * 100) / 100;
+totalEntregas = Math.round(totalEntregas * 100) / 100;
 ingresosCobros = Math.round(ingresosCobros * 100) / 100;
 
-if (!bancos.length && ingresosCobros <= 0 && totalGastos <= 0) return [];
+if (!bancos.length && ingresosCobros <= 0 && totalGastos <= 0 && totalEntregas <= 0) return [];
 
 const fmtUsd = n => Number(Math.abs(Math.round((Number(n) || 0) * 100) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const titulo = (tanda.tipo === 'cierre' ? 'Cierre del día hasta las ' : 'Corte hasta las ') + (tanda.hora || '');
@@ -3736,16 +3789,21 @@ if (totalGastos > 0){
   totalNeto -= totalGastos;
   lineas.push('Menos gastos: -$' + fmtUsd(totalGastos));
 }
+if (totalEntregas > 0){
+  totalNeto -= totalEntregas;
+  lineas.push('Menos entregas: -$' + fmtUsd(totalEntregas));
+}
 totalNeto = Math.round(totalNeto * 100) / 100;
 lineas.push('Total: ' + (totalNeto < 0 ? '-$' : '$') + fmtUsd(totalNeto));
 
 const nuevosGastos = Array.from(new Set([...yaGastos, ...gastosUsados]));
+const nuevosEntregas = Array.from(new Set([...yaEntregas, ...entregasUsadas]));
 const nuevosIngresos = Array.from(new Set([...yaIngresos, ...ingresosUsados]));
 return [{
   json: {
     jid: tanda.cobros_jid,
     texto: lineas.join('\n'),
-    ultimo_valor: JSON.stringify({ dia: tanda.dia, ts: Date.now(), gastos_ids: nuevosGastos, ingresos_ids: nuevosIngresos })
+    ultimo_valor: JSON.stringify({ dia: tanda.dia, ts: Date.now(), gastos_ids: nuevosGastos, entregas_ids: nuevosEntregas, ingresos_ids: nuevosIngresos })
   }
 }];
 '@
@@ -3942,22 +4000,26 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
     const v = (dec.length === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, ult).replace(/[.,]/g, '') + '.' + dec);
     return isNaN(v) ? null : v;
   };
+  const esEntrega = /\b(entreg[ao]s?|entregad[ao]s?|entregue)\b/.test(tn);
   let mVal = null;
   const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
   const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
   // el numero al principio, con o sin el "-" y el "$" de un gasto (Kelvin, 04/12: "-11", "-11$", "-$11", "-11 GASTO", "11 GASTO",
   // "11" y en la 2da linea "GASTO"). Despues del numero: nada, "$", "/", un salto de linea o la palabra "gasto" ("23 de Julio" no es un monto).
   const mIni = txt.match(/^\s*[-–−]?\s*\$?\s*(\d[\d.,]*)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
+  const mSuelto = esEntrega ? txt.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/) : null;
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
   else if (mUsd) mVal = aNumCobro(mUsd[1] || mUsd[2]);
   else if (mIni) mVal = aNumCobro(mIni[1]);
+  else if (mSuelto) mVal = aNumCobro(mSuelto[1]);
   if (!(mVal > 0)) return [];
   // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
-  // Se anota en NEGATIVO: el corte lo resta. (monto_de_resumen lee el "-": sql/mayor_gastos_corte.sql)
-  const esGasto = /(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn);
-  const mFmt = Math.round(mVal * 100) / 100 * (esGasto ? -1 : 1);
+  // ENTREGA (Kelvin, 16/12: "Entrega a mauricio 11770"): tambien va en negativo para restar en COBROS, pero marcada como "COBROS ENTREGA"
+  // para salir en "Menos entregas" y NO en "Menos gastos".
+  const esGasto = !esEntrega && (/(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn));
+  const mFmt = Math.round(mVal * 100) / 100 * ((esGasto || esEntrega) ? -1 : 1);
   const nota = txt.replace(/\s+/g, ' ').slice(0, 45);
-  const filaV = { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: 'COBROS ' + mFmt + '$ (' + nota + ')',
+  const filaV = { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: (esEntrega ? 'COBROS ENTREGA ' : 'COBROS ') + mFmt + '$ (' + nota + ')',
                   recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
                   alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' };
   // CUENTA EN EL CORTE SOLO CON LA MARCA DE COBRADO, sea cobro o gasto (Kelvin, 10/12: "mientras tenga los emojis de cobrados como los rst
