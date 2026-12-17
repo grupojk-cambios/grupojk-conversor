@@ -2516,6 +2516,18 @@ console.log('=== 46) "NO COBRAR" (Kelvin, 12/12): un retiro que el bot YA public
       && r.envios.every(e => e.fila_id === 9054 && e.estado_fila === 'anulado')
       && /Estaba publicado en PICHINCHA sin cobrar: ahí se avisó "NO COBRAR" citándolo y quedó ANULADO \(sale del saldo: pago 500\$\)/.test(textos(r)),
       '...dice SI: se ANULA y en PICHINCHA "NO COBRAR" citando la publicacion', '-> ' + textos(r).slice(0, 300));
+  // h2) contesta "no, ese no era para ustedes" (caso Angel Herrera): significa SI, anular + NO COBRAR + ❌
+  r = correr('no, ese no era para ustedes', Object.assign({ modo: 'real', borrPend: pend, rastro: [] }, SALDO_L));
+  const ncAngel = r.envios.find(e => e.jid === PJ);
+  chk(!!ncAngel && ncAngel.citar === 'PUBLUIS1' && RX_NO_COBRAR.test(ncAngel.texto)
+      && r.envios.some(e => e.jid === PJ && e.tipo === 'reaccion' && e.reaccionar_id === 'PUBLUIS1' && e.emoji === '❌')
+      && r.envios.some(e => e.jid === GRUPO.grupo_jid && e.texto === 'Listo ✅ Ese retiro quedó anulado, no se va a cobrar.')
+      && JSON.stringify(r.envios[0].anulaciones) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'LUIS1' }]),
+      '...dice "no, ese no era para ustedes": se ANULA, "NO COBRAR" y ❌ en PICHINCHA', '-> ' + textos(r).slice(0, 300));
+  // h3) contesta "no lo anules": se mantiene anotado como estaba (NO se anula)
+  r = correr('no lo anules', Object.assign({ modo: 'real', borrPend: pend, rastro: [] }, SALDO_L));
+  chk(!r.envios.some(e => e.jid === PJ) && r.envios.some(e => e.jid === GRUPO.grupo_jid && /dejamos anotado/.test(e.texto || '')),
+      '...dice "no lo anules": NO se anula, se deja anotado', '-> ' + textos(r).slice(0, 200));
   // i) contesta SI pero ya lo cobraron: no se anula
   r = correr('si', Object.assign({ modo: 'real', borrPend: pend, rastro: [], vigPub: COBRADO }, SALDO_L));
   chk(!r.envios.some(e => e.jid === PJ || e.anulaciones) && /Ese retiro ya fue pasado al banco, por eso no se puede anular\./.test(textos(r)) && /ya está pasado en PICHINCHA \(ya lo COBRARON\): NO se anuló/.test(textos(r)),

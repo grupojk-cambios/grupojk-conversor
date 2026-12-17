@@ -111,6 +111,13 @@ const nomE = sinT(ent.pushName), txtE = sinT(ent.texto);
 const EMPRESA_NOMBRE = /\b(banco|bank|cooperativa|mutualista|financiera|seguros|aseguradora|atm|agencia|municipio|municipal|ministerio|sri|iess|cnt|claro|movistar|tuenti|netlife|cnel|interagua|notificaciones|cobranzas?|recaudacion|servicio al cliente|atencion al cliente|cia\.? ltda)\b|\bs\.a\./;
 const EMPRESA_TEXTO = /le informa|le recordamos|estimado cliente|estimado\(a\)|obligaciones pendientes|cobro coactivo|valores pendientes|pago de su (auto|vehiculo|carro|prestamo|tarjeta|cuota|credito)|compromiso de pago|mensaje automatico|no responda a este|codigo de (verificacion|seguridad)|su (tarjeta|cuenta) (ha sido|fue) /;
 if (EMPRESA_NOMBRE.test(nomE) || EMPRESA_TEXTO.test(txtE)){ nuevo = false; motivo = 'empresa o notificación automática'; }
+// (Kelvin, 16/12, por audio: "solamente cuando son numeros nuevos, que por primera vez escriben, que no estan registrados en
+// contactos"; "la misma regla que usa WhatsApp para el mensaje de bienvenida") Si Evolution ya conocia el contacto desde ANTES
+// de este mensaje (los contactos del telefono los trajo al conectarse el 19-20/11, y los que guardas despues llegan solos), NO es
+// nuevo. Un numero nuevo de verdad aparece en Evolution en el mismo momento en que escribe.
+let contacto = null;
+try { contacto = $('Buscar Contacto').all().map(i => i.json).find(c => c && c.remoteJid && c.createdAt) || null; } catch(e){ contacto = null; }
+if (nuevo && contacto && Date.parse(contacto.createdAt) < corte){ nuevo = false; motivo = 'está en tus contactos'; }
 for (const nodo of (nuevo ? ['Buscar Historial', 'Buscar Historial Telefono'] : [])){
   let r = null;
   try { r = $(nodo).first().json; } catch(e){ r = null; }
@@ -448,6 +455,19 @@ $nodes = @(
   },
   (Historial ($P + '0006-4a00-8a00-reghistor001') 'Buscar Historial' "$J.jid" 1100 $yM),
   (Historial ($P + '0007-4a00-8a00-reghistor002') 'Buscar Historial Telefono' "($J.alt || $J.jid)" 1320 $yM),
+  # (16/12) ¿Esta en los contactos del telefono? (desde cuando lo conoce Evolution)
+  [ordered]@{
+    parameters = [ordered]@{
+      method = 'POST'; url = 'http://evolution-api:8080/chat/findContacts/BOT%20JK%20Kelvin'
+      authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'
+      sendBody = $true; specifyBody = 'json'
+      jsonBody = '={{ JSON.stringify({ where: { remoteJid: ' + "($J.alt || $J.jid)" + ' } }) }}'
+      options = @{ timeout = 30000 }
+    }
+    id = ($P + '0058-4a00-8a00-regcontact01'); name = 'Buscar Contacto'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1430, 20)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true
+    retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; credentials = $evoHttpCred
+  },
   (Code ($P + '0008-4a00-8a00-regesnuevo01') 'Es Nuevo?' $esNuevoCode 1540 $yM),
   (RedisSet ($P + '0009-4a00-8a00-regguarest01') 'Guardar Estado' $kEstado '={{ $json.guardar }}' '={{ $json.ttl }}' 1760 $yM),
   [ordered]@{ parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ `$('Es Nuevo?').first().json.nuevo }}"; value2 = '={{true}}' } ) } }; id = ($P + '0010-4a00-8a00-regsinuevo01'); name = 'Seguir Si Es Nuevo'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(1980, $yM) },
@@ -554,7 +574,8 @@ $connections = [ordered]@{
   'Decidir Paso'             = (C 'Por Donde Sigue')
   'Por Donde Sigue'          = (C2 'Buscar Historial' 'Leer Mensaje')
   'Buscar Historial'         = (C 'Buscar Historial Telefono')
-  'Buscar Historial Telefono' = (C 'Es Nuevo?')
+  'Buscar Historial Telefono' = (C 'Buscar Contacto')
+  'Buscar Contacto'          = (C 'Es Nuevo?')
   'Es Nuevo?'                = (C 'Guardar Estado')
   'Guardar Estado'           = (C 'Seguir Si Es Nuevo')
   # Si es nuevo: procesar lo que mando Y arrancar el reloj del recordatorio (las dos cosas).

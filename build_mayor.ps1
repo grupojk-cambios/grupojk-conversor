@@ -1077,6 +1077,13 @@ function respuestaSiNo(texto){
   if (/^[^a-z0-9]*(?:no+|nop|nope|negativo)\b/.test(t)) return 'no';
   return '';
 }
+// Respuestas a "¿Lo anulamos?" que significan SI ANULALO aunque empiecen por "no" (caso Angel Herrera, 16/12: "no, ese no era para ustedes"):
+function quiereAnularBorrado(texto){
+  const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (!t || t.length > 90) return false;
+  if (/\bno\s+(?:lo\s+)?(?:anul|cancel|borr)/.test(t)) return false;
+  return /\b(no\s+(?:era|es)\s+(?:para\s+)?(?:ustedes|aqui|aca|este\s+grupo)|era\s+para\s+otr[oa]|me\s+equivoque|equivocacion|por\s+error|no\s+(?:lo\s+)?(?:cobren|cobre|pasen|pase|hagan|procesen|retiren|va)|anula(?:lo|rlo)|anulen(?:lo)?|cancela(?:lo|rlo)|cancelen(?:lo)?)\b/.test(t);
+}
 '@
 
 # ===================== CODIGO: ¿HACE FALTA PUBLICAR? (Fase 2) =====================
@@ -1115,7 +1122,7 @@ if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabece
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 // Anular un pago que reboto/no cayo o un pedido cancelado citandolo (Kelvin/operadora, 01/12):
 if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimiento', cabecera: cabeceraCliente } }];
-if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
+if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
@@ -2053,6 +2060,7 @@ function avisarNoCobrar(o, ps, porque){
     }
   }
 }
+const respBorrado = (grupo.tipo === 'cliente' && !(Array.isArray(datos.registros) && datos.registros.length) && quiereAnularBorrado(fila.texto)) ? 'si' : respuesta;
 if (motivoHF === 'borrado'){
   // ---------- EL CLIENTE BORRO UN PEDIDO O UN RST: se le pregunta si lo anulamos ----------
   if (!RB.relevante || !RB.orig) return [];          // borro un saludo, una foto, algo del equipo o algo viejo: nada
@@ -2099,7 +2107,7 @@ if (motivoHF === 'borrado'){
   if (f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: '', soloEnsayo: true, vista: '' });
   }
 }
-else if (!pendiente && respuesta && RB.caso === 'respuesta' && RB.relevante && RB.orig){
+else if (!pendiente && respBorrado && RB.caso === 'respuesta' && RB.relevante && RB.orig){
   // ---------- EL CLIENTE CONTESTA "¿Lo anulamos?" ----------
   const o = RB.orig, esPedido = !RB.esRetiro;
   real = (MODO === 'real') && grupo.publicar === true;
@@ -2110,7 +2118,7 @@ else if (!pendiente && respuesta && RB.caso === 'respuesta' && RB.relevante && R
   const cobradoP = ps.find(p => p.cobro === 'cobrado');
   const pasadoR = RB.pasado || (cobradoP ? { grupo_nombre: cobradoP.destino + ' (ya lo COBRARON)', fecha_mensaje: '' } : null);
   let aviso;
-  if (respuesta === 'no'){
+  if (respBorrado === 'no'){
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BORRADO_NO, citar: fila.mensaje_id, soloEnsayo, redisSet: limpiar, vista: '➡️ al cliente: "' + TEXTO_BORRADO_NO + '"' });
     aviso = '🗑️ ' + nombre + ' dijo que NO anulemos ' + (esPedido ? 'el pedido' : 'el retiro') + ' que borró (' + (RB.resumen || '') + '): queda como estaba.';
   } else if (!pasadoR){
@@ -3408,7 +3416,7 @@ if (d.borrado_id){
   let p = null;
   try { p = leerJson($('Redis Leer Borrado').first().json.borrado); } catch(e){ p = null; }
   if (!p || p.estado === 'usado' || !p.mensaje_id) return VACIO;
-  if (!respuestaSiNo(fila.texto)) return VACIO;
+  if (!respuestaSiNo(fila.texto) && !quiereAnularBorrado(fila.texto)) return VACIO;
   caso = 'respuesta'; orig = p;
 }
 if (!orig) return [{ json: { caso, relevante: false } }];
@@ -3473,7 +3481,7 @@ if (encontrado){
   pasado = { grupo_jid: '', grupo_nombre: 'el grupo del banco (lo publicó el bot)', mensaje_id: '', fecha_mensaje: '' };
 }
 // La foto solo se baja cuando se va a usar: al avisar el borrado (vista previa) o cuando el cliente dijo "si".
-const usarFoto = caso === 'borrado' || respuestaSiNo(fila.texto) === 'si';
+const usarFoto = caso === 'borrado' || respuestaSiNo(fila.texto) === 'si' || quiereAnularBorrado(fila.texto);
 // Un resumen corto de lo borrado, para que el cliente sepa de cual hablamos.
 const r0 = regs[0] || {};
 const monto = (orig.monto_usd !== null && orig.monto_usd !== undefined) ? orig.monto_usd : r0.monto_usd;

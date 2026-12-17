@@ -5,6 +5,9 @@
 // (aprendizajes_mayor). Este script lo lee de las EJECUCIONES de ese workflow en n8n (no necesita la llave de
 // Supabase) y lo deja en "Entrenamiento para el bot\informes\AAAA-MM-DD_aprendizajes.md" para la revision diaria.
 //
+// Desde el 16/12 trae TODO lo que Kelvin responde a mensajes del bot en avisos: [MAYOR], [VIGILANTE], [REGISTRO DE NUEVOS] y
+// [DETAL / OTRO]. La revision del mayor toma las dos primeras; la de los chats del detal, las otras.
+//
 // Uso (desde la raiz del proyecto):   node scripts/aprendizajes_mayor.mjs [horas]     (por defecto, las ultimas 30 h)
 //
 // Solo LEE. Tapa los numeros largos (cuentas, cedulas, telefonos). La carpeta "Entrenamiento para el bot" no se sube a GitHub.
@@ -26,6 +29,8 @@ const H = { 'X-N8N-API-KEY': key };
 const tapar = s => String(s == null ? '' : s).replace(/\d{7,}/g, m => m.slice(0, 2) + '…' + m.slice(-2)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(correo)');
 const horaEc = iso => new Date(Date.parse(iso) - 5 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 const desde = Date.now() - horas * 3600000;
+// de donde vino lo que cito Kelvin: el mayor (aviso), el vigilante, el registro de nuevos o cualquier otro mensaje del bot (detal)
+const origenDe = e => e === 'vigilante' ? 'VIGILANTE' : e === 'registro' ? 'REGISTRO DE NUEVOS' : e === 'general' ? 'DETAL / OTRO' : e ? 'MAYOR' : '?';
 
 const filas = [];
 let cursor = '';
@@ -37,14 +42,15 @@ for (let p = 0; p < 20; p++) {
     const rd = (((e.data || {}).resultData || {}).runData) || {};
     const out = n => (rd[n] && rd[n][0].data && rd[n][0].data.main && rd[n][0].data.main[0]) ? rd[n][0].data.main[0].map(i => i.json) : [];
     const entrada = out('Cuando lo Llama el Bot')[0] || {};
-    const d = out('Decidir Aprendizaje')[0];
+    let d = out('Decidir Aprendizaje')[0];
+    if (d && !d.fila) d = null;        // un 'ok' / 'gracias': solo la reaccion, no se guarda
     const g = out('Guardar Aprendizaje')[0] || {};
     const resp = (out('Armar Respuesta')[0] || {}).texto || '';
     filas.push({
       hora: horaEc(e.startedAt), estadoEjec: e.status,
       tipo: d ? d.tipo : (rd['Decidir Aprendizaje'] ? 'nada' : 'sin llegar a clasificar'),
       grupo: d ? (d.fila.grupo_nombre || '') : '', instruccion: d ? (d.fila.instruccion || '') : (entrada.texto || (entrada.audio ? '🎤 (audio)' : '')),
-      resumen: d ? (d.fila.resumen || '') : '', aviso: d ? (d.fila.aviso_texto || '') : '',
+      resumen: d ? (d.fila.resumen || '') : '', origen: origenDe(d ? d.fila.aviso_etapa : ''), aviso: d ? (d.fila.aviso_texto || '') : '',
       guardado: d ? (g.id ? 'id ' + g.id : 'NO (' + tapar((g.error && (g.error.message || g.error)) || 'sin respuesta').slice(0, 80) + ')') : '-',
       respuesta: resp
     });
@@ -60,7 +66,7 @@ const cuenta = {};
 for (const f of filas) cuenta[f.tipo] = (cuenta[f.tipo] || 0) + 1;
 if (filas.length) lineas.push('Total: ' + filas.length + ' (' + Object.entries(cuenta).map(([k, v]) => k + ' ' + v).join(', ') + ')', '');
 for (const f of filas) {
-  lineas.push('## ' + f.hora + ' — ' + f.tipo.toUpperCase() + (f.grupo ? ' — ' + tapar(f.grupo) : '') + (f.estadoEjec !== 'success' ? ' — ⚠️ ejecución ' + f.estadoEjec : ''));
+  lineas.push('## ' + f.hora + ' — [' + f.origen + '] ' + f.tipo.toUpperCase() + (f.grupo ? ' — ' + tapar(f.grupo) : '') + (f.estadoEjec !== 'success' ? ' — ⚠️ ejecución ' + f.estadoEjec : ''));
   lineas.push('- Kelvin escribió: "' + tapar(f.instruccion).slice(0, 400) + '"');
   if (f.resumen) lineas.push('- El bot entendió: ' + tapar(f.resumen));
   if (f.aviso) lineas.push('- Aviso que citó: "' + tapar(f.aviso).replace(/\n/g, ' / ').slice(0, 300) + '"');

@@ -4,7 +4,7 @@
                   {
                       "parameters":  {
                                          "color":  4,
-                                         "content":  "## Mayor: aprender de avisos\n\n**Que hace:** cuando Kelvin CITA un aviso del bot del mayor en \"Notificaciones Clientes\" y escribe lo que el bot debe saber, este workflow lo entiende con IA, lo guarda y le contesta.\n\n**Ejemplos:** \"este cliente paga con RST\" (se aplica ya), \"eso era un pago\", \"esto no es pedido\" (quedan para la revision diaria).\n\n**Por audio:** si Kelvin cita el aviso con una nota de voz, se transcribe con Whisper y la respuesta empieza con \"🎤 Entendí: ...\".\n\n**Lo llama:** el bot principal (nodo \"Mayor Aprender\"). Solo pasan los mensajes de Kelvin que citan un aviso del mayor.\n\n**Necesita:**\n- Tabla `aprendizajes_mayor` (sql/mayor_aprendizajes.sql) en Supabase \"Cambios JK app\".\n- Credenciales: Supabase Cambios JK, OpenAI \"cambios jk para n8n\", Evolution apikey Kelvin 0380.\n\n**Se arma con** build_mayor_aprender.ps1 (no editar a mano: el proximo despliegue lo pisa).",
+                                         "content":  "## Mayor: aprender de avisos\n\n**Que hace:** cuando Kelvin CITA un aviso del bot del mayor en \"Notificaciones Clientes\" y escribe lo que el bot debe saber, este workflow lo entiende con IA, lo guarda y le contesta.\n\n**Ejemplos:** \"este cliente paga con RST\" (se aplica ya), \"eso era un pago\", \"esto no es pedido\" (quedan para la revision diaria).\n\n**Por audio:** si Kelvin cita el aviso con una nota de voz, se transcribe con Whisper y la respuesta empieza con \"🎤 Entendí: ...\".\n\n**Reacción:** a su mensaje le pone ✅ si lo entendió y lo guardó, ❌ si no. A un \"ok\" solo le pone ✅.\n\n**Lo llama:** el bot principal (nodo \"Mayor Aprender\"). Pasan los mensajes de Kelvin (no de las operadoras) que citan un mensaje del bot en avisos: del mayor, del vigilante, del detal, del registro de nuevos... Menos \"forzar\" (entrega del comprobante) y el \"si\"/\"no\" del registro.\n\n**Necesita:**\n- Tabla `aprendizajes_mayor` (sql/mayor_aprendizajes.sql) en Supabase \"Cambios JK app\".\n- Credenciales: Supabase Cambios JK, OpenAI \"cambios jk para n8n\", Evolution apikey Kelvin 0380.\n\n**Se arma con** build_mayor_aprender.ps1 (no editar a mano: el proximo despliegue lo pisa).",
                                          "width":  560,
                                          "height":  420
                                      },
@@ -149,7 +149,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Kelvin cito un aviso del mayor y escribio algo. Aqui se arma la pregunta para la IA: ¿que tipo de cosa le esta ensenando?\nconst e = $input.first().json || {};\nlet aviso = {};\ntry { aviso = typeof e.aviso === \u0027string\u0027 ? JSON.parse(e.aviso) : (e.aviso || {}); } catch(err){ aviso = {}; }\n// Por AUDIO: \"Poner Texto del Audio\" deja la transcripcion en texto; si no se pudo bajar o transcribir, audioFallido.\nconst audio = e.audio === true;\nconst audioFallido = audio \u0026\u0026 (e.audioFallido === true || !String(e.texto || \u0027\u0027).trim());\nconst instruccion = audioFallido ? \u0027🎤 (audio que no se pudo entender)\u0027 : String(e.texto || \u0027\u0027).trim().slice(0, 1000);\nif (!instruccion) return [];\n// la forma de pago solo se le aplica a un grupo de CLIENTE (un proveedor no lleva saldo ni forma de pago, Kelvin 10/12)\nconst esCliente = aviso.grupo_tipo === \u0027cliente\u0027 \u0026\u0026 aviso.proveedor !== true;\nconst sistema = [\n  \u0027Eres el asistente de Cambios JK, una casa de cambio que trabaja por WhatsApp con clientes mayoristas.\u0027,\n  \u0027El bot del mayor le manda avisos a Kelvin (el dueno). Kelvin respondio a uno de esos avisos para ensenarle algo al bot.\u0027,\n  \u0027Clasifica lo que dijo Kelvin y responde SOLO un JSON con estas claves:\u0027,\n  \u0027- \"tipo\": uno de estos:\u0027,\n  \u0027  \"forma_pago\": Kelvin dice como paga SIEMPRE ese cliente sus pedidos: con RST (retiro sin tarjeta) o por CUENTA (transferencia, deposito o Zelle). Ej.: \"este paga con rst\", \"ella siempre es por cuenta\", \"paga por zelle\" (= cuenta). Cualquier otra forma (efectivo, Binance...) va como \"nota\".\u0027,\n  \u0027  \"correccion\": el bot entendio mal ESTE caso. Ej.: \"eso era un pago\", \"eso no es un pedido\", \"el monto era 300\", \"ese ya estaba cobrado\".\u0027,\n  \u0027  \"arreglo\": pide cambiar como trabaja el bot de aqui en adelante (una regla nueva, algo que hay que arreglar en el bot).\u0027,\n  \u0027  \"nota\": un dato del cliente o del grupo para recordar, que no es nada de lo anterior.\u0027,\n  \u0027  \"nada\": solo confirma, agradece o comenta sin ensenar nada (\"ok\", \"listo\", \"gracias\", \"ya lo pase\").\u0027,\n  \u0027- \"forma_pago\": \"rst\" o \"cuenta\" SOLO si tipo es \"forma_pago\"; si no, null.\u0027,\n  \u0027- \"resumen\": una frase corta en espanol (maximo 25 palabras) de lo que el bot debe aprender o arreglar, con el nombre del cliente si se sabe. Si tipo es \"nada\", \"\".\u0027,\n  \u0027No inventes nada que Kelvin no haya dicho.\u0027\n].join(\u0027\\n\u0027);\nconst usuario = \u0027AVISO DEL BOT (grupo: \u0027 + (aviso.grupo_nombre || \u0027desconocido\u0027) + \u0027, tipo de grupo: \u0027 + (aviso.grupo_tipo || \u0027desconocido\u0027) + \u0027):\\n\u0027\n  + String(aviso.texto || \u0027\u0027).slice(0, 500) + \u0027\\n\\nLO QUE RESPONDIO KELVIN\u0027\n  + (audio ? \u0027 (lo dijo por AUDIO: es una transcripcion automatica y puede traer palabras mal escritas)\u0027 : \u0027\u0027) + \u0027:\\n\u0027 + instruccion;\nreturn [{ json: { instruccion, aviso, esCliente, audio, audioFallido, msgId: String(e.msgId || \u0027\u0027), stanzaId: String(e.stanzaId || \u0027\u0027), jid: String(e.jid || \u0027120363413942097019@g.us\u0027),\n  cuerpo: { model: \u0027gpt-4o-mini\u0027, temperature: 0, max_tokens: 300, response_format: { type: \u0027json_object\u0027 },\n            messages: [ { role: \u0027system\u0027, content: sistema }, { role: \u0027user\u0027, content: usuario } ] } } }];"
+                                         "jsCode":  "// Kelvin cito un aviso del mayor y escribio algo. Aqui se arma la pregunta para la IA: ¿que tipo de cosa le esta ensenando?\nconst e = $input.first().json || {};\nlet aviso = {};\ntry { aviso = typeof e.aviso === \u0027string\u0027 ? JSON.parse(e.aviso) : (e.aviso || {}); } catch(err){ aviso = {}; }\n// Por AUDIO: \"Poner Texto del Audio\" deja la transcripcion en texto; si no se pudo bajar o transcribir, audioFallido.\nconst audio = e.audio === true;\nconst audioFallido = audio \u0026\u0026 (e.audioFallido === true || !String(e.texto || \u0027\u0027).trim());\nconst instruccion = audioFallido ? \u0027🎤 (audio que no se pudo entender)\u0027 : String(e.texto || \u0027\u0027).trim().slice(0, 1000);\nif (!instruccion) return [];\n// la forma de pago solo se le aplica a un grupo de CLIENTE (un proveedor no lleva saldo ni forma de pago, Kelvin 10/12)\nconst esCliente = aviso.grupo_tipo === \u0027cliente\u0027 \u0026\u0026 aviso.proveedor !== true;\nconst sistema = [\n  \u0027Eres el asistente de Cambios JK, una casa de cambio que trabaja por WhatsApp con clientes mayoristas.\u0027,\n  \u0027El bot (el del detal, el del mayor, el registro de clientes nuevos o el vigilante de abonos) le manda avisos a Kelvin (el dueno) en un grupo de WhatsApp. Kelvin respondio a uno de esos avisos para ensenarle algo al bot o pedir que se arregle algo.\u0027,\n  \u0027Clasifica lo que dijo Kelvin y responde SOLO un JSON con estas claves:\u0027,\n  \u0027- \"tipo\": uno de estos:\u0027,\n  \u0027  \"forma_pago\": Kelvin dice como paga SIEMPRE ese cliente sus pedidos: con RST (retiro sin tarjeta) o por CUENTA (transferencia, deposito o Zelle). Ej.: \"este paga con rst\", \"ella siempre es por cuenta\", \"paga por zelle\" (= cuenta). Cualquier otra forma (efectivo, Binance...) va como \"nota\".\u0027,\n  \u0027  \"correccion\": el bot entendio mal ESTE caso. Ej.: \"eso era un pago\", \"eso no es un pedido\", \"el monto era 300\", \"ese ya estaba cobrado\".\u0027,\n  \u0027  \"arreglo\": pide cambiar como trabaja el bot de aqui en adelante (una regla nueva, algo que hay que arreglar en el bot).\u0027,\n  \u0027  \"nota\": un dato del cliente o del grupo para recordar, que no es nada de lo anterior.\u0027,\n  \u0027  \"nada\": solo confirma, agradece o comenta sin ensenar nada (\"ok\", \"listo\", \"gracias\", \"ya lo pase\").\u0027,\n  \u0027- \"forma_pago\": \"rst\" o \"cuenta\" SOLO si tipo es \"forma_pago\"; si no, null.\u0027,\n  \u0027- \"resumen\": una frase corta en espanol (maximo 25 palabras) de lo que el bot debe aprender o arreglar, con el nombre del cliente si se sabe. Si tipo es \"nada\", \"\".\u0027,\n  \u0027No inventes nada que Kelvin no haya dicho.\u0027\n].join(\u0027\\n\u0027);\nconst usuario = \u0027AVISO DEL BOT (origen: \u0027 + (aviso.etapa || \u0027desconocido\u0027) + \u0027, grupo: \u0027 + (aviso.grupo_nombre || \u0027desconocido\u0027) + \u0027, tipo de grupo: \u0027 + (aviso.grupo_tipo || \u0027desconocido\u0027) + \u0027):\\n\u0027\n  + String(aviso.texto || \u0027\u0027).slice(0, 500) + \u0027\\n\\nLO QUE RESPONDIO KELVIN\u0027\n  + (audio ? \u0027 (lo dijo por AUDIO: es una transcripcion automatica y puede traer palabras mal escritas)\u0027 : \u0027\u0027) + \u0027:\\n\u0027 + instruccion;\nreturn [{ json: { instruccion, aviso, esCliente, audio, audioFallido, msgId: String(e.msgId || \u0027\u0027), stanzaId: String(e.stanzaId || \u0027\u0027), jid: String(e.jid || \u0027120363413942097019@g.us\u0027),\n  cuerpo: { model: \u0027gpt-4o-mini\u0027, temperature: 0, max_tokens: 300, response_format: { type: \u0027json_object\u0027 },\n            messages: [ { role: \u0027system\u0027, content: sistema }, { role: \u0027user\u0027, content: usuario } ] } } }];"
                                      },
                       "id":  "a9b8c7d6-0002-4a00-8a00-aprprepar001",
                       "name":  "Preparar Pregunta",
@@ -195,7 +195,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Lo que dijo la IA -\u003e que se guarda, que se aplica y que se le contesta a Kelvin.\nconst p = $(\u0027Preparar Pregunta\u0027).first().json;\nconst r = $input.first().json || {};\nlet ia = null;\ntry { ia = JSON.parse(r.choices[0].message.content); } catch(e){ ia = null; }\nconst TIPOS = [\u0027forma_pago\u0027, \u0027correccion\u0027, \u0027arreglo\u0027, \u0027nota\u0027, \u0027nada\u0027];\nlet tipo = (ia \u0026\u0026 TIPOS.includes(ia.tipo)) ? ia.tipo : \u0027sin_clasificar\u0027;\nlet forma = (ia \u0026\u0026 [\u0027rst\u0027, \u0027cuenta\u0027].includes(String(ia.forma_pago || \u0027\u0027).toLowerCase())) ? String(ia.forma_pago).toLowerCase() : null;\nconst resumen = ia ? String(ia.resumen || \u0027\u0027).trim().slice(0, 300) : \u0027\u0027;\nif (p.audioFallido){ tipo = \u0027sin_clasificar\u0027; forma = null; }   // audio que no se pudo bajar o transcribir\nif (tipo === \u0027nada\u0027) return [];                      // \"ok\", \"gracias\": no se guarda ni se contesta\n// La forma de pago solo se aplica sola si es un grupo de CLIENTE y dijo RST o CUENTA claro; si no, queda como nota.\nif (tipo === \u0027forma_pago\u0027 \u0026\u0026 (!forma || !p.esCliente || !p.aviso.grupo_jid)) tipo = \u0027nota\u0027;\nif (tipo !== \u0027forma_pago\u0027) forma = null;\nconst nombre = p.aviso.grupo_nombre || \u0027ese cliente\u0027;\nconst fila = {\n  autor: \u0027kelvin\u0027, tipo, instruccion: (p.audio \u0026\u0026 !p.audioFallido ? \u0027🎤 \u0027 : \u0027\u0027) + p.instruccion, resumen: resumen || null, forma_pago: forma,\n  grupo_jid: p.aviso.grupo_jid || null, grupo_nombre: p.aviso.grupo_nombre || null, grupo_tipo: p.aviso.grupo_tipo || null,\n  fila_id: p.aviso.fila_id || null, aviso_etapa: p.aviso.etapa || null, aviso_texto: p.aviso.texto || null,\n  aviso_id: p.stanzaId || null, mensaje_id: p.msgId || null, estado: (tipo === \u0027forma_pago\u0027) ? \u0027aplicado\u0027 : \u0027pendiente\u0027\n};\nlet respuesta;\nif (p.audioFallido) respuesta = \u0027🎤 No pude entender tu audio. Escríbemelo, porfa.\u0027;\nelse if (tipo === \u0027forma_pago\u0027) respuesta = \u0027📝 Aprendido: \u0027 + nombre + \u0027 paga con \u0027 + (forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Lo uso cuando el pedido no diga cómo paga.\u0027;\nelse if (tipo === \u0027sin_clasificar\u0027) respuesta = \u0027📝 Anotado para la revisión (no lo entendí bien): \"\u0027 + p.instruccion.slice(0, 150) + \u0027\"\u0027;\nelse respuesta = \u0027📝 Anotado para la revisión\u0027 + (tipo === \u0027arreglo\u0027 ? \u0027 (arreglo)\u0027 : tipo === \u0027correccion\u0027 ? \u0027 (corrección)\u0027 : \u0027\u0027) + \u0027: \u0027 + (resumen || p.instruccion.slice(0, 150));\n// por audio: primero lo que se entendio, para que Kelvin vea si la transcripcion salio bien\nif (p.audio \u0026\u0026 !p.audioFallido) respuesta = \u0027🎤 Entendí: \"\u0027 + (p.instruccion.length \u003e 200 ? p.instruccion.slice(0, 200) + \u0027…\u0027 : p.instruccion) + \u0027\"\\n\u0027 + respuesta;\nreturn [{ json: { fila, tipo, forma, grupo_jid: p.aviso.grupo_jid || \u0027\u0027, nombre, respuesta, jid: p.jid, msgId: p.msgId } }];"
+                                         "jsCode":  "// Lo que dijo la IA -\u003e que se guarda, que se aplica y que se le contesta a Kelvin.\nconst p = $(\u0027Preparar Pregunta\u0027).first().json;\nconst r = $input.first().json || {};\nlet ia = null;\ntry { ia = JSON.parse(r.choices[0].message.content); } catch(e){ ia = null; }\nconst TIPOS = [\u0027forma_pago\u0027, \u0027correccion\u0027, \u0027arreglo\u0027, \u0027nota\u0027, \u0027nada\u0027];\nlet tipo = (ia \u0026\u0026 TIPOS.includes(ia.tipo)) ? ia.tipo : \u0027sin_clasificar\u0027;\nlet forma = (ia \u0026\u0026 [\u0027rst\u0027, \u0027cuenta\u0027].includes(String(ia.forma_pago || \u0027\u0027).toLowerCase())) ? String(ia.forma_pago).toLowerCase() : null;\nconst resumen = ia ? String(ia.resumen || \u0027\u0027).trim().slice(0, 300) : \u0027\u0027;\nif (p.audioFallido){ tipo = \u0027sin_clasificar\u0027; forma = null; }   // audio que no se pudo bajar o transcribir\n// \"ok\", \"gracias\": no se guarda ni se contesta; solo se le pone ✅ a su mensaje (para que sepa que se oyo)\nif (tipo === \u0027nada\u0027) return [{ json: { tipo: \u0027nada\u0027, reaccion: \u0027✅\u0027, msgId: p.msgId, jid: p.jid } }];\n// La forma de pago solo se aplica sola si es un grupo de CLIENTE y dijo RST o CUENTA claro; si no, queda como nota.\nif (tipo === \u0027forma_pago\u0027 \u0026\u0026 (!forma || !p.esCliente || !p.aviso.grupo_jid)) tipo = \u0027nota\u0027;\nif (tipo !== \u0027forma_pago\u0027) forma = null;\nconst nombre = p.aviso.grupo_nombre || \u0027ese cliente\u0027;\nconst fila = {\n  autor: \u0027kelvin\u0027, tipo, instruccion: (p.audio \u0026\u0026 !p.audioFallido ? \u0027🎤 \u0027 : \u0027\u0027) + p.instruccion, resumen: resumen || null, forma_pago: forma,\n  grupo_jid: p.aviso.grupo_jid || null, grupo_nombre: p.aviso.grupo_nombre || null, grupo_tipo: p.aviso.grupo_tipo || null,\n  fila_id: p.aviso.fila_id || null, aviso_etapa: p.aviso.etapa || null, aviso_texto: p.aviso.texto || null,\n  aviso_id: p.stanzaId || null, mensaje_id: p.msgId || null, estado: (tipo === \u0027forma_pago\u0027) ? \u0027aplicado\u0027 : \u0027pendiente\u0027\n};\nlet respuesta;\nif (p.audioFallido) respuesta = \u0027🎤 No pude entender tu audio. Escríbemelo, porfa.\u0027;\nelse if (tipo === \u0027forma_pago\u0027) respuesta = \u0027📝 Aprendido: \u0027 + nombre + \u0027 paga con \u0027 + (forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Lo uso cuando el pedido no diga cómo paga.\u0027;\nelse if (tipo === \u0027sin_clasificar\u0027) respuesta = \u0027📝 Anotado para la revisión (no lo entendí bien): \"\u0027 + p.instruccion.slice(0, 150) + \u0027\"\u0027;\nelse respuesta = \u0027📝 Anotado para la revisión\u0027 + (tipo === \u0027arreglo\u0027 ? \u0027 (arreglo)\u0027 : tipo === \u0027correccion\u0027 ? \u0027 (corrección)\u0027 : \u0027\u0027) + \u0027: \u0027 + (resumen || p.instruccion.slice(0, 150));\n// por audio: primero lo que se entendio, para que Kelvin vea si la transcripcion salio bien\nif (p.audio \u0026\u0026 !p.audioFallido) respuesta = \u0027🎤 Entendí: \"\u0027 + (p.instruccion.length \u003e 200 ? p.instruccion.slice(0, 200) + \u0027…\u0027 : p.instruccion) + \u0027\"\\n\u0027 + respuesta;\nreturn [{ json: { fila, tipo, forma, grupo_jid: p.aviso.grupo_jid || \u0027\u0027, nombre, respuesta, jid: p.jid, msgId: p.msgId, audioFallido: !!p.audioFallido } }];"
                                      },
                       "id":  "a9b8c7d6-0004-4a00-8a00-aprdecidir01",
                       "name":  "Decidir Aprendizaje",
@@ -208,6 +208,26 @@
                   },
                   {
                       "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.tipo === \"nada\" }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "a9b8c7d6-0018-4a00-8a00-aprsolook001",
+                      "name":  "¿Es Solo Ok?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2160,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
                                          "jsCode":  "// Solo las columnas de aprendizajes_mayor (sql/mayor_aprendizajes.sql), para \"Guardar Aprendizaje\".\nreturn [{ json: $input.first().json.fila }];"
                                      },
                       "id":  "a9b8c7d6-0005-4a00-8a00-aprfilasupa1",
@@ -215,7 +235,7 @@
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
                       "position":  [
-                                       2160,
+                                       2400,
                                        300
                                    ]
                   },
@@ -231,7 +251,7 @@
                       "type":  "n8n-nodes-base.supabase",
                       "typeVersion":  1,
                       "position":  [
-                                       2400,
+                                       2640,
                                        300
                                    ],
                       "onError":  "continueRegularOutput",
@@ -259,7 +279,7 @@
                       "type":  "n8n-nodes-base.if",
                       "typeVersion":  1,
                       "position":  [
-                                       2640,
+                                       2880,
                                        300
                                    ]
                   },
@@ -294,7 +314,7 @@
                       "type":  "n8n-nodes-base.supabase",
                       "typeVersion":  1,
                       "position":  [
-                                       2880,
+                                       3120,
                                        120
                                    ],
                       "onError":  "continueRegularOutput",
@@ -308,14 +328,14 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Lo que se le contesta a Kelvin en el grupo de avisos (citando su mensaje). Si algo no se pudo guardar, se le dice.\nconst d = $(\u0027Decidir Aprendizaje\u0027).first().json;\nlet guardado = false;\ntry { const g = $(\u0027Guardar Aprendizaje\u0027).first().json || {}; guardado = !g.error \u0026\u0026 !!g.id; } catch(e){ guardado = false; }\nlet texto = d.respuesta;\nif (d.forma){\n  let formaOk = false;\n  try { const f = $(\u0027Guardar Forma de Pago\u0027).first().json || {}; formaOk = !f.error \u0026\u0026 f.forma_pago === d.forma; } catch(e){ formaOk = false; }\n  if (!formaOk) texto = \u0027⚠️ No pude guardar que \u0027 + d.nombre + \u0027 paga con \u0027 + (d.forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Dímelo otra vez más tarde.\u0027;\n}\nif (!guardado) texto += \u0027\\n⚠️ No lo pude anotar en Supabase (¿ya se corrió sql/mayor_aprendizajes.sql?).\u0027;\nreturn [{ json: { texto } }];"
+                                         "jsCode":  "// Lo que se le contesta a Kelvin en el grupo de avisos (citando su mensaje). Si algo no se pudo guardar, se le dice.\n// Y la reaccion a su mensaje, como hacia el vigilante (Kelvin 16/12): ✅ lo entendi y lo guarde / ❌ no lo entendi o no se guardo.\nconst d = $(\u0027Decidir Aprendizaje\u0027).first().json;\nlet guardado = false;\ntry { const g = $(\u0027Guardar Aprendizaje\u0027).first().json || {}; guardado = !g.error \u0026\u0026 !!g.id; } catch(e){ guardado = false; }\nlet texto = d.respuesta;\nlet formaOk = true;\nif (d.forma){\n  formaOk = false;\n  try { const f = $(\u0027Guardar Forma de Pago\u0027).first().json || {}; formaOk = !f.error \u0026\u0026 f.forma_pago === d.forma; } catch(e){ formaOk = false; }\n  if (!formaOk) texto = \u0027⚠️ No pude guardar que \u0027 + d.nombre + \u0027 paga con \u0027 + (d.forma === \u0027rst\u0027 ? \u0027RST\u0027 : \u0027CUENTA\u0027) + \u0027. Dímelo otra vez más tarde.\u0027;\n}\nif (!guardado) texto += \u0027\\n⚠️ No lo pude anotar en Supabase (¿ya se corrió sql/mayor_aprendizajes.sql?).\u0027;\nconst entendido = guardado \u0026\u0026 formaOk \u0026\u0026 d.tipo !== \u0027sin_clasificar\u0027 \u0026\u0026 !d.audioFallido;\nreturn [{ json: { texto, reaccion: entendido ? \u0027✅\u0027 : \u0027❌\u0027, msgId: d.msgId, jid: d.jid } }];"
                                      },
                       "id":  "a9b8c7d6-0009-4a00-8a00-aprrespues01",
                       "name":  "Armar Respuesta",
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
                       "position":  [
-                                       3120,
+                                       3360,
                                        300
                                    ]
                   },
@@ -346,7 +366,7 @@
                       "type":  "n8n-nodes-base.httpRequest",
                       "typeVersion":  4,
                       "position":  [
-                                       3360,
+                                       3600,
                                        300
                                    ],
                       "onError":  "continueRegularOutput",
@@ -375,7 +395,7 @@
                       "type":  "n8n-nodes-base.if",
                       "typeVersion":  1,
                       "position":  [
-                                       3600,
+                                       3840,
                                        300
                                    ]
                   },
@@ -406,8 +426,48 @@
                       "type":  "n8n-nodes-base.httpRequest",
                       "typeVersion":  4,
                       "position":  [
-                                       3840,
+                                       4080,
                                        120
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  false,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendReaction/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ key: { remoteJid: $json.jid, fromMe: true, id: $json.msgId }, reaction: $json.reaccion }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "a9b8c7d6-0019-4a00-8a00-aprreaccio01",
+                      "name":  "Reaccionar",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       3600,
+                                       520
                                    ],
                       "onError":  "continueRegularOutput",
                       "retryOnFail":  false,
@@ -520,13 +580,31 @@
                                                     "main":  [
                                                                  [
                                                                      {
-                                                                         "node":  "Fila para Supabase",
+                                                                         "node":  "¿Es Solo Ok?",
                                                                          "type":  "main",
                                                                          "index":  0
                                                                      }
                                                                  ]
                                                              ]
                                                 },
+                        "¿Es Solo Ok?":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Reaccionar",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ],
+                                                          [
+                                                              {
+                                                                  "node":  "Fila para Supabase",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
                         "Fila para Supabase":  {
                                                    "main":  [
                                                                 [
@@ -583,6 +661,11 @@
                                                              [
                                                                  {
                                                                      "node":  "Responder en Avisos",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 },
+                                                                 {
+                                                                     "node":  "Reaccionar",
                                                                      "type":  "main",
                                                                      "index":  0
                                                                  }

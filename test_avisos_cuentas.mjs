@@ -1,0 +1,259 @@
+// Prueba de "AVISOS: PASAR CUENTAS Y TASAS" (pedido de Kelvin, 16/12).
+//
+//   En "Notificaciones Clientes" cualquiera del grupo pide SIN citar: "cuenta Ecuador", "tasas mayor"... (texto o audio)
+//   y el bot contesta ahi mismo con los datos de la hoja (workflow "Avisos: pasar cuentas y tasas").
+//
+//   1) El bot principal (Solo Estos Numeros): a quien le pasa el pedido.
+//   2) "Entender Pedido": que es un pedido y que no (si no es claro, se calla).
+//   3) "Armar Respuesta": la cuenta del dia (rotacion, DETAL/MAYOR, fin de semana) y las tasas IGUALES a la Pizarra de la app.
+//   4) El cableado y que las piezas copiadas sean las mismas que usan el bot del detal y la app.
+//
+// Todos los datos son INVENTADOS (el repo es publico): cuentas 000-xxx, titulares "Prueba".
+//
+// Uso:  node test_avisos_cuentas.mjs
+import { readFileSync } from 'fs';
+import * as app from './src/constants.js';
+
+const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^﻿/, ''));
+const wf = leer('workflow_avisos_cuentas.json');
+const wfBot = leer('workflow_bot_whatsapp_v12.json');
+const nodo = (w, n) => w.nodes.find(x => x.name === n);
+const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+
+let fallos = 0;
+const chk = (ok, etiqueta, detalle) => {
+  if (!ok) fallos++;
+  console.log('  ' + (ok ? 'OK   ' : 'FALLO') + ' ' + etiqueta.padEnd(78) + ' ' + (ok ? '' : (detalle || '')));
+};
+const AVISOS = '120363413942097019@g.us';
+const GCLI = '120363000000000001@g.us';
+
+const hacer$ = tablas => n => {
+  if (!(n in tablas)) throw new Error('Node "' + n + '" not executed');
+  const its = tablas[n].map(json => ({ json }));
+  return { all: () => its, first: () => its[0], item: its[0] };
+};
+// un reloj fijo (para la rotacion del dia y el fin de semana)
+const reloj = ms => class extends Date {
+  constructor(...a){ if (a.length) super(...a); else super(ms); }
+  static now(){ return ms; }
+};
+const correr = async (codigo, { entrada = {}, tablas = {}, ahora = Date.now(), memoria = {} } = {}) => {
+  const out = await new AsyncFunction('$input', '$', '$getWorkflowStaticData', 'Date', codigo)(
+    { first: () => ({ json: entrada }), all: () => [{ json: entrada }] }, hacer$(tablas), () => memoria, reloj(ahora));
+  return (out || []).map(i => i.json);
+};
+
+console.log('=== 1) El bot principal: a quien le pasa "Avisos: pasar cuentas y tasas" ===');
+{
+  const code = nodo(wfBot, 'Solo Estos Numeros').parameters.jsCode;
+  const codeOn = code.replace('const CUENTAS_AVISOS = false;', 'const CUENTAS_AVISOS = true;');
+  chk(codeOn.includes('const CUENTAS_AVISOS = true;'), 'el bloque de cuentas y tasas existe en Solo Estos Numeros');
+  const permitidos = Array.from({ length: 12 }, (_, i) => '5939900005' + String(10 + i));
+  function filtrar({ jid = AVISOS, fromMe = true, id = 'KELVIN01', message = { conversation: 'cuenta Ecuador' }, contextInfo = null } = {}) {
+    const data = { key: { remoteJid: jid, fromMe, id }, pushName: 'Equipo', messageTimestamp: Math.floor(Date.now() / 1000), message };
+    if (contextInfo) data.contextInfo = contextInfo;
+    const items = [{ json: { body: { data } } }];
+    const t$ = hacer$({ 'Clientes Detal Permitidos': permitidos.map(w => ({ whatsapp: w })), 'Perfiles Detal App': [],
+      'Redis Leer Pausa': [{}], 'Redis Leer Aviso': [{}], 'Grupos Mayor': [], 'Redis Leer Registro': [{}],
+      'Redis Leer Registro Aviso': [{}], 'Redis Leer Aviso Mayor': [{}] });
+    const $ = n => n === 'Webhook Evolution API' ? { all: () => items, first: () => items[0] } : t$(n);
+    return new Function('$input', '$', codeOn)({ all: () => [{ json: {} }] }, $).map(i => i.json);
+  }
+  const k = filtrar();
+  chk(k.length === 1 && k[0].accionPausa === 'cuentas' && k[0].texto === 'cuenta Ecuador' && k[0].msgId === 'KELVIN01' && k[0].jid === AVISOS && k[0].audio === false,
+      'Kelvin escribe "cuenta Ecuador" sin citar -> "cuentas"', JSON.stringify(k));
+  const eq = filtrar({ fromMe: false, id: 'OPER01', message: { extendedTextMessage: { text: 'Tasas mayor' } } });
+  chk(eq[0] && eq[0].accionPausa === 'cuentas' && eq[0].quien === 'equipo', 'alguien del equipo (no Kelvin) pide "Tasas mayor" -> "cuentas"', JSON.stringify(eq));
+  const au = filtrar({ message: { audioMessage: { seconds: 4 } } });
+  chk(au[0] && au[0].accionPausa === 'cuentas' && au[0].audio === true, 'un audio sin citar -> "cuentas" con audio (el workflow lo transcribe)', JSON.stringify(au));
+  chk(!filtrar({ id: '3EB0ABCDEF', message: { conversation: 'cuenta Ecuador' } }).some(x => x.accionPausa === 'cuentas'), 'lo que manda el propio bot (3EB0) -> nada (no se contesta solo)');
+  chk(!filtrar({ id: '3EB0ABCDEF', message: { audioMessage: { seconds: 4 } } }).some(x => x.accionPausa === 'cuentas'), '   ...ni un audio del bot');
+  chk(!filtrar({ jid: GCLI }).some(x => x.accionPausa === 'cuentas'), 'en OTRO grupo -> nada');
+  chk(!filtrar({ jid: '593990000511@s.whatsapp.net', fromMe: false }).some(x => x.accionPausa === 'cuentas'), 'por privado -> nada (sigue el detal de siempre)');
+  chk(!filtrar({ message: { conversation: 'ya le pase el comprobante al cliente' } }).some(x => x.accionPausa === 'cuentas'), 'un texto sin "cuenta" ni "tasa" -> nada (ni se llama al workflow)');
+  chk(!filtrar({ message: { conversation: 'cuenta ' + 'x'.repeat(200) } }).some(x => x.accionPausa === 'cuentas'), 'un texto largo -> nada');
+  const cit = filtrar({ message: { extendedTextMessage: { text: 'cuenta Ecuador' } }, contextInfo: { stanzaId: 'AVISO9', quotedMessage: { conversation: 'algo' } } });
+  chk(!cit.some(x => x.accionPausa === 'cuentas'), 'citando un mensaje -> no es un pedido (eso es aprender o la entrega)', JSON.stringify(cit));
+  const apagado = new Function('$input', '$', code.replace('const CUENTAS_AVISOS = true;', 'const CUENTAS_AVISOS = false;'));
+  chk(typeof apagado === 'function', 'con el interruptor apagado el codigo sigue armando');
+}
+
+console.log('');
+console.log('=== 2) "Entender Pedido": que es un pedido y que no ===');
+{
+  const code = nodo(wf, 'Entender Pedido').parameters.jsCode;
+  const ent = async (texto, audio = false) => (await correr(code, { entrada: { texto, audio, msgId: 'M1', jid: AVISOS } }))[0] || null;
+  const casos = [
+    ['cuenta Ecuador', { pedido: 'cuenta', paises: ['ecuador'], modo: '' }],
+    ['Pásame la cuenta de Perú por favor', { pedido: 'cuenta', paises: ['peru'], modo: '' }],
+    ['cuenta ecuador mayor', { pedido: 'cuenta', paises: ['ecuador'], modo: 'mayor' }],
+    ['Cuenta Colombia detal?', { pedido: 'cuenta', paises: ['colombia'], modo: 'detal' }],
+    ['cuenta Ecuador para depositar', { pedido: 'cuenta', paises: ['ecuador'], modo: '' }],
+    ['cuentas ecuador y peru', { pedido: 'cuenta', paises: ['ecuador', 'peru'], modo: '' }],
+    ['tasas mayor', { pedido: 'tasas', paises: [], modo: 'mayor' }],
+    ['Tasas detal', { pedido: 'tasas', paises: [], modo: 'detal' }],
+    ['tasas al mayor por favor', { pedido: 'tasas', paises: [], modo: 'mayor' }],
+    ['tasa Colombia mayor', { pedido: 'tasas', paises: ['colombia'], modo: 'mayor' }],
+    ['tasas mayor y detal', { pedido: 'tasas', paises: [], modo: 'ambos' }],
+  ];
+  for (const [t, esp] of casos){
+    const r = await ent(t);
+    chk(!!r && r.pedido === esp.pedido && JSON.stringify(r.paises) === JSON.stringify(esp.paises) && r.modo === esp.modo && r.msgId === 'M1',
+        '"' + t + '" -> ' + esp.pedido + ' ' + esp.paises.join('+') + ' ' + esp.modo, JSON.stringify(r));
+  }
+  const p1 = await ent('tasas');
+  chk(p1 && p1.pedido === 'preguntar' && /Mayor o detal/.test(p1.pregunta), '"tasas" (sin decir cual) -> pregunta "¿Mayor o detal?"', JSON.stringify(p1));
+  const p2 = await ent('cuenta?');
+  chk(p2 && p2.pedido === 'preguntar' && /De qué país/.test(p2.pregunta), '"cuenta?" (sin pais) -> pregunta "¿De qué país?"', JSON.stringify(p2));
+  for (const t of ['la cuenta de Ecuador está mala', 'ten en cuenta eso', 'subió la tasa de Colombia', 'cuenta y tasas', 'hola',
+                   'el cliente pidió la cuenta de Ecuador y ya le pagó', 'esa cuenta ya no la usen', 'tasas mayor no sirven']){
+    chk(!(await ent(t)), '"' + t + '" -> se calla (no es un pedido)');
+  }
+  chk((await ent('Hola bot, pásame la cuenta de Ecuador para un cliente que va a depositar', true) || {}).pedido === 'cuenta', 'audio: "Hola bot, pásame la cuenta de Ecuador para un cliente..." -> cuenta');
+  chk((await ent('Pásame las tasas del mayor, por favor.', true) || {}).modo === 'mayor', 'audio: "Pásame las tasas del mayor, por favor." -> tasas mayor');
+  chk(!(await ent('Oye, recuérdame mañana revisar las cuentas de los clientes que deben', true)), 'audio que no es un pedido -> se calla');
+  chk(!(await ent('', true)), 'audio que no se pudo transcribir (vacio) -> se calla');
+}
+
+console.log('');
+console.log('=== 3) "Armar Respuesta": cuentas del dia ===');
+const CSV_C = [
+  'Pais,Metodo,Disponible,Datos,Notas,Tipo',
+  'Ecuador,Pichincha Ahorro,SI,"*CUENTA AUTORIZADA USD*\nBanco Pichincha\nAhorro 000-111\nTitular Prueba Uno",,MAYOR',
+  'Ecuador,Guayaquil Ahorro,SI,"*CUENTA AUTORIZADA USD*\nBanco Guayaquil\nAhorro 000-222\nTitular Prueba Dos",,MAYOR',
+  'Ecuador,Coop Inventada Ahorro,SI,"*CUENTA AUTORIZADA USD*\nCoop Inventada\nAhorro 000-333\nTitular Prueba Tres",,MAYOR',
+  'Ecuador,Austro Ahorro,No,"*CUENTA AUTORIZADA USD*\nBanco Austro\nAhorro 000-444",,MAYOR',
+  'Ecuador,4 bancos Variadas,SI,"*Cuentas autorizadas para ECUADOR*\nBanco A 000-555\nTitular Prueba Cuatro",,Detal',
+  'Perú ,Scotiabank,si,"🏦 *Scotiabank* 🏦\nCuenta 000-666\nTitular Prueba Cinco",,AMBOS',
+  'Colombia,Bancolombia,si,"*CUENTA AUTORIZADA COP*\nAhorros 000-777",,AMBOS',
+  'Colombia,Nequi,NO,"*CUENTA AUTORIZADA COLOMBIA*\nNequi 000-888",,AMBOS',
+].join('\n');
+const CSV_T = [
+  'Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Factor EUR,ISO Bandera,Código Banco,Nombre Moneda,Margen Envio Mayor,Margen Recibo Mayor,Ciudades,Proveedor,Monto Minimo,Margen Envío VIP,Comisión VIP,Margen Mayor X RST,Margen Mayor 1000',
+  'Ecuador,1,0,1,0,,ec,USD,Dólar,,,,,20,,,,',
+  'Colombia,4000,3,3800,3,,co,COP,Peso Colombiano,2,2,,,20,2.5,1,1.5,1',
+  'Venezuela,300,4,290,4,,ve,VES,Bolívar,3,3,,,20,,,2.5,2',
+  'Perú,3.6,5,3.4,5,,pe,PEN,Sol,4,4,,,20,,,,',
+  'Chile,950,6,900,6,,cl,CLP,Peso Chileno,5,5,,,20,,,,',
+  'Europa,0.9,5,0.85,5,1,eu,EUR,Euro,4,4,,,20,,,,',
+  'Zelle,1,3,1,3,,us,USD,Dólar,2,2,,,20,,,,',
+  'USDT,1,2,1,2,,,USDT,USDT,1,1,,,20,,,1.5,1',
+  'Merida-Efectivo Venezuela,1,5,1,5,,ve,USD,Dólar,4,4,Merida,,20,,,,',
+  'República Dominicana,58,6,56,6,,do,DOP,Peso Dominicano,5,5,,,20,,,,',
+].join('\n');
+const MIE = Date.UTC(2026, 11, 16, 20), JUE = Date.UTC(2026, 11, 17, 20), SAB = Date.UTC(2026, 11, 19, 20), DOM = Date.UTC(2026, 11, 20, 20);
+const armar = nodo(wf, 'Armar Respuesta').parameters.jsCode;
+const resp = (pedido, opc = {}) => correr(armar, Object.assign({ tablas: {
+  'Entender Pedido': [Object.assign({ msgId: 'M1', jid: AVISOS, texto: 'x', audio: false }, pedido)],
+  'Consultar Tasas': [{ data: opc.csvT !== undefined ? opc.csvT : CSV_T }], 'Consultar Cuentas': [{ data: opc.csvC !== undefined ? opc.csvC : CSV_C }] } }, opc));
+{
+  const r = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: '' }, { ahora: MIE });
+  chk(r.length === 2 && /^🏷️ \*DETAL\*/.test(r[0].texto) && /^🏷️ \*MAYOR\*/.test(r[1].texto), '"cuenta Ecuador": detal y mayor son distintas -> 2 mensajes (DETAL y MAYOR)', JSON.stringify(r.map(x => x.texto.slice(0, 30))));
+  chk(r[0] && r[0].texto.includes('000-555') && r[0].texto.includes('*CUENTA AUTORIZADA*\n_Válida solo hoy, miércoles 16 de diciembre_'), '   ...la de DETAL con el encabezado y la fecha de hoy, como se la da el bot al cliente', r[0] && r[0].texto);
+  chk(r[1] && /000-(111|222|333)/.test(r[1].texto) && !r[1].texto.includes('000-444') && r[1].texto.includes('_Válida solo hoy, miércoles 16 de diciembre_'), '   ...la de MAYOR es una de las disponibles (nunca la que dice "No")', r[1] && r[1].texto);
+  chk(r.every(x => x.msgId === 'M1' && x.jid === AVISOS), '   ...las dos citan el pedido en avisos');
+  const r2 = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: '' }, { ahora: JUE });
+  chk(r2[1] && r2[1].texto !== r[1].texto, '   ...al dia siguiente la de MAYOR rota (como con los clientes)');
+  const sab = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: 'mayor' }, { ahora: SAB });
+  chk(sab.length === 1 && /000-(111|222)/.test(sab[0].texto) && !sab[0].texto.startsWith('🏷️'), 'sabado "cuenta Ecuador mayor": solo Guayaquil o Pichincha, 1 mensaje limpio', JSON.stringify(sab));
+  const dom = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: 'mayor' }, { ahora: DOM });
+  chk(dom[0] && sab[0] && dom[0].texto.replace(/_Válida[^_]*_/, '') === sab[0].texto.replace(/_Válida[^_]*_/, ''), '   ...el domingo la misma del sabado');
+  const sinFinde = CSV_C.split('\n').filter(l => !/Pichincha|Guayaquil/.test(l)).join('\n');
+  const nada = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: 'mayor' }, { ahora: SAB, csvC: sinFinde });
+  chk(nada.length === 1 && /fin de semana/.test(nada[0].texto) && !/000-/.test(nada[0].texto), '   ...sin Guayaquil ni Pichincha disponibles: lo dice y NO da otra', JSON.stringify(nada));
+  const det = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: 'detal' }, { ahora: SAB });
+  chk(det.length === 1 && det[0].texto.includes('000-555'), '"cuenta Ecuador detal" -> solo la de detal (la regla del finde es solo del mayor)', JSON.stringify(det));
+  const pe = await resp({ pedido: 'cuenta', paises: ['peru'], modo: '' }, { ahora: MIE });
+  chk(pe.length === 1 && pe[0].texto.includes('000-666') && !pe[0].texto.startsWith('🏷️'), '"cuenta Perú": la misma para detal y mayor -> 1 mensaje sin etiqueta', JSON.stringify(pe));
+  const co = await resp({ pedido: 'cuenta', paises: ['colombia'], modo: 'mayor' }, { ahora: MIE });
+  chk(co.length === 1 && co[0].texto.includes('000-777') && !co[0].texto.includes('000-888'), '"cuenta Colombia mayor": la disponible (Nequi dice NO)', JSON.stringify(co));
+  const mx = await resp({ pedido: 'cuenta', paises: ['mexico'], modo: '' }, { ahora: MIE });
+  chk(mx.length === 1 && /No hay cuenta de Mexico/.test(mx[0].texto), '"cuenta México" (no esta en la hoja) -> "No hay cuenta", no inventa', JSON.stringify(mx));
+  const dos = await resp({ pedido: 'cuenta', paises: ['ecuador', 'peru'], modo: 'mayor' }, { ahora: MIE });
+  chk(dos.length === 2 && /000-(111|222|333)/.test(dos[0].texto) && dos[1].texto.includes('000-666'), '"cuentas Ecuador y Perú mayor" -> las dos', JSON.stringify(dos.map(x => x.texto.slice(0, 40))));
+  const caida = await resp({ pedido: 'cuenta', paises: ['ecuador'], modo: '' }, { ahora: MIE, csvC: '<html>error</html>' });
+  chk(caida.length === 1 && /No pude leer la hoja de cuentas/.test(caida[0].texto), 'Google no contesta y no hay copia -> lo dice (no inventa)', JSON.stringify(caida));
+  const mem = { csvCuentas: CSV_C, csvCuentasTs: MIE - 3600000 };
+  const copia = await resp({ pedido: 'cuenta', paises: ['peru'], modo: '' }, { ahora: MIE, csvC: '', memoria: mem });
+  chk(copia.length === 2 && copia[0].texto.includes('000-666') && /última copia buena/.test(copia[1].texto), '   ...con una copia buena de hace 1 h: la usa y avisa al final', JSON.stringify(copia.map(x => x.texto.slice(0, 40))));
+  const preg = await resp({ pedido: 'preguntar', pregunta: '¿Mayor o detal?', audio: true, texto: 'pasame las tasas' });
+  chk(preg.length === 1 && /^🎤 Entendí: "pasame las tasas"\n¿Mayor o detal\?/.test(preg[0].texto), 'una pregunta por audio -> "🎤 Entendí: ..." + la pregunta', JSON.stringify(preg));
+}
+
+console.log('');
+console.log('=== 3b) "Armar Respuesta": tasas = la Pizarra Global de la app ===');
+{
+  // la verdad: el codigo REAL de la app (src/constants.js + la pizarra de src/GeneradorEstados.jsx)
+  const mem = {};
+  globalThis.localStorage = { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  globalThis.fetch = async () => ({ ok: true, text: async () => CSV_T });
+  await app.sincronizarGoogleSheets();
+  const todos = app.cargarPaises().filter(p => p.tasaProveedor > 0 || p.tasaProveedorEnvio > 0 || p.id === 9);
+  const jsx = readFileSync('src/GeneradorEstados.jsx', 'utf8').replace(/\r\n/g, '\n');
+  const ini = jsx.indexOf('  const generarTextoPizarra = () => {'), fin = jsx.indexOf('\n  };\n', ini);
+  const iniF = jsx.indexOf('const formatearTasa = (valor) => {'), finF = jsx.indexOf('\n}\n', iniF);
+  const formatearTasa = new Function('formatearMonto', jsx.slice(iniF, finF + 2) + '\nreturn formatearTasa;')(app.formatearMonto);
+  const nombres = ['isCajaDolar', 'calcularTasaEnvio', 'calcularTasaRecibo', 'tieneTasaVIP', 'obtenerComisionVIP', 'calcularTasaEnvioVIP', 'tieneTasaMayorRST',
+                   'tieneTasaMayorVolumen', 'calcularTasaEnvioMayorRST', 'calcularTasaEnvioMayorVolumen', 'obtenerTasasProcesadas', 'calcularConversionInversa'];
+  const pizarraApp = modo => new Function('todosPaises', 'modoCalculo', 'formatearTasa', ...nombres, jsx.slice(ini, fin + 5) + '\nreturn generarTextoPizarra();')(
+    todos, modo, formatearTasa, ...nombres.map(n => app[n]));
+  const sinFecha = t => t.split('\n').filter(l => !l.startsWith('📅')).join('\n');
+  for (const modo of ['mayor', 'detal']){
+    const r = await resp({ pedido: 'tasas', paises: [], modo }, { ahora: MIE });
+    const esperado = pizarraApp(modo);
+    chk(r.length === 1 && sinFecha(r[0].texto) === sinFecha(esperado), '"tasas ' + modo + '" -> IGUAL a la Pizarra Global de la app (' + modo + ')',
+        r[0] ? '\n--- bot ---\n' + r[0].texto + '\n--- app ---\n' + esperado : '(nada)');
+    chk(r[0] && r[0].texto.includes('📅 *Fecha:* 16/12/2026'), '   ...con la fecha de hoy en Ecuador', r[0] && r[0].texto.split('\n')[1]);
+  }
+  const tarde = await resp({ pedido: 'tasas', paises: [], modo: 'detal' }, { ahora: Date.UTC(2026, 11, 17, 3) });   // 10 pm del 16 en Ecuador
+  chk(tarde[0] && tarde[0].texto.includes('16/12/2026'), '   ...a las 10 pm de Ecuador sigue siendo el 16 (el servidor ya va por el 17)', tarde[0] && tarde[0].texto.split('\n')[1]);
+  const m = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE });
+  chk(m[0] && /Colombia \(COP\)\* ➔ 🏦 \*[\d.,]+\* \(x Cuenta\) \| ⚡ \*RST [\d.,]+\* \| 🚀 \*\$1,000\+ [\d.,]+\*/.test(m[0].texto), '   ...mayor: Colombia con x Cuenta, RST y $1,000+', m[0] && m[0].texto);
+  chk(m[0] && !/Zelle|USDT|Efectivo|Ecuador \(/.test(m[0].texto), '   ...sin las cajas de dolares (Zelle, USDT, efectivo, Ecuador), como la app');
+  const co = await resp({ pedido: 'tasas', paises: ['colombia'], modo: 'mayor' }, { ahora: MIE });
+  chk(co.length === 1 && co[0].texto.includes('Colombia (COP)') && !co[0].texto.includes('Venezuela') && co[0].texto.includes('PIZARRA GLOBAL') && co[0].texto.includes('monto mínimo'),
+      '"tasa Colombia mayor" -> solo la linea de Colombia (con el encabezado y el pie)', JSON.stringify(co));
+  const rd = await resp({ pedido: 'tasas', paises: ['republica dominicana'], modo: 'detal' }, { ahora: MIE });
+  chk(rd[0] && rd[0].texto.includes('República Dominicana (DOP)'), '"tasa República Dominicana detal" -> su linea', JSON.stringify(rd));
+  const ze = await resp({ pedido: 'tasas', paises: ['zelle'], modo: 'mayor' }, { ahora: MIE });
+  chk(ze.length === 1 && /No encontré zelle en la pizarra/.test(ze[0].texto), '"tasa Zelle" (no sale en la pizarra) -> lo dice, no inventa', JSON.stringify(ze));
+  const am = await resp({ pedido: 'tasas', paises: [], modo: 'ambos' }, { ahora: MIE });
+  chk(am.length === 2 && /^🏷️ \*MAYOR\*/.test(am[0].texto) && /^🏷️ \*DETAL\*/.test(am[1].texto), '"tasas mayor y detal" -> 2 mensajes con su etiqueta');
+  const caida = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '' });
+  chk(caida.length === 1 && /No pude leer la hoja de tasas/.test(caida[0].texto), 'Google no contesta y no hay copia -> lo dice (NUNCA las tasas de ejemplo de la app)', JSON.stringify(caida));
+  const vieja = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 4 * 3600000 } });
+  chk(/No pude leer/.test((vieja[0] || {}).texto || ''), '   ...una copia de hace 4 h ya no vale (las tasas cambian)');
+  const buena = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 3600000 } });
+  chk(buena.length === 2 && buena[0].texto.includes('PIZARRA GLOBAL') && /última copia buena/.test(buena[1].texto), '   ...una de hace 1 h sí, y avisa');
+}
+
+console.log('');
+console.log('=== 4) Cableado y piezas copiadas ===');
+{
+  const c = wf.connections;
+  const sig = n => ((c[n] || {}).main || []).map(s => (s || []).map(x => x.node));
+  chk(JSON.stringify(sig('¿Es Audio?')) === JSON.stringify([['Descargar Audio'], ['Entender Pedido']]), '¿Es Audio? -> si: Descargar Audio / no: Entender Pedido');
+  chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
+      && sig('Consultar Cuentas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
+      'la cadena completa hasta Responder en Avisos / sin Cita');
+  const resp1 = nodo(wf, 'Responder en Avisos');
+  chk(resp1.parameters.options.batching.batch.batchSize === 1, 'los mensajes salen de a uno y en orden (DETAL antes que MAYOR)');
+  chk(/quoted: \{ key: \{ id: \$json\.msgId/.test(resp1.parameters.jsonBody), '   ...citando el pedido');
+  const ia = readFileSync('build_ia_atencion.ps1', 'utf8').replace(/\r\n/g, '\n');
+  const bloque = ia.slice(ia.indexOf('// ===== CUENTAS con ROTACION DIARIA'), ia.indexOf('// ===== PERFIL DEL CLIENTE'));
+  chk(bloque.length > 2000 && armar.includes(bloque), 'la cuenta del dia usa EL MISMO bloque que el bot del detal (build_ia_atencion.ps1)');
+  const iaVivo = leer('workflow_ia_atencion.json').nodes.map(n => (n.parameters && n.parameters.jsCode) || '').join('\n').replace(/\r/g, '');
+  chk(iaVivo.includes(bloque), '   ...y es el que esta en workflow_ia_atencion.json');
+  const jsx = readFileSync('src/GeneradorEstados.jsx', 'utf8').replace(/\r\n/g, '\n');
+  const piz = jsx.slice(jsx.indexOf('  const generarTextoPizarra = () => {'), jsx.indexOf('\n  };\n', jsx.indexOf('  const generarTextoPizarra = () => {')));
+  const pizEc = piz.replace("toLocaleDateString('es-ES', { day", "toLocaleDateString('es-ES', { timeZone: 'America/Guayaquil', day");
+  chk(pizEc !== piz && armar.includes(pizEc), 'las tasas usan LA MISMA pizarra de la app (solo cambia la hora de la fecha)');
+  chk(!/__[A-Z_]{4,}__/.test(JSON.stringify(wf)), 'no quedo ningun marcador __X__ sin reemplazar');
+  chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
+  chk(wf.nodes.every(n => n.type !== 'n8n-nodes-base.httpRequest' || !n.credentials || n.credentials.httpHeaderAuth), 'Evolution con su credencial (sin llaves en el codigo)');
+}
+
+console.log('');
+console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
+process.exit(fallos ? 1 : 0);

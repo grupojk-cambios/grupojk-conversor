@@ -202,6 +202,11 @@ $REGISTRO_ACTIVO = [bool]($REGISTRO_CLIENTES_NUEVOS -and $REGISTRO_WORKFLOW_ID)
 # Sin id el bot sigue como antes (ese mensaje no hace nada). El id lo imprime scripts\desplegar_mayor_aprender.ps1.
 $APRENDER_WORKFLOW_ID = 'lzEUawTlOq6SDSg7'
 $APRENDER_ACTIVO = [bool]$APRENDER_WORKFLOW_ID
+# AVISOS: PASAR CUENTAS Y TASAS (16/12, Kelvin): en "Notificaciones Clientes" cualquiera del grupo pide SIN citar "cuenta Ecuador",
+# "tasas mayor"... (texto o audio) y el workflow "Avisos: pasar cuentas y tasas" (build_avisos_cuentas.ps1) contesta ahi. Vacio = apagado.
+# El id se pone SOLO cuando Kelvin ya lo publico en n8n (si no, el bot no se puede desplegar).
+$CUENTAS_WORKFLOW_ID = 'w1d7pkt69EkFxCMZ'
+$CUENTAS_ACTIVO = [bool]$CUENTAS_WORKFLOW_ID
 
 # Horario de atencion (hora de Ecuador). Igual que el workflow de apertura y cierre: lunes a sabado
 # de 9:00 a 18:00 y domingo de 10:00 a 14:00. Fuera de horario el bot atiende igual, pero una
@@ -1488,6 +1493,7 @@ const PALABRAS_AVISO = __PALABRAS_AVISO__;
 const REGISTRO_NUEVOS = __REGISTRO_NUEVOS__;
 const GRUPO_AVISOS_REG = '__GRUPO_AVISOS_REG__';
 const APRENDER_AVISOS = __APRENDER_AVISOS__;
+const CUENTAS_AVISOS = __CUENTAS_AVISOS__;
 
 // OJO: el mensaje NO viene en $input. Antes de este nodo hay varias consultas a Supabase y
 // a Redis, y esos nodos devuelven SUS filas: eso es lo que trae $input aca. El mensaje de
@@ -1592,7 +1598,11 @@ if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
       const ctx0 = dat.contextInfo || (m0.extendedTextMessage && m0.extendedTextMessage.contextInfo) || {};
       stz = String(ctx0.stanzaId || '');
     } catch(e){}
-    if (stz) return [{ json: { accionPausa: 'registro', modo: 'aprobar', stanzaId: stz, texto: texto.slice(0, 100) } }];
+    // Solo el "si" / "no" (las mismas palabras que entiende el registro). Un comentario o un audio citando el aviso
+    // sigue abajo y va a "aprender" (16/12, Kelvin: "agregalo todo"); sin aprender, va al registro como antes.
+    const tR = texto.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const siNoR = /^(si+|s|ok|dale|listo|apruebo|aprobado|agregalo|agregar)\b/.test(tR) || /^(no+|nop|rechaz)/.test(tR);
+    if (stz && (siNoR || !APRENDER_AVISOS)) return [{ json: { accionPausa: 'registro', modo: 'aprobar', stanzaId: stz, texto: texto.slice(0, 100) } }];
   }
 }
 
@@ -1601,7 +1611,9 @@ if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
 // pago"...). Solo cuenta si lo citado ES un aviso del mayor (Redis avisoMayor:<id del aviso>, lo anota "Mayor: escuchar y
 // registrar" al mandarlo) y si lo escribio Kelvin a mano (fromMe y no el bot): las operadoras no le ensenan al bot.
 // Tambien por AUDIO (16/12, Kelvin: "agregale para que escuche audios"): se pasa con audio=true y el workflow lo transcribe.
-// Cualquier otra respuesta en ese grupo sigue igual que antes.
+// Y TODO lo demas (16/12, Kelvin: "agregalo todo"): cualquier respuesta de Kelvin a un mensaje del BOT en este grupo (detal,
+// registro de nuevos, vistas de ensayo...) va a aprender, para la revision. Lo unico que NO: "forzar" (la entrega del
+// comprobante que no cuadra; Kelvin: "solo forzar") y el "si"/"no" del registro (arriba). Mensajes del bot = id 3EB0.
 let audioA = null;
 try { audioA = (dat.message || {}).audioMessage || null; } catch(e){}
 if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === true && !loEscribioElBot && (texto || audioA)){
@@ -1613,7 +1625,7 @@ if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
     const ctxA = dat.contextInfo || (mA.extendedTextMessage && mA.extendedTextMessage.contextInfo) || (mA.audioMessage && mA.audioMessage.contextInfo) || {};
     stzA = String(ctxA.stanzaId || '');
     const qA = ctxA.quotedMessage || {};
-    citadoA = String(qA.conversation || (qA.extendedTextMessage || {}).text || '');
+    citadoA = String(qA.conversation || (qA.extendedTextMessage || {}).text || (qA.imageMessage || {}).caption || '');
   } catch(e){}
   // Tambien lo que manda el VIGILANTE DE ABONOS (scripts/vigilante_abonos.mjs, 16/12): no sale del mayor, asi que no tiene
   // llave en Redis; se reconoce por su encabezado "VIGILANTE DE ABONOS". Si nombra UN solo grupo del mayor, lo que ensena
@@ -1629,7 +1641,26 @@ if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
     avisoMayor = JSON.stringify({ grupo_jid: gV ? gV.grupo_jid : '', grupo_nombre: gV ? gV.nombre : '', grupo_tipo: gV ? String(gV.tipo || '') : '',
       proveedor: gV ? gV.proveedor === true : false, fila_id: null, etapa: 'vigilante', texto: citadoA.slice(0, 500) });
   }
+  if (!avisoMayor && stzA.indexOf('3EB0') === 0 && !/^\s*forzar\b/i.test(texto)){
+    const origenA = /ENSAYO \(registro|cliente nuevo|clientes nuevos/i.test(citadoA) ? 'registro' : 'general';
+    avisoMayor = JSON.stringify({ grupo_jid: '', grupo_nombre: '', grupo_tipo: '', proveedor: false, fila_id: null, etapa: origenA, texto: citadoA.slice(0, 500) });
+  }
   if (avisoMayor && stzA) return [{ json: { accionPausa: 'aprender', stanzaId: stzA, texto: texto.slice(0, 1000), audio: !texto && !!audioA, aviso: avisoMayor, msgId: String(llave.id || ''), jid } }];
+}
+
+// ===== AVISOS: PASAR CUENTAS Y TASAS (16/12, Kelvin) =====
+// En "Notificaciones Clientes" cualquiera del grupo (Kelvin o su equipo; ahi no hay clientes) pide SIN citar nada: "cuenta Ecuador",
+// "cuenta Peru", "tasas mayor", "tasas detal"... por texto o por audio, y el workflow "Avisos: pasar cuentas y tasas" contesta
+// ahi mismo con los datos de la hoja. Aqui solo se filtra lo obvio (un texto corto con "cuenta" o "tasa", o un audio): el workflow
+// decide si de verdad es un pedido y, si no, se calla. Citando algo es otra cosa (aprender, arriba; la entrega, abajo).
+// Lo que manda el propio bot (id 3EB0) nunca: se contestaria a si mismo.
+if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
+  const mC = dat.message || {};
+  const ctxC = dat.contextInfo || (mC.extendedTextMessage && mC.extendedTextMessage.contextInfo) || (mC.audioMessage && mC.audioMessage.contextInfo) || {};
+  const audioC = mC.audioMessage || null;
+  const tC = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const pideC = texto ? (texto.length <= 150 && /\b(cuentas?|ctas?|tasas?|pizarra)\b/.test(tC)) : !!audioC;
+  if (!ctxC.stanzaId && pideC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, 300), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====
@@ -1897,6 +1928,7 @@ $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS
 $soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
 $soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
+$soloEstosCode = $soloEstosCode.Replace('__CUENTAS_AVISOS__', $(if ($CUENTAS_ACTIVO) { 'true' } else { 'false' }))
 $GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)
 # .Replace() literal, NO -replace: el codigo de arriba trae $ y llaves que -replace
@@ -3274,6 +3306,20 @@ if ($APRENDER_ACTIVO) {
   }
 }
 
+if ($CUENTAS_ACTIVO) {
+  # Avisos (16/12): "cuenta Ecuador", "tasas mayor"... sin citar -> workflow "Avisos: pasar cuentas y tasas", sin esperarlo.
+  $nodes += [ordered]@{
+    parameters = @{ source = 'database'; workflowId = @{ __rl = $true; value = $CUENTAS_WORKFLOW_ID; mode = 'id' }
+                    workflowInputs = @{ mappingMode = 'defineBelow'; value = @{}; matchingColumns = @(); schema = @(); attemptToConvertTypes = $false; convertFieldsToString = $true }
+                    mode = 'once'; options = @{ waitForSubWorkflow = $false } }
+    id = 'c4d5e6f7-0112-4a00-8a00-botcuentas01'; name = 'Avisos Cuentas y Tasas'; type = 'n8n-nodes-base.executeWorkflow'; typeVersion = 1.3; position = @(60,-960)
+    onError = 'continueRegularOutput'
+  }
+  # Salida 10 del Router Pausa ('cuentas'). Al final, para no mover las de arriba.
+  $routerNodo = $nodes | Where-Object { $_.name -eq 'Router Pausa' }
+  $routerNodo.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-cuentas'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'cuentas'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'cuentas' }
+}
+
 $connections = [ordered]@{
   'Webhook Evolution API'  = @{ main = @( ,@( @{ node='Clientes Detal Permitidos'; type='main'; index=0 } ) ) }
   'Clientes Detal Permitidos' = @{ main = @( ,@( @{ node='Perfiles Detal App'; type='main'; index=0 } ) ) }
@@ -3312,6 +3358,12 @@ if ($APRENDER_ACTIVO) {
   # Salida 9 del Router Pausa ('aprender'). Si el registro esta apagado, la 8 queda vacia.
   if (-not $REGISTRO_ACTIVO) { $connections['Router Pausa'].main += ,@() }
   $connections['Router Pausa'].main += ,@( @{ node='Mayor Aprender'; type='main'; index=0 } )
+}
+
+if ($CUENTAS_ACTIVO) {
+  # Salida 10 del Router Pausa ('cuentas'). Las que falten antes (registro o aprender apagados) quedan vacias.
+  while ($connections['Router Pausa'].main.Count -lt 10) { $connections['Router Pausa'].main += ,@() }
+  $connections['Router Pausa'].main += ,@( @{ node='Avisos Cuentas y Tasas'; type='main'; index=0 } )
 }
 
 $body = [ordered]@{ name = 'Bot WhatsApp CAMBIOS JK'; nodes = $nodes; connections = $connections; settings = @{ executionOrder = 'v1' } }

@@ -126,6 +126,29 @@ console.log('=== 2) El bot principal: a quien le pasa a "Mayor: aprender de avis
   const vData = filtrar({ avisoMayor: '', grupos: GRUPOS, message: { audioMessage: { seconds: 5 } }, contextInfo: { stanzaId: '3EB0VIG02', quotedMessage: { conversation: '🛡️ VIGILANTE DE ABONOS (18:30)\n\n⚠️ x — Otro Cliente PEDIDOS, 18:16' } } });
   chk(vData[0] && vData[0].accionPausa === 'aprender' && JSON.parse(vData[0].aviso).grupo_jid === GPRO, '   ...tambien con la cita afuera del mensaje (como la manda Evolution)', JSON.stringify(vData));
   chk(!noVig.some(x => x.accionPausa === 'aprender') && noVig[0] && noVig[0].accionPausa === 'entregar', '   ..."forzar" citando un aviso del DETAL sigue yendo a la entrega (no se cruza)', JSON.stringify(noVig));
+  // TODO lo demas (16/12, Kelvin: "agregalo todo"): cualquier respuesta de Kelvin a un mensaje del BOT (id 3EB0) en avisos
+  const citaBot = (texto, quoted, extra) => filtrar(Object.assign({ avisoMayor: '', grupos: GRUPOS,
+    message: texto === null ? { audioMessage: { seconds: 18 } } : { extendedTextMessage: { text: texto } },
+    contextInfo: { stanzaId: '3EB0BOT01', quotedMessage: { conversation: quoted } } }, extra || {}));
+  const g1 = citaBot(null, '🧪 ENSAYO (registro de clientes nuevos)\n\nA Cliente Inventado le escribiría ahora: ...');
+  chk(g1.length === 1 && g1[0].accionPausa === 'aprender' && g1[0].audio === true && JSON.parse(g1[0].aviso).etapa === 'registro' && /ENSAYO \(registro/.test(JSON.parse(g1[0].aviso).texto),
+      'audio de Kelvin citando una vista de ENSAYO del registro -> "aprender" (origen registro)', JSON.stringify(g1));
+  const g2 = citaBot('ese cliente siempre pide por la noche, no le cobres recargo', '*Cliente necesita atencion*\n\nNumero: +000');
+  chk(g2[0] && g2[0].accionPausa === 'aprender' && JSON.parse(g2[0].aviso).etapa === 'general', 'texto citando un aviso del DETAL -> "aprender" (origen general)', JSON.stringify(g2));
+  chk(citaBot('.', 'aviso del detal')[0].accionPausa === 'aprender', '"." en avisos -> "aprender" (Kelvin: solo "forzar" entrega)');
+  chk(citaBot('hay que verificar si ese pago llego', 'aviso del detal')[0].accionPausa === 'aprender', '"verificar..." en avisos -> "aprender" (ahi no hay publicaciones de cuentas)');
+  chk(citaBot('forzar', '⚠️ Este comprobante NO cuadra')[0].accionPausa === 'entregar', '"forzar" en avisos -> sigue siendo la ENTREGA');
+  const g3 = filtrar({ avisoMayor: '', message: { extendedTextMessage: { text: 'esto lo dijo la operadora, ojo' } }, contextInfo: { stanzaId: 'A5OPERADORA1', quotedMessage: { conversation: 'mensaje de una operadora' } } });
+  chk(!g3.some(x => x.accionPausa === 'aprender'), 'citando un mensaje que NO es del bot (de una operadora) -> nada');
+  chk(!citaBot('comentario', 'aviso', { fromMe: false, id: 'OPER09' }).some(x => x.accionPausa === 'aprender'), 'una operadora citando un mensaje del bot -> nada');
+  const g4 = citaBot('.', 'publicacion', { jid: '120363000000000009@g.us' });
+  chk(g4[0] && g4[0].accionPausa === 'entregar', 'en OTRO grupo (operaciones) "." citando al bot -> sigue siendo la entrega', JSON.stringify(g4));
+  // el registro: solo el "si" / "no"; un comentario o un audio citando el aviso de un cliente nuevo -> aprender
+  const reg2 = citaBot('ese no es cliente, es un proveedor', '👤 CLIENTE NUEVO: Cliente Inventado', { regAviso: '{"jid":"x"}' });
+  chk(reg2[0] && reg2[0].accionPausa === 'aprender' && JSON.parse(reg2[0].aviso).etapa === 'registro', 'comentario citando un aviso de cliente nuevo -> "aprender" (antes se perdia)', JSON.stringify(reg2));
+  chk(citaBot(null, '👤 CLIENTE NUEVO', { regAviso: '{"jid":"x"}' })[0].accionPausa === 'aprender', '   ...un audio tambien -> "aprender"');
+  chk(citaBot('No', '👤 CLIENTE NUEVO', { regAviso: '{"jid":"x"}' })[0].accionPausa === 'registro', '   ..."No" -> sigue yendo al registro');
+  chk(citaBot('Sí, agrégalo', '👤 CLIENTE NUEVO', { regAviso: '{"jid":"x"}' })[0].accionPausa === 'registro', '   ..."Sí, agrégalo" -> sigue yendo al registro');
   // la llave de Redis del aviso citado tambien sale de un audio
   const llave = nodo(wfBot, 'Redis Leer Aviso Mayor');
   if (llave) {
@@ -182,7 +205,9 @@ console.log('=== 3) "Mayor: aprender de avisos" ===');
       'correccion -> pendiente para la revision', d4.respuesta);
   const d5 = decidir(p, { tipo: 'arreglo', forma_pago: null, resumen: 'Que no tome las publicidades como pago' })[0];
   chk(d5.fila.tipo === 'arreglo' && /\(arreglo\)/.test(d5.respuesta), 'arreglo -> pendiente, "(arreglo)"');
-  chk(decidir(p, { tipo: 'nada', forma_pago: null, resumen: '' }).length === 0, '"ok", "gracias" -> no se guarda ni se contesta');
+  const dNada = decidir(p, { tipo: 'nada', forma_pago: null, resumen: '' });
+  chk(dNada.length === 1 && dNada[0].tipo === 'nada' && dNada[0].reaccion === '✅' && !dNada[0].fila && !dNada[0].respuesta && dNada[0].msgId === 'KELVIN01',
+      '"ok", "gracias" -> no se guarda ni se contesta: solo ✅ en su mensaje', JSON.stringify(dNada));
   const d6 = decidir(p, null)[0];
   chk(d6.fila.tipo === 'sin_clasificar' && d6.fila.estado === 'pendiente' && /no lo entendí bien/.test(d6.respuesta), 'la IA fallo -> igual se anota (sin_clasificar)', JSON.stringify(d6));
   chk(decidir(p, 'esto no es json')[0].fila.tipo === 'sin_clasificar', 'la IA contesto algo que no es JSON -> sin_clasificar');
@@ -201,12 +226,25 @@ console.log('=== 3) "Mayor: aprender de avisos" ===');
   chk(/^⚠️ No pude guardar que Cliente Prueba PEDIDOS paga con RST/.test(resp(d1, { id: 5 }, { error: 'x' })), 'Armar Respuesta: no se guardo la forma de pago -> lo dice');
   chk(/^⚠️ No pude guardar/.test(resp(d1, { id: 5 }, {})), '   ...ni encontro el grupo -> lo dice');
   chk(/No lo pude anotar en Supabase/.test(resp(d4, { error: { message: 'relation does not exist' } })), 'Armar Respuesta: falta la tabla -> lo dice (¿se corrio el SQL?)');
+  // la reaccion, como la del vigilante: ✅ lo entendio y lo guardo / ❌ no
+  const reac = (d, guardado, forma) => new Function('$', code('Armar Respuesta'))(hacer$(Object.assign({ 'Decidir Aprendizaje': [d], 'Guardar Aprendizaje': [guardado] }, forma ? { 'Guardar Forma de Pago': [forma] } : {})))[0].json;
+  const r1 = reac(d1, { id: 5 }, { forma_pago: 'rst' });
+  chk(r1.reaccion === '✅' && r1.msgId === 'KELVIN01' && r1.jid === AVISOS, 'Reaccion: forma de pago guardada -> ✅ en el mensaje de Kelvin');
+  chk(reac(d4, { id: 6 }).reaccion === '✅', '   ...correccion guardada -> ✅');
+  chk(reac(d1, { id: 5 }, { error: 'x' }).reaccion === '❌', '   ...no se pudo guardar la forma de pago -> ❌');
+  chk(reac(d4, { error: { message: 'x' } }).reaccion === '❌', '   ...no se pudo anotar en Supabase -> ❌');
+  chk(reac(d6, { id: 7 }).reaccion === '❌', '   ...la IA no lo entendio (sin_clasificar) -> ❌');
 
   // cableado
   const c = wfApr.connections;
   const sal = n => ((c[n] || {}).main || []).map(s => (s || []).map(x => x.node).join('+'));
   chk(JSON.stringify(sal('Es Forma de Pago?')) === '["Guardar Forma de Pago","Armar Respuesta"]' && sal('Guardar Forma de Pago')[0] === 'Armar Respuesta', 'cableado: forma de pago -> grupos_mayor -> respuesta');
   chk(sal('Responder en Avisos')[0] === 'Fallo la Cita?' && sal('Fallo la Cita?')[0] === 'Responder sin Cita', 'cableado: si la cita falla, se responde sin cita');
+  chk(sal('Decidir Aprendizaje')[0] === '¿Es Solo Ok?' && JSON.stringify(sal('¿Es Solo Ok?')) === '["Reaccionar","Fila para Supabase"]' && sal('Armar Respuesta')[0] === 'Responder en Avisos+Reaccionar',
+      'cableado: "ok" -> solo Reaccionar; lo demas -> guardar, responder y Reaccionar', JSON.stringify([sal('¿Es Solo Ok?'), sal('Armar Respuesta')]));
+  const rn = nodo(wfApr, 'Reaccionar');
+  chk(/sendReaction/.test(rn.parameters.url) && /reaction: \$json\.reaccion/.test(rn.parameters.jsonBody) && /id: \$json\.msgId/.test(rn.parameters.jsonBody) && rn.onError === 'continueRegularOutput',
+      'Reaccionar: sendReaction al mensaje de Kelvin (y sigue aunque falle)');
   const gf = nodo(wfApr, 'Guardar Forma de Pago').parameters;
   chk(gf.tableId === 'grupos_mayor' && gf.filterType === 'manual' && gf.filters.conditions.length === 1 && gf.filters.conditions[0].keyName === 'grupo_jid', 'Guardar Forma de Pago: solo ese grupo (filtro manual por grupo_jid)');
   chk(nodo(wfApr, 'Guardar Aprendizaje').parameters.tableId === 'aprendizajes_mayor' && nodo(wfApr, 'Guardar Aprendizaje').onError === 'continueRegularOutput', 'Guardar Aprendizaje: en aprendizajes_mayor y sigue aunque falle');
@@ -231,8 +269,9 @@ console.log('=== 3) "Mayor: aprender de avisos" ===');
   chk(/^🎤 Entendí: "este cliente paga con RST"\n📝 Aprendido: Cliente Prueba PEDIDOS paga con RST/.test(da.respuesta) && da.forma === 'rst',
       'audio + forma de pago -> se aplica y contesta "🎤 Entendí: ..." + "📝 Aprendido"', da.respuesta);
   chk(da.fila.instruccion === '🎤 este cliente paga con RST', '   ...y en Supabase queda marcado como audio (🎤)');
-  chk(decidir(pa, { tipo: 'nada', resumen: '' }).length === 0, 'audio que solo dice "ok" -> nada');
+  chk(decidir(pa, { tipo: 'nada', resumen: '' })[0].reaccion === '✅', 'audio que solo dice "ok" -> solo ✅');
   const dfa = decidir(pf, { tipo: 'forma_pago', forma_pago: 'rst', resumen: 'x' })[0];
+  chk(reac(dfa, { id: 9 }).reaccion === '❌', '   ...y ❌ en su audio');
   chk(dfa.forma === null && dfa.fila.tipo === 'sin_clasificar' && dfa.respuesta === '🎤 No pude entender tu audio. Escríbemelo, porfa.',
       'audio que no se entendio -> NO aplica nada y le pide que lo escriba', JSON.stringify(dfa));
   chk(JSON.stringify(sal('Cuando lo Llama el Bot')) === '["¿Es Audio?"]' && JSON.stringify(sal('¿Es Audio?')) === '["Descargar Audio","Preparar Pregunta"]'

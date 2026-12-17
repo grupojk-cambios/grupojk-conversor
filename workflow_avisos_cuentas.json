@@ -1,0 +1,481 @@
+{
+    "name":  "Avisos: pasar cuentas y tasas",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "color":  4,
+                                         "content":  "## Avisos: pasar cuentas y tasas\n\n**Para qué sirve:** en el grupo de avisos (\"Notificaciones Clientes\") cualquiera del grupo le pide al bot, SIN citar nada, por texto o por audio:\n- **cuenta Ecuador** (o Perú, Colombia, Venezuela...): la cuenta del día. Si la de detal y la de mayor son distintas, manda las dos. Con **cuenta Ecuador mayor** / **detal** manda solo esa.\n- **tasas mayor** / **tasas detal**: la Pizarra Global de la app. **tasa Colombia mayor**: solo ese país.\n\n**No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.\n\n**Si no es un pedido claro, se calla.** Citando un aviso es otra cosa (eso va a \"Mayor: aprender de avisos\").\n\n**Lo llama:** el bot principal (nodo \"Avisos Cuentas y Tasas\").\n\n**Necesita:** credenciales OpenAI \"cambios jk para n8n\" (audios) y Evolution apikey Kelvin 0380.\n\n**Se arma con** build_avisos_cuentas.ps1 (no editar a mano: el próximo despliegue lo pisa).",
+                                         "width":  620,
+                                         "height":  440
+                                     },
+                      "id":  "b7c6d5e4-0000-4a00-8a00-ctanota00001",
+                      "name":  "Nota",
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -40,
+                                       -200
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "inputSource":  "passthrough"
+                                     },
+                      "id":  "b7c6d5e4-0001-4a00-8a00-ctatrigger01",
+                      "name":  "Cuando lo Llama el Bot",
+                      "type":  "n8n-nodes-base.executeWorkflowTrigger",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       0,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.audio === true }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "b7c6d5e4-0002-4a00-8a00-ctaesaudio01",
+                      "name":  "¿Es Audio?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       240,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ message: { key: { id: $(\u0027Cuando lo Llama el Bot\u0027).first().json.msgId } }, convertToMp4: false }) }}",
+                                         "options":  {
+                                                         "timeout":  30000
+                                                     }
+                                     },
+                      "id":  "b7c6d5e4-0003-4a00-8a00-ctadescaud01",
+                      "name":  "Descargar Audio",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       480,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Convierte el base64 del audio (de Evolution) en un archivo para Whisper (igual que en \"Mayor: aprender de avisos\").\nconst b64 = $json.base64;\nif (!b64) return [{ json: { sinAudio: true } }];\nreturn [{ json: { mimetype: $json.mimetype || \u0027\u0027 }, binary: { data: { data: b64, mimeType: \u0027audio/ogg\u0027, fileName: \u0027audio.ogg\u0027 } } }];"
+                                     },
+                      "id":  "b7c6d5e4-0004-4a00-8a00-ctabinario01",
+                      "name":  "Audio a Binario",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       720,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "binaryPropertyName":  "data",
+                                         "operation":  "transcribe",
+                                         "resource":  "audio",
+                                         "options":  {
+                                                         "language":  "es"
+                                                     }
+                                     },
+                      "id":  "b7c6d5e4-0005-4a00-8a00-ctatranscr01",
+                      "name":  "Transcribir Audio",
+                      "type":  "@n8n/n8n-nodes-langchain.openAi",
+                      "typeVersion":  1.8,
+                      "position":  [
+                                       960,
+                                       520
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "openAiApi":  {
+                                                            "id":  "44lRGIyEnSk1lMc5",
+                                                            "name":  "cambios jk para n8n"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Lo que se dijo en el audio, como si lo hubieran escrito. Si no se pudo bajar o transcribir, queda vacio y se calla\n// (no se sabe si era un pedido).\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nlet t = \u0027\u0027;\ntry { t = String($json.text || \u0027\u0027).trim(); } catch(e){}\nreturn [{ json: Object.assign({}, base, { texto: t.slice(0, 500), audio: true }) }];"
+                                     },
+                      "id":  "b7c6d5e4-0006-4a00-8a00-ctapontext01",
+                      "name":  "Poner Texto del Audio",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1200,
+                                       520
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ¿Pidieron una CUENTA o las TASAS? Si no es un pedido claro, se calla (return []): en avisos se conversa de todo y el\n// bot no se debe meter. Sirve: \"cuenta Ecuador\", \"pásame la cuenta de Perú\", \"cuenta Ecuador mayor\", \"tasas mayor\",\n// \"tasas detal\", \"tasa Colombia mayor\"... Por audio se aceptan algunas palabras de mas (se habla mas que se escribe).\nconst e = $input.first().json || {};\nconst audio = e.audio === true;\nconst texto = String(e.texto || \u0027\u0027).trim();\nif (!texto) return [];\nconst n = texto.toLowerCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g, \u0027\u0027).replace(/[^a-z0-9\\s]+/g, \u0027 \u0027).replace(/\\s+/g, \u0027 \u0027).trim();\n// un comentario SOBRE una cuenta o una tasa no es un pedido (\"la cuenta de Ecuador esta mala\", \"subio la tasa\")\nif (/\\b(mala|malo|mal|error|errad[ao]s?|equivocad[ao]s?|sirve|bloquead[ao]s?|cerrad[ao]s?|cambia|cambiar|cambien|cambiala|actualiza\\w*|quita\\w*|borra\\w*|elimina\\w*|subio|subieron|bajo|bajaron|sube|baja|ya no)\\b/.test(n)) return [];\n// paises (los de 2 palabras primero)\nconst PAISES = [\n  [\u0027costa rica\u0027, [\u0027costa rica\u0027]], [\u0027republica dominicana\u0027, [\u0027republica dominicana\u0027, \u0027dominicana\u0027]],\n  [\u0027ecuador\u0027, [\u0027ecuador\u0027]], [\u0027peru\u0027, [\u0027peru\u0027]], [\u0027colombia\u0027, [\u0027colombia\u0027]], [\u0027venezuela\u0027, [\u0027venezuela\u0027, \u0027vzla\u0027]],\n  [\u0027argentina\u0027, [\u0027argentina\u0027]], [\u0027uruguay\u0027, [\u0027uruguay\u0027]], [\u0027chile\u0027, [\u0027chile\u0027]], [\u0027paraguay\u0027, [\u0027paraguay\u0027]], [\u0027brasil\u0027, [\u0027brasil\u0027, \u0027brazil\u0027]],\n  [\u0027bolivia\u0027, [\u0027bolivia\u0027]], [\u0027panama\u0027, [\u0027panama\u0027]], [\u0027nicaragua\u0027, [\u0027nicaragua\u0027]], [\u0027honduras\u0027, [\u0027honduras\u0027]], [\u0027guatemala\u0027, [\u0027guatemala\u0027]],\n  [\u0027cuba\u0027, [\u0027cuba\u0027]], [\u0027mexico\u0027, [\u0027mexico\u0027]], [\u0027zelle\u0027, [\u0027zelle\u0027]], [\u0027europa\u0027, [\u0027europa\u0027, \u0027euro\u0027, \u0027euros\u0027]], [\u0027usdt\u0027, [\u0027usdt\u0027]], [\u0027billetera\u0027, [\u0027billetera\u0027]]\n];\nlet resto = \u0027 \u0027 + n + \u0027 \u0027;\nconst paises = [];\nfor (const [canon, alias] of PAISES){\n  for (const a of alias){\n    while (resto.indexOf(\u0027 \u0027 + a + \u0027 \u0027) !== -1){ resto = resto.replace(\u0027 \u0027 + a + \u0027 \u0027, \u0027 \u0027); if (paises.indexOf(canon) === -1) paises.push(canon); }\n  }\n}\nconst CUENTA = [\u0027cuenta\u0027, \u0027cuentas\u0027, \u0027cta\u0027, \u0027ctas\u0027];\nconst TASA = [\u0027tasa\u0027, \u0027tasas\u0027, \u0027pizarra\u0027];\nconst MAYOR = [\u0027mayor\u0027, \u0027mayorista\u0027, \u0027mayoristas\u0027, \u0027mayoreo\u0027];\nconst DETAL = [\u0027detal\u0027, \u0027detalle\u0027, \u0027minorista\u0027, \u0027minoristas\u0027];\nconst RELLENO = (\u0027hola buenas buenos buen dia dias tardes noches por favor porfa porfis porfavor plis pls please gracias bot jk \u0027\n  + \u0027pasame pasa pasar pasen pasalo pasala pasamela pasamelas pasarme dame dar damela manda mandame mandar mandala mandamela \u0027\n  + \u0027envia enviame enviar enviala enviamela regalame me nos le les te puedes podrias puede pueden necesito necesitamos necesita \u0027\n  + \u0027quiero queremos ocupo la las el los lo de del en para a al con hoy actual actuales vigente vigentes una un uno y o que cual \u0027\n  + \u0027cuales es son tienes tiene tenemos hay ahi ahora rapido urgente nueva nuevo deposito depositar depositen transferir \u0027\n  + \u0027transferencia recibir pagar pago cliente clienta mi su tu esa ese esta este ok oye mira\u0027).split(\u0027 \u0027);\nlet hayCuenta = false, hayTasa = false, modo = \u0027\u0027;\nconst sobra = [];\nfor (const w of resto.trim().split(\u0027 \u0027).filter(Boolean)){\n  if (CUENTA.indexOf(w) !== -1) hayCuenta = true;\n  else if (TASA.indexOf(w) !== -1) hayTasa = true;\n  else if (MAYOR.indexOf(w) !== -1) modo = (modo \u0026\u0026 modo !== \u0027mayor\u0027) ? \u0027ambos\u0027 : \u0027mayor\u0027;\n  else if (DETAL.indexOf(w) !== -1) modo = (modo \u0026\u0026 modo !== \u0027detal\u0027) ? \u0027ambos\u0027 : \u0027detal\u0027;\n  else if (RELLENO.indexOf(w) === -1) sobra.push(w);\n}\nif (hayCuenta === hayTasa) return [];             // ni cuenta ni tasa (o las dos a la vez): no es un pedido claro\nif (sobra.length \u003e (audio ? 4 : 1)) return [];    // es una conversacion, no un pedido\nconst base = { msgId: String(e.msgId || \u0027\u0027), jid: String(e.jid || \u0027120363413942097019@g.us\u0027), texto, audio, quien: String(e.quien || \u0027\u0027) };\nconst pregunta = t =\u003e [{ json: Object.assign({}, base, { pedido: \u0027preguntar\u0027, pregunta: t }) }];\nif (hayCuenta){\n  if (!paises.length) return sobra.length ? [] : pregunta(\u0027¿De qué país? Ej.: *cuenta Ecuador*, *cuenta Perú* o *cuenta Colombia*.\u0027);\n  return [{ json: Object.assign({}, base, { pedido: \u0027cuenta\u0027, paises, modo: modo === \u0027ambos\u0027 ? \u0027\u0027 : modo }) }];\n}\nif (!modo) return sobra.length ? [] : pregunta(\u0027¿Mayor o detal? Escribe *tasas mayor* o *tasas detal*.\u0027);\nreturn [{ json: Object.assign({}, base, { pedido: \u0027tasas\u0027, paises, modo }) }];"
+                                     },
+                      "id":  "b7c6d5e4-0007-4a00-8a00-ctaentiend01",
+                      "name":  "Entender Pedido",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1440,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+                                                         "timeout":  10000
+                                                     },
+                                         "url":  "={{ \"https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv\u0026nocache=\" + $now.toMillis() }}"
+                                     },
+                      "id":  "b7c6d5e4-0008-4a00-8a00-ctatasas001",
+                      "name":  "Consultar Tasas",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1680,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+                                                         "timeout":  10000
+                                                     },
+                                         "url":  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?gid=908170655\u0026single=true\u0026output=csv"
+                                     },
+                      "id":  "b7c6d5e4-0009-4a00-8a00-ctacuentas01",
+                      "name":  "Consultar Cuentas",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1920,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "executeOnce":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Arma la respuesta con los datos de la HOJA (nunca inventa). La cuenta del dia y la pizarra salen con el MISMO codigo que\n// ya usan el bot del detal (cuentas) y la app (tasas): build_avisos_cuentas.ps1 lo copia aqui tal cual al construir.\nconst p = $(\u0027Entender Pedido\u0027).first().json || {};\nconst salida = t =\u003e ({ json: { texto: t, msgId: p.msgId, jid: p.jid } });\nif (p.pedido === \u0027preguntar\u0027) return [salida((p.audio ? \u0027🎤 Entendí: \"\u0027 + String(p.texto || \u0027\u0027).slice(0, 200) + \u0027\"\\n\u0027 : \u0027\u0027) + p.pregunta)];\n\n// ---------- lo que necesitan las piezas copiadas ----------\nlet memoria = {};\ntry { if (typeof $getWorkflowStaticData === \u0027function\u0027) memoria = $getWorkflowStaticData(\u0027global\u0027) || {}; } catch(e){ memoria = {}; }\nconst HORAS_RESPALDO_CUENTAS = 24;     // igual que el bot del detal: si Google no contesta, la ultima copia buena\nconst HORAS_RESPALDO_TASAS = 3;\nconst respaldo = { tasas: false, cuentas: false };\nconst copiaVigente = (texto, ts, horas) =\u003e !!texto \u0026\u0026 typeof ts === \u0027number\u0027 \u0026\u0026 (Date.now() - ts) \u003c= horas * 3600000;\nconst normP = s =\u003e String(s || \u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g, \u0027\u0027).trim();\nlet CSV_DE_LA_HOJA = \u0027\u0027;\nconst almacenHoja = (() =\u003e { const m = {}; return { getItem: k =\u003e (Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null), setItem: (k, v) =\u003e { m[k] = String(v); }, removeItem: k =\u003e { delete m[k]; } }; })();\nconst fetchHoja = async () =\u003e ({ ok: true, text: async () =\u003e CSV_DE_LA_HOJA });\n\n// ---------- del bot del detal (build_ia_atencion.ps1) ----------\nfunction parseCSV(text){\n  // Parser robusto: respeta comillas y celdas MULTI-LINEA (ej. cuentas con banco/numero/titular en renglones).\n  const Q = \u0027\"\u0027;\n  const rows=[]; let row=[]; let cur=\u0027\u0027; let inQ=false;\n  for (let i=0; i\u003ctext.length; i++){\n    const c = text[i];\n    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }\n    else { if (c===Q) inQ=true; else if (c===\u0027,\u0027) { row.push(cur); cur=\u0027\u0027; } else if (c===\u0027\\r\u0027) { } else if (c===\u0027\\n\u0027) { row.push(cur); rows.push(row); row=[]; cur=\u0027\u0027; } else cur+=c; }\n  }\n  if (cur.length\u003e0 || row.length\u003e0){ row.push(cur); rows.push(row); }\n  return rows.map(r =\u003e r.map(s =\u003e s.trim())).filter(r =\u003e r.some(c =\u003e c.length\u003e0));\n}\n\n// ---------- de la app (src/constants.js), tal cual ----------\nconst PAISES_INICIALES = [\n  { id: 1, nombre: \u0027Argentina\u0027, iso2: \u0027ar\u0027, bandera: \u0027🇦🇷\u0027, codigo: \u0027ARS\u0027, moneda: \u0027Peso Argentino\u0027, tasaProveedorEnvio: 1050, margenEnvio: 6, tasaProveedorRecibo: 1050, margenRecibo: 9, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 2, nombre: \u0027Uruguay\u0027, iso2: \u0027uy\u0027, bandera: \u0027🇺🇾\u0027, codigo: \u0027UYU\u0027, moneda: \u0027Peso Uruguayo\u0027, tasaProveedorEnvio: 42, margenEnvio: 6, tasaProveedorRecibo: 42, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 3, nombre: \u0027Chile\u0027, iso2: \u0027cl\u0027, bandera: \u0027🇨🇱\u0027, codigo: \u0027CLP\u0027, moneda: \u0027Peso Chileno\u0027, tasaProveedorEnvio: 950, margenEnvio: 6, tasaProveedorRecibo: 950, margenRecibo: 9, factorEUR: 0, factorUSDT: 0, montoMinimo: 30 },\n  { id: 4, nombre: \u0027Paraguay\u0027, iso2: \u0027py\u0027, bandera: \u0027🇵🇾\u0027, codigo: \u0027PYG\u0027, moneda: \u0027Guaraní Paraguayo\u0027, tasaProveedorEnvio: 7800, margenEnvio: 6, tasaProveedorRecibo: 7800, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 5, nombre: \u0027Brasil\u0027, iso2: \u0027br\u0027, bandera: \u0027🇧🇷\u0027, codigo: \u0027BRL\u0027, moneda: \u0027Real Brasileño\u0027, tasaProveedorEnvio: 5.1, margenEnvio: 6, tasaProveedorRecibo: 5.83, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 6, nombre: \u0027Bolivia\u0027, iso2: \u0027bo\u0027, bandera: \u0027🇧🇴\u0027, codigo: \u0027BOB\u0027, moneda: \u0027Boliviano\u0027, tasaProveedorEnvio: 6.9, margenEnvio: 6, tasaProveedorRecibo: 6.9, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 7, nombre: \u0027Perú\u0027, iso2: \u0027pe\u0027, bandera: \u0027🇵🇪\u0027, codigo: \u0027PEN\u0027, moneda: \u0027Sol Peruano\u0027, tasaProveedorEnvio: 3.41, margenEnvio: 6, tasaProveedorRecibo: 3.6, margenRecibo: 9, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 8, nombre: \u0027Colombia\u0027, iso2: \u0027co\u0027, bandera: \u0027🇨🇴\u0027, codigo: \u0027COP\u0027, moneda: \u0027Peso Colombiano\u0027, tasaProveedorEnvio: 3640, margenEnvio: 3.0219, tasaProveedorRecibo: 3640, margenRecibo: 4, factorEUR: 0, factorUSDT: 0, montoMinimo: 10 },\n  { id: 9, nombre: \u0027Ecuador\u0027, iso2: \u0027ec\u0027, bandera: \u0027🇪🇨\u0027, codigo: \u0027USD\u0027, moneda: \u0027Dólar Americano\u0027, tasaProveedorEnvio: 1, margenEnvio: 0, tasaProveedorRecibo: 1, margenRecibo: 0, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 10, nombre: \u0027Venezuela\u0027, iso2: \u0027ve\u0027, bandera: \u0027🇻🇪\u0027, codigo: \u0027VES\u0027, moneda: \u0027Bolívar Digital\u0027, tasaProveedorEnvio: 645, margenEnvio: 3.411, tasaProveedorRecibo: 645, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 5 },\n  { id: 11, nombre: \u0027Panamá\u0027, iso2: \u0027pa\u0027, bandera: \u0027🇵🇦\u0027, codigo: \u0027USD\u0027, moneda: \u0027Dólar Americano\u0027, tasaProveedorEnvio: 1, margenEnvio: 0, tasaProveedorRecibo: 1, margenRecibo: 0, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 12, nombre: \u0027Costa Rica\u0027, iso2: \u0027cr\u0027, bandera: \u0027🇨🇷\u0027, codigo: \u0027CRC\u0027, moneda: \u0027Colón Costarricense\u0027, tasaProveedorEnvio: 520, margenEnvio: 6, tasaProveedorRecibo: 520, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 13, nombre: \u0027Nicaragua\u0027, iso2: \u0027ni\u0027, bandera: \u0027🇳🇮\u0027, codigo: \u0027NIO\u0027, moneda: \u0027Córdoba Nicaragüense\u0027, tasaProveedorEnvio: 36.5, margenEnvio: 6, tasaProveedorRecibo: 36.5, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 14, nombre: \u0027Honduras\u0027, iso2: \u0027hn\u0027, bandera: \u0027🇭🇳\u0027, codigo: \u0027HNL\u0027, moneda: \u0027Lempira Hondureño\u0027, tasaProveedorEnvio: 25, margenEnvio: 6, tasaProveedorRecibo: 25, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 15, nombre: \u0027Guatemala\u0027, iso2: \u0027gt\u0027, bandera: \u0027🇬🇹\u0027, codigo: \u0027GTQ\u0027, moneda: \u0027Quetzal Guatemalteco\u0027, tasaProveedorEnvio: 7.7, margenEnvio: 6, tasaProveedorRecibo: 7.7, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 16, nombre: \u0027Cuba\u0027, iso2: \u0027cu\u0027, bandera: \u0027🇨🇺\u0027, codigo: \u0027CUP\u0027, moneda: \u0027Peso Cubano\u0027, tasaProveedorEnvio: 350, margenEnvio: 6, tasaProveedorRecibo: 350, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 17, nombre: \u0027México\u0027, iso2: \u0027mx\u0027, bandera: \u0027🇲🇽\u0027, codigo: \u0027MXN\u0027, moneda: \u0027Peso Mexicano\u0027, tasaProveedorEnvio: 20, margenEnvio: 6, tasaProveedorRecibo: 20, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 18, nombre: \u0027EEUU\u0027, iso2: \u0027us\u0027, bandera: \u0027🇺🇸\u0027, codigo: \u0027USD\u0027, moneda: \u0027Dólar Americano\u0027, tasaProveedorEnvio: 1, margenEnvio: 0, tasaProveedorRecibo: 1, margenRecibo: 0, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n  { id: 19, nombre: \u0027Europa\u0027, iso2: \u0027eu\u0027, bandera: \u0027🇪🇺\u0027, codigo: \u0027EUR\u0027, moneda: \u0027Euro\u0027, tasaProveedorEnvio: 0.92, margenEnvio: 6, tasaProveedorRecibo: 0.92, margenRecibo: 6, factorEUR: 0, factorUSDT: 0, montoMinimo: 20 },\n]\n\nfunction formatearMonto(valor, codigo, maxDigits) {\n  if (!valor || isNaN(valor)) return \u00270.00\u0027\n\n  // Si nos piden decimales específicos explícitos, los respetamos\n  if (maxDigits !== undefined) {\n    return valor.toLocaleString(\u0027en-US\u0027, {\n      minimumFractionDigits: 2,\n      maximumFractionDigits: maxDigits,\n    })\n  }\n\n  const valAbs = Math.abs(valor)\n  let decimales = 2\n  if (valAbs \u003e 0 \u0026\u0026 valAbs \u003c 0.00001) decimales = 7\n  else if (valAbs \u003e 0 \u0026\u0026 valAbs \u003c 0.0001) decimales = 6\n  else if (valAbs \u003e 0 \u0026\u0026 valAbs \u003c 0.001) decimales = 5\n  else if (valAbs \u003e 0 \u0026\u0026 valAbs \u003c 0.005) decimales = 4\n\n  return valor.toLocaleString(\u0027en-US\u0027, {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: decimales,\n  })\n}\n\nasync function sincronizarGoogleSheets() {\n  try {\n    const url = \"https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv\";\n    const res = await fetchHoja(url + \"\u0026nocache=\" + new Date().getTime());\n    if (!res.ok) throw new Error(\"No se pudo descargar el CSV\");\n    const csv = await res.text();\n\n    // Parseo de CSV robusto (para ignorar comillas o comas raras)\n    const lineas = csv.split(\u0027\\n\u0027).filter(l =\u003e l.trim().length \u003e 0);\n    const datosNuevos = [];\n\n    // Auto-detectar columnas de factor en la cabecera (Fila 0)\n    let headRow = [];\n    let inQHead = false;\n    let currH = \u0027\u0027;\n    for (let c of lineas[0].trim()) {\n      if (c === \u0027\"\u0027) inQHead = !inQHead;\n      else if (c === \u0027,\u0027 \u0026\u0026 !inQHead) { headRow.push(currH.toUpperCase()); currH = \u0027\u0027; }\n      else currH += c;\n    }\n    headRow.push(currH.toUpperCase());\n\n    const idxEUR = headRow.findIndex(h =\u003e h.includes(\u0027FACTOR EUR\u0027) || h.includes(\u0027VALOR EUR\u0027));\n    const idxUSDT = headRow.findIndex(h =\u003e h.includes(\u0027FACTOR USDT\u0027) || h.includes(\u0027VALOR USDT\u0027));\n    const idxISO = headRow.findIndex(h =\u003e h.includes(\u0027ISO\u0027) || h.includes(\u0027BANDERA\u0027));\n    const idxCod = headRow.findIndex(h =\u003e h.includes(\u0027CÓDIGO\u0027) || h.includes(\u0027CODIGO\u0027) || h.includes(\u0027BANCO\u0027));\n    const idxMargenEnvioMayor = headRow.findIndex(h =\u003e h.includes(\u0027MARGEN ENVIO MAYOR\u0027) || h.includes(\u0027MARGEN ENVÍO MAYOR\u0027) || h.includes(\u0027TASA 1 X CUENTA\u0027) || h.includes(\u0027TASA 1 CUENTA\u0027));\n    const idxMargenReciboMayor = headRow.findIndex(h =\u003e h.includes(\u0027MARGEN RECIBO MAYOR\u0027));\n    const idxMargenEnvioVIP = headRow.findIndex(h =\u003e h.includes(\u0027MARGEN ENVIO VIP\u0027) || h.includes(\u0027MARGEN ENVÍO VIP\u0027) || h.trim() === \u0027MARGEN VIP\u0027 || h.trim() === \u0027VIP\u0027);\n    const idxComisionVIP = headRow.findIndex(h =\u003e h.includes(\u0027COMISION VIP\u0027) || h.includes(\u0027COMISIÓN VIP\u0027) || h.includes(\u0027FEE VIP\u0027));\n    const idxMargenMayorRST = headRow.findIndex(h =\u003e h.includes(\u0027MARGEN MAYOR X RST\u0027) || h.includes(\u0027MARGEN MAYOR RST\u0027) || h.includes(\u0027MAYOR X RST\u0027) || h.includes(\u0027MAYOR RST\u0027));\n    const idxMargenMayorVolumen = headRow.findIndex(h =\u003e h.includes(\u0027MARGEN MAYOR 1000\u0027) || h.includes(\u0027MARGEN MAYOR VOLUMEN\u0027) || h.includes(\u0027MAYOR 1000\u0027));\n    const idxCiudades = headRow.findIndex(h =\u003e h.includes(\u0027CIUDADES\u0027));\n    const idxMon = headRow.findIndex(h =\u003e h.includes(\u0027NOMBRE\u0027) || h.includes(\u0027MONEDA\u0027));\n    const idxMinimo = headRow.findIndex(h =\u003e h.includes(\u0027MINIMO\u0027) || h.includes(\u0027MÍNIMO\u0027) || h.includes(\u0027MONTO MIN\u0027) || h === \u0027MIN\u0027);\n\n    // Empezamos desde la línea 1 (omitiendo cabeceras País, Tasa Envio, etc)\n    for (let i = 1; i \u003c lineas.length; i++) {\n      let row = [];\n      let inQuotes = false;\n      let current = \u0027\u0027;\n      for (let c of lineas[i].trim()) {\n        if (c === \u0027\"\u0027) inQuotes = !inQuotes;\n        else if (c === \u0027,\u0027 \u0026\u0026 !inQuotes) { row.push(current); current = \u0027\u0027; }\n        else current += c;\n      }\n      row.push(current);\n\n\n      // Columna 0 = País, Columna 1 = Envio, 2 = MargenE, 3 = Recibo, 4 = MargenR\n      if (row.length \u003e= 1 \u0026\u0026 row[0].trim() !== \u0027\u0027) {\n        const nombreCol = row[0].trim();\n\n        const parseVal = (str) =\u003e {\n          if (!str) return 0;\n          let s = str.replace(/\\s/g, \u0027\u0027); // quitar espacios\n          s = s.replace(\u0027,\u0027, \u0027.\u0027); // reemplazar posible uso europeo a estándar\n          const val = parseFloat(s);\n          return isNaN(val) ? 0 : val;\n        };\n\n        const parseValNullable = (str) =\u003e {\n          if (str === undefined || str === null || str.trim() === \u0027\u0027) return null;\n          let s = str.replace(/\\s/g, \u0027\u0027); // quitar espacios\n          s = s.replace(\u0027,\u0027, \u0027.\u0027); // reemplazar posible uso europeo a estándar\n          const val = parseFloat(s);\n          return isNaN(val) ? null : val;\n        };\n\n        const tE = row.length \u003e= 2 ? parseVal(row[1]) : 0;\n        const mE = row.length \u003e= 3 ? parseVal(row[2]) : 6;\n        const tR = row.length \u003e= 4 ? parseVal(row[3]) : 0;\n        const mR = row.length \u003e= 5 ? parseVal(row[4]) : 6;\n\n        if (tE === 0 \u0026\u0026 tR === 0 \u0026\u0026 mE === 0 \u0026\u0026 mR === 0 \u0026\u0026 typeof row[1] === \u0027string\u0027 \u0026\u0026 row[1].includes(\u0027Tasa\u0027)) {\n          // Posible cabecera repetida o basura\n          continue;\n        }\n\n        // Buscar si es un país conocido para heredar bandera e ISO\n        const normalize = str =\u003e str.toLowerCase().normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\");\n        const base = PAISES_INICIALES.find(p =\u003e normalize(p.nombre) === normalize(nombreCol));\n\n        // Evaluamos metadata de columnas buscando por su índice\n        const isoCustom = idxISO !== -1 \u0026\u0026 row.length \u003e idxISO \u0026\u0026 row[idxISO].trim() !== \u0027\u0027 ? row[idxISO].trim().toLowerCase() : null;\n        const codCustom = idxCod !== -1 \u0026\u0026 row.length \u003e idxCod \u0026\u0026 row[idxCod].trim() !== \u0027\u0027 ? row[idxCod].trim().toUpperCase() : null;\n        const monCustom = idxMon !== -1 \u0026\u0026 row.length \u003e idxMon \u0026\u0026 row[idxMon].trim() !== \u0027\u0027 ? row[idxMon].trim() : null;\n\n        // Evaluamos factores dinámicamente según cabecera\n        const valFactorEUR = idxEUR !== -1 \u0026\u0026 row.length \u003e idxEUR ? parseVal(row[idxEUR]) : 0;\n        const valFactorUSDT = idxUSDT !== -1 \u0026\u0026 row.length \u003e idxUSDT ? parseVal(row[idxUSDT]) : 0;\n        const valMinimo = idxMinimo !== -1 \u0026\u0026 row.length \u003e idxMinimo ? parseVal(row[idxMinimo]) : 0;\n\n        datosNuevos.push({\n          id: base ? base.id : (100 + i), // ID determinista y estable para que persista entre recargas\n          nombre: base ? base.nombre : nombreCol, // Respetar nombre capitalizado de base\n          iso2: isoCustom || (base ? base.iso2 : \u0027un\u0027), // Prioridad al Custom ISO, luego al base, luego genérico\n          bandera: base ? base.bandera : \u0027🌐\u0027,\n          codigo: codCustom || (base ? base.codigo : nombreCol.substring(0, 3).toUpperCase()),\n          moneda: monCustom || (base ? base.moneda : \u0027Divisa Local\u0027),\n          tasaProveedorEnvio: tE,\n          margenEnvio: mE,\n          tasaProveedorRecibo: tR,\n          margenRecibo: mR,\n          factorEUR: valFactorEUR || (base ? base.factorEUR || 0 : 0),\n          factorUSDT: valFactorUSDT || (base ? base.factorUSDT || 0 : 0),\n          montoMinimo: valMinimo \u003e 0 ? valMinimo : (base ? base.montoMinimo || 20 : 20),\n          margenEnvioMayor: idxMargenEnvioMayor !== -1 \u0026\u0026 row.length \u003e idxMargenEnvioMayor ? parseValNullable(row[idxMargenEnvioMayor]) : null,\n          margenReciboMayor: idxMargenReciboMayor !== -1 \u0026\u0026 row.length \u003e idxMargenReciboMayor ? parseValNullable(row[idxMargenReciboMayor]) : null,\n          margenEnvioVIP: idxMargenEnvioVIP !== -1 \u0026\u0026 row.length \u003e idxMargenEnvioVIP ? parseValNullable(row[idxMargenEnvioVIP]) : null,\n          comisionVIP: idxComisionVIP !== -1 \u0026\u0026 row.length \u003e idxComisionVIP ? parseValNullable(row[idxComisionVIP]) : null,\n          margenMayorRST: idxMargenMayorRST !== -1 \u0026\u0026 row.length \u003e idxMargenMayorRST ? parseValNullable(row[idxMargenMayorRST]) : null,\n          margenMayorVolumen: idxMargenMayorVolumen !== -1 \u0026\u0026 row.length \u003e idxMargenMayorVolumen ? parseValNullable(row[idxMargenMayorVolumen]) : null,\n          ciudades: idxCiudades !== -1 \u0026\u0026 row.length \u003e idxCiudades \u0026\u0026 row[idxCiudades].trim() !== \u0027\u0027 ? row[idxCiudades].trim() : \u0027\u0027\n        });\n      }\n    }\n\n    // Solo guardamos si el Sheets realmente tenía la data de países\n    if (datosNuevos.length \u003e 0) {\n      almacenHoja.setItem(\u0027jk_paises\u0027, JSON.stringify(datosNuevos));\n      return true;\n    }\n    return false;\n  } catch (e) {\n    console.error(\u0027Error sincronizando Google Sheets:\u0027, e);\n    return false;\n  }\n}\n\nfunction cargarPaises() {\n  try {\n    const guardados = almacenHoja.getItem(\u0027jk_paises\u0027)\n    if (guardados) {\n      const parsed = JSON.parse(guardados)\n      // Fusionamos con los datos iniciales para asegurar que tengamos iso2 y banderas nuevas\n      return parsed.map(p =\u003e {\n        const inicial = PAISES_INICIALES.find(ini =\u003e ini.id === p.id || ini.nombre?.toLowerCase() === p.nombre?.toLowerCase())\n        if (inicial) {\n          const factorEUR = (p.factorEUR !== undefined \u0026\u0026 p.factorEUR !== null \u0026\u0026 p.factorEUR !== 1) ? p.factorEUR : (inicial.factorEUR || 0);\n          const factorUSDT = (p.factorUSDT !== undefined \u0026\u0026 p.factorUSDT !== null \u0026\u0026 p.factorUSDT !== 1) ? p.factorUSDT : (inicial.factorUSDT || 0);\n          return { ...p, iso2: p.iso2 || inicial.iso2, bandera: p.bandera || inicial.bandera, factorEUR, factorUSDT, montoMinimo: p.montoMinimo || inicial.montoMinimo || 20 }\n        }\n        return { ...p, montoMinimo: p.montoMinimo || 20 }\n      })\n    }\n  } catch (e) { }\n  return PAISES_INICIALES\n}\n\n// ---------- el motor (src/motor.js), tal cual ----------\n// ============================================================================\n//  MOTOR DE CALCULO — FUENTE UNICA DE VERDAD\n// ============================================================================\n//  Este archivo es la UNICA copia de las matematicas de tasas y cruces.\n//\n//  Lo usan DOS consumidores:\n//    1) La app (React).  src/constants.js lo re-exporta, asi que los demas\n//       archivos lo siguen importando desde \u0027constants.js\u0027 como siempre.\n//    2) El bot de WhatsApp (n8n).  build_v12.ps1 lee este archivo, le quita\n//       los \"export\" e INYECTA el texto tal cual dentro de los nodos\n//       \"Code in JavaScript\" y \"Calculadora de Conversion\".\n//\n//  POR ESO, REGLAS AL EDITAR ESTE ARCHIVO:\n//    - JavaScript puro. NADA de import.meta, window, document, fetch ni React.\n//    - Sin imports de otros archivos (se inyecta suelto, no habria de donde).\n//    - Cada funcion declarada como \"export function\" en el margen izquierdo\n//       (asi la encuentra el inyector del build).\n//\n//  Si lo cambias: corre \"npm run verificar-motor\" (compara app vs bot y\n//  falla si se despegan) y vuelve a desplegar el bot para que lo reciba.\n//\n//  Historia: antes habia 3 copias de esto (app + 2 nodos del bot). Se\n//  despegaron y el bot regalaba plata: daba 101 USD por 100 EUR a Zelle\n//  cuando lo correcto eran 95.04, porque forzaba paridad 1:1 y se comia el\n//  margen del destino. De ahi viene este archivo.\n// ============================================================================\n\n/**\n * Verifica si un país tiene Tasa VIP configurada (solo aplica en Detal).\n */\nfunction tieneTasaVIP(pais) {\n  if (!pais) return false;\n  return pais.margenEnvioVIP !== undefined \u0026\u0026 pais.margenEnvioVIP !== null \u0026\u0026 !isNaN(parseFloat(pais.margenEnvioVIP));\n}\n\n/**\n * Comisión fija en USD para Tasa VIP (por defecto $1 si tiene VIP y no se especificó comisión).\n */\nfunction obtenerComisionVIP(pais) {\n  if (!pais) return 1;\n  if (pais.comisionVIP !== undefined \u0026\u0026 pais.comisionVIP !== null \u0026\u0026 !isNaN(parseFloat(pais.comisionVIP))) {\n    return Math.max(parseFloat(pais.comisionVIP), 0);\n  }\n  return 1;\n}\n\n/**\n * Tasa de Envío VIP (solo Detal): usa margenEnvioVIP en lugar de margenEnvio.\n * Retorna 0 si el país no tiene margenEnvioVIP configurado.\n */\nfunction calcularTasaEnvioVIP(pais) {\n  if (!tieneTasaVIP(pais)) return 0;\n  const rawProveedor = pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0);\n  const tProveedor = parseFloat(rawProveedor) || 0;\n  if (tProveedor === 0) return 0;\n  const margenVIP = parseFloat(pais.margenEnvioVIP) || 0;\n  return tProveedor * (1 - margenVIP / 100);\n}\n\n/**\n * Verifica si un país tiene Tasa Mayor X RST configurada (Columna Q).\n */\nfunction tieneTasaMayorRST(pais) {\n  if (!pais) return false;\n  return pais.margenMayorRST !== undefined \u0026\u0026 pais.margenMayorRST !== null \u0026\u0026 !isNaN(parseFloat(pais.margenMayorRST));\n}\n\n/**\n * Verifica si un país tiene Tasa Mayor $1,000+ configurada (Columna R).\n */\nfunction tieneTasaMayorVolumen(pais) {\n  if (!pais) return false;\n  return pais.margenMayorVolumen !== undefined \u0026\u0026 pais.margenMayorVolumen !== null \u0026\u0026 !isNaN(parseFloat(pais.margenMayorVolumen));\n}\n\n/**\n * Tasa de Envío Mayor X RST (solo Mayor). Retorna 0 si no está configurada.\n */\nfunction calcularTasaEnvioMayorRST(pais) {\n  if (!tieneTasaMayorRST(pais)) return 0;\n  const rawProveedor = pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0);\n  const tProveedor = parseFloat(rawProveedor) || 0;\n  if (tProveedor === 0) return 0;\n  const margen = parseFloat(pais.margenMayorRST) || 0;\n  return tProveedor * (1 - margen / 100);\n}\n\n/**\n * Tasa de Envío Mayor $1,000+ (solo Mayor). Retorna 0 si no está configurada.\n */\nfunction calcularTasaEnvioMayorVolumen(pais) {\n  if (!tieneTasaMayorVolumen(pais)) return 0;\n  const rawProveedor = pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0);\n  const tProveedor = parseFloat(rawProveedor) || 0;\n  if (tProveedor === 0) return 0;\n  const margen = parseFloat(pais.margenMayorVolumen) || 0;\n  return tProveedor * (1 - margen / 100);\n}\n\n/**\n * Tasa de Envío (cuando el sistema vende USD y entrega esta moneda).\n * Se RESTA el margen al proveedor.\n */\nfunction calcularTasaEnvio(pais, modo = \u0027detal\u0027) {\n  const rawProveedor = pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0)\n  const tProveedor = parseFloat(rawProveedor) || 0;\n\n  if (tProveedor === 0) return 0\n  // Eliminamos el retorno forzado de 1 para USD para permitir ver la \"Tasa Real\" con margen\n\n  let rawMargen;\n  if (modo === \u0027vip\u0027 \u0026\u0026 tieneTasaVIP(pais)) {\n    rawMargen = pais.margenEnvioVIP;\n  } else if (modo === \u0027mayor_rst\u0027 \u0026\u0026 tieneTasaMayorRST(pais)) {\n    rawMargen = pais.margenMayorRST;\n  } else if (modo === \u0027mayor_volumen\u0027 \u0026\u0026 tieneTasaMayorVolumen(pais)) {\n    rawMargen = pais.margenMayorVolumen;\n  } else if ((modo === \u0027mayor\u0027 || modo === \u0027mayor_rst\u0027 || modo === \u0027mayor_volumen\u0027) \u0026\u0026 pais.margenEnvioMayor !== undefined \u0026\u0026 pais.margenEnvioMayor !== null \u0026\u0026 !isNaN(parseFloat(pais.margenEnvioMayor))) {\n    rawMargen = pais.margenEnvioMayor;\n  } else {\n    rawMargen = pais.margenEnvio !== undefined ? pais.margenEnvio : (pais.margen || 0);\n  }\n  const margen = parseFloat(rawMargen) || 0;\n  return tProveedor * (1 - margen / 100)\n}\n\n/**\n * Tasa de Recibo / Inversa (cuando el sistema recibe esta moneda y entrega USD).\n * Se SUMA el margen al proveedor.\n */\nfunction calcularTasaRecibo(pais, modo = \u0027detal\u0027) {\n  const rawProveedor = pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0)\n  const tProveedor = parseFloat(rawProveedor) || 0;\n\n  if (tProveedor === 0) return 0\n  // Eliminamos el retorno forzado de 1 para USD para permitir ver la \"Tasa Real\" con margen\n\n  const esModoMayor = modo === \u0027mayor\u0027 || modo === \u0027mayor_rst\u0027 || modo === \u0027mayor_volumen\u0027;\n  let rawMargen;\n  if (esModoMayor \u0026\u0026 pais.margenReciboMayor !== undefined \u0026\u0026 pais.margenReciboMayor !== null \u0026\u0026 !isNaN(parseFloat(pais.margenReciboMayor))) {\n    rawMargen = pais.margenReciboMayor;\n  } else {\n    rawMargen = pais.margenRecibo !== undefined ? pais.margenRecibo : (pais.margen || 0);\n  }\n  const margen = parseFloat(rawMargen) || 0;\n  return tProveedor * (1 + margen / 100)\n}\n\n/**\n * Calculo normal para mostrar la \"Tasa Pública\" general (que suele ser la de envío)\n */\nfunction calcularTasaPublica(pais, modo = \u0027detal\u0027) {\n  return calcularTasaEnvio(pais, modo)\n}\n\n/**\n * Ecuador es la base USD de referencia del operador: nunca lleva margen.\n * Se reconoce por id (como lo arma la app) O por nombre (como lo arma el bot,\n * que lee el CSV y no maneja ids).\n */\nfunction esEcuador(p) {\n  if (!p) return false;\n  return p.id === 9 || (p.nombre || \u0027\u0027).toLowerCase() === \u0027ecuador\u0027;\n}\n\nfunction isCajaDolar(p) {\n  if (!p) return false;\n  const nom = (p.nombre || \u0027\u0027).toLowerCase();\n  return [\u0027USD\u0027, \u0027USDT\u0027, \u0027EC\u0027, \u0027US\u0027, \u0027PA\u0027].includes(p.codigo) || [9, 11, 18].includes(p.id) || nom.includes(\u0027usdt\u0027) || nom.includes(\u0027zelle\u0027) || nom.includes(\u0027efectivo ven\u0027);\n}\n\n/**\n * Cerebro maestro de Tasas para cruces limpios y factores dinámicos.\n */\nfunction obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo = \u0027detal\u0027) {\n  // El bot de n8n arma sus paises desde el CSV y NO les pone id. Sin el guard de\n  // \"p.id !== undefined\", find() casaria undefined===undefined y devolveria SIEMPRE\n  // el primer pais de la lista. Con el guard, el bot cae limpio al pais que le pasaron.\n  const lista = paises || []\n  const origen = lista.find(p =\u003e p.id !== undefined \u0026\u0026 p.id === paisOrigen.id) || paisOrigen\n  const destino = lista.find(p =\u003e p.id !== undefined \u0026\u0026 p.id === paisDestino.id) || paisDestino\n\n  let tasaOrigenParaDolares = calcularTasaRecibo(origen, modo)\n  let tasaDestinoDesdeDolares = calcularTasaEnvio(destino, modo)\n\n  // LOGICA DE FACTORES ESPECIALES POR PAÍS (Factores base dinámicos aparte de USD)\n  const BASES_ESPECIALES = [\u0027EUR\u0027, \u0027USDT\u0027, \u0027GBP\u0027, \u0027EU\u0027]\n  // MONEDAS_FUERTES: el usuario las configura como \"USD por 1 EUR\" (ej: 1.09 = 1 EUR vale 1.09 USD)\n  // La matemática debe MULTIPLICAR, no dividir. Se logra invirtiendo la tasa.\n  const MONEDAS_FUERTES = [\u0027EUR\u0027, \u0027GBP\u0027, \u0027EU\u0027]\n  let factorAplicado = false;\n\n  // Factor especial por país (Factor EUR / Factor USDT configurado en Google Sheets)\n  // Solo aplica para EUR/GBP → monedas locales (no Caja Dólar) donde el usuario configuró un factor\n  if (BASES_ESPECIALES.includes(origen.codigo) \u0026\u0026 !isCajaDolar(destino) \u0026\u0026 !BASES_ESPECIALES.includes(destino.codigo)) {\n    const factorClave = `factor${origen.codigo}`;\n    const factorValor = parseFloat(destino[factorClave]);\n    if (factorValor \u003e 0 \u0026\u0026 !isNaN(factorValor)) {\n      tasaOrigenParaDolares = 1 / factorValor;\n      factorAplicado = true;\n    }\n  }\n  else if (!BASES_ESPECIALES.includes(origen.codigo) \u0026\u0026 !isCajaDolar(origen) \u0026\u0026 BASES_ESPECIALES.includes(destino.codigo)) {\n    const factorClave = `factor${destino.codigo}`;\n    const factorValor = parseFloat(origen[factorClave]);\n    if (factorValor \u003e 0 \u0026\u0026 !isNaN(factorValor)) {\n      tasaDestinoDesdeDolares = 1 / factorValor;\n      factorAplicado = true;\n    }\n  }\n\n  if (!factorAplicado) {\n    const origFuerte = MONEDAS_FUERTES.includes(origen.codigo)\n    // (No hace falta un \"destFuerte\": ver el comentario de abajo — para entregar\n    //  Euros, calcularTasaEnvio ya hizo tBase * (1 - mD/100) y no se invierte.)\n    const origDolar = isCajaDolar(origen)\n    const destDolar = isCajaDolar(destino)\n\n    const esModoMayor = modo === \u0027mayor\u0027 || modo === \u0027mayor_rst\u0027 || modo === \u0027mayor_volumen\u0027;\n\n    if (origFuerte) {\n      // Para Monedas Fuertes (EUR, GBP) como origen:\n      // Al recibir Euros, el margen descuenta al cliente: montoEUR * tBase * (1 - mO / 100)\n      let mO = (esModoMayor \u0026\u0026 origen.margenReciboMayor !== undefined \u0026\u0026 origen.margenReciboMayor !== null \u0026\u0026 !isNaN(parseFloat(origen.margenReciboMayor)))\n        ? parseFloat(origen.margenReciboMayor)\n        : (parseFloat(origen.margenRecibo) || 0);\n      const rawBaseO = origen.tasaProveedorRecibo !== undefined ? origen.tasaProveedorRecibo : (origen.tasaProveedor || 1);\n      const tBaseO = parseFloat(rawBaseO) || 1;\n      const factorEurNeto = Math.max(tBaseO * (1 - mO / 100), 0.00001);\n      tasaOrigenParaDolares = 1 / factorEurNeto;\n    }\n    // Para destFuerte (entregar Euros), calcularTasaEnvio ya calcula tBase * (1 - mD / 100).\n    // Con base 1 y margen 20%, da 0.80 directo (500 USD * 0.80 = 400 EUR). NO SE INVIERTE.\n\n    if (origDolar \u0026\u0026 destDolar) {\n      // CAJA DÓLAR A CAJA DÓLAR ($ a $) (USDT, Zelle, Efectivo Venezuela, Ecuador, Panamá):\n      // Suma directa de márgenes: margenRecibo(origen) + margenEnvio(destino).\n      // Se suman directamente los porcentajes (ej: Zelle 5% + Ecuador 1% = 6%; Zelle 5% + USDT 5% = 10%).\n      // Ecuador sí suma su comisión cuando se envía o recibe entre cajas dólar.\n      let mO = (esModoMayor \u0026\u0026 origen.margenReciboMayor !== undefined \u0026\u0026 origen.margenReciboMayor !== null \u0026\u0026 !isNaN(parseFloat(origen.margenReciboMayor)))\n        ? parseFloat(origen.margenReciboMayor)\n        : (parseFloat(origen.margenRecibo) || 0);\n      let mD = (modo === \u0027vip\u0027 \u0026\u0026 tieneTasaVIP(destino))\n        ? parseFloat(destino.margenEnvioVIP)\n        : (modo === \u0027mayor_rst\u0027 \u0026\u0026 tieneTasaMayorRST(destino))\n          ? parseFloat(destino.margenMayorRST)\n          : (modo === \u0027mayor_volumen\u0027 \u0026\u0026 tieneTasaMayorVolumen(destino))\n            ? parseFloat(destino.margenMayorVolumen)\n            : (esModoMayor \u0026\u0026 destino.margenEnvioMayor !== undefined \u0026\u0026 destino.margenEnvioMayor !== null \u0026\u0026 !isNaN(parseFloat(destino.margenEnvioMayor)))\n              ? parseFloat(destino.margenEnvioMayor)\n              : (parseFloat(destino.margenEnvio) || 0);\n\n      const mTotal = mO + mD;\n      tasaOrigenParaDolares = 1;\n      tasaDestinoDesdeDolares = Math.max(1 * (1 - mTotal / 100), 0.00001);\n    } else {\n      if (origDolar) {\n        // CAJA DÓLAR ORIGEN (USDT, Zelle, Efectivo Venezuela, Ecuador) -\u003e Moneda Local:\n        // El margen de recibo (mO) se calcula sobre base 1 fija e independiente.\n        // Así puedes anotar tu costo real (ej. 1.01) en Excel para tu sistema contable,\n        // y la app descontará el margen limpio sobre 100 (ej: 8% -\u003e 92.00 USD exactos).\n        let mO = (esModoMayor \u0026\u0026 origen.margenReciboMayor !== undefined \u0026\u0026 origen.margenReciboMayor !== null \u0026\u0026 !isNaN(parseFloat(origen.margenReciboMayor)))\n          ? parseFloat(origen.margenReciboMayor)\n          : (parseFloat(origen.margenRecibo) || 0);\n        // Si Ecuador es la base de referencia hacia moneda local, se mantiene neutro (base limpia para la pizarra)\n        if (esEcuador(origen)) mO = 0;\n\n        // Base 1 fija para el cálculo público del margen\n        const factorDolarNeto = Math.max(1 * (1 - mO / 100), 0.00001);\n        tasaOrigenParaDolares = 1 / factorDolarNeto;\n      }\n\n      if (destDolar) {\n        // Moneda Local -\u003e CAJA DÓLAR DESTINO (USDT, Zelle, Efectivo Venezuela, Ecuador):\n        // Al entregar, el margen de envío (mD) se calcula sobre base 1 fija:\n        // Si el margen es 7%, entrega 93.00 USDT exactos (100 * 0.93 = 93.00).\n        let mD = (modo === \u0027vip\u0027 \u0026\u0026 tieneTasaVIP(destino))\n          ? parseFloat(destino.margenEnvioVIP)\n          : (modo === \u0027mayor_rst\u0027 \u0026\u0026 tieneTasaMayorRST(destino))\n            ? parseFloat(destino.margenMayorRST)\n            : (modo === \u0027mayor_volumen\u0027 \u0026\u0026 tieneTasaMayorVolumen(destino))\n              ? parseFloat(destino.margenMayorVolumen)\n              : (esModoMayor \u0026\u0026 destino.margenEnvioMayor !== undefined \u0026\u0026 destino.margenEnvioMayor !== null \u0026\u0026 !isNaN(parseFloat(destino.margenEnvioMayor)))\n                ? parseFloat(destino.margenEnvioMayor)\n                : (parseFloat(destino.margenEnvio) || 0);\n\n        tasaDestinoDesdeDolares = 1 * (1 - mD / 100);\n      }\n    }\n  }\n\n  if (tasaOrigenParaDolares === 0) tasaOrigenParaDolares = 1; // Seguridad matemática\n\n  return { tasaOrigenParaDolares, tasaDestinoDesdeDolares, origen, destino }\n}\n\n/**\n * Calcula la conversión IDEAL hacia delante.\n */\nfunction calcularConversion(paisOrigen, paisDestino, monto, paises, modo = \u0027detal\u0027) {\n  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo)\n  const montoEnDolares = monto / tasaOrigenParaDolares\n  return montoEnDolares * tasaDestinoDesdeDolares\n}\n\n/**\n * Calcula la conversión a la INVERSA (Cuanto necesito origen para que llegue exacto a destino)\n */\nfunction calcularConversionInversa(paisOrigen, paisDestino, montoRecibir, paises, modo = \u0027detal\u0027) {\n  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares, origen, destino } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo)\n  if (tasaDestinoDesdeDolares === 0) return 0;\n\n  // Matemática Aditiva para el reverso SOLO en cruces Caja Dólar -\u003e Caja Dólar ($ a $, ej: 100 con 2% -\u003e 102).\n  // En monedas locales (COP -\u003e VES, USD -\u003e VES, etc.) siempre se usa la inversa exacta para que escribir arriba o abajo cuadre al centavo.\n  if (isCajaDolar(origen) \u0026\u0026 isCajaDolar(destino) \u0026\u0026 tasaDestinoDesdeDolares \u003c 1) {\n    const margenTotalDecimal = 1 - tasaDestinoDesdeDolares;\n    return montoRecibir * (1 + margenTotalDecimal) * tasaOrigenParaDolares;\n  }\n\n  const montoEnDolares = montoRecibir / tasaDestinoDesdeDolares\n  return montoEnDolares * tasaOrigenParaDolares\n}\n\n/**\n * Conversión VIP hacia adelante (solo Detal: cotiza sobre el monto completo; la comisión fija VIP se suma aparte al depositar).\n */\nfunction calcularConversionVIP(paisOrigen, paisDestino, monto, paises) {\n  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, \u0027vip\u0027)\n  const montoEnDolares = monto / tasaOrigenParaDolares\n  return montoEnDolares * tasaDestinoDesdeDolares\n}\n\n/**\n * Conversión VIP a la inversa (solo Detal: devuelve el monto a cambiar; la comisión fija VIP se suma aparte al depositar).\n */\nfunction calcularConversionInversaVIP(paisOrigen, paisDestino, montoRecibir, paises) {\n  const { tasaOrigenParaDolares, tasaDestinoDesdeDolares } = obtenerTasasProcesadas(paisOrigen, paisDestino, paises, \u0027vip\u0027)\n  if (tasaDestinoDesdeDolares === 0) return 0;\n  const montoNetoUSD = montoRecibir / tasaDestinoDesdeDolares\n  return montoNetoUSD * tasaOrigenParaDolares\n}\n\n// ---------- de la app (src/GeneradorEstados.jsx), tal cual ----------\nconst formatearTasa = (valor) =\u003e {\n  if (!valor || isNaN(valor) || valor \u003c= 0) return \u0027N/A\u0027\n  if (Math.abs(valor) \u003c 0.005) return formatearMonto(valor)\n  return formatearMonto(valor, null, 2)\n}\n\nfunction pizarra(todosPaises, modoCalculo){\n  const generarTextoPizarra = () =\u003e {\n    const fechaHoy = new Date().toLocaleDateString(\u0027es-ES\u0027, { timeZone: \u0027America/Guayaquil\u0027, day: \u00272-digit\u0027, month: \u00272-digit\u0027, year: \u0027numeric\u0027 });\n    const paisesLocales = todosPaises.filter(p =\u003e !isCajaDolar(p));\n    const paisReferencia = todosPaises.find(p =\u003e p.id === 9);\n    \n    let texto = `🚛 *GRUPO JK - PIZARRA GLOBAL* 🚛\\n`;\n    texto += `📅 *Fecha:* ${fechaHoy}\\n\\n`;\n    texto += `💵 *BASE $ ECUADOR*\\n\\n`;\n    \n    paisesLocales.forEach(pais =\u003e {\n      const rawEnvio = parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));\n      const rawRecibo = parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));\n      \n      let tasaEnvio = 0;\n      let tasaRecibo = 0;\n      let tasaEnvioVIP = 0;\n      let tasaMayorRST = 0;\n      let tasaMayorVol = 0;\n      const comVIP = obtenerComisionVIP(pais);\n      \n      if (rawEnvio \u003e 0) {\n        if (!paisReferencia || pais.id === paisReferencia.id) {\n          tasaEnvio = calcularTasaEnvio(pais, modoCalculo);\n          if (modoCalculo === \u0027detal\u0027 \u0026\u0026 tieneTasaVIP(pais)) {\n            tasaEnvioVIP = calcularTasaEnvioVIP(pais);\n          }\n          if (modoCalculo === \u0027mayor\u0027) {\n            if (tieneTasaMayorRST(pais)) tasaMayorRST = calcularTasaEnvioMayorRST(pais);\n            if (tieneTasaMayorVolumen(pais)) tasaMayorVol = calcularTasaEnvioMayorVolumen(pais);\n          }\n        } else {\n          const { tasaOrigenParaDolares: tOrigE, tasaDestinoDesdeDolares: tDestE } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, modoCalculo);\n          tasaEnvio = (1 / tOrigE) * tDestE;\n          if (modoCalculo === \u0027detal\u0027 \u0026\u0026 tieneTasaVIP(pais)) {\n            const { tasaOrigenParaDolares: tOrigV, tasaDestinoDesdeDolares: tDestV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, \u0027vip\u0027);\n            tasaEnvioVIP = (1 / tOrigV) * tDestV;\n          }\n          if (modoCalculo === \u0027mayor\u0027) {\n            if (tieneTasaMayorRST(pais)) {\n              const { tasaOrigenParaDolares: tOR, tasaDestinoDesdeDolares: tDR } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, \u0027mayor_rst\u0027);\n              tasaMayorRST = (1 / tOR) * tDR;\n            }\n            if (tieneTasaMayorVolumen(pais)) {\n              const { tasaOrigenParaDolares: tOV, tasaDestinoDesdeDolares: tDV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, \u0027mayor_volumen\u0027);\n              tasaMayorVol = (1 / tOV) * tDV;\n            }\n          }\n        }\n      }\n      \n      if (rawRecibo \u003e 0) {\n        if (!paisReferencia || pais.id === paisReferencia.id) {\n          tasaRecibo = calcularTasaRecibo(pais, modoCalculo);\n        } else {\n          tasaRecibo = calcularConversionInversa(pais, paisReferencia, 1, todosPaises, modoCalculo);\n        }\n      }\n      \n      let bandera = \u0027\u0027;\n      if (pais.codigo === \u0027COP\u0027) bandera = \u0027🇨🇴\u0027;\n      else if (pais.codigo === \u0027VES\u0027) bandera = \u0027🇻🇪\u0027;\n      else if (pais.codigo === \u0027ARS\u0027) bandera = \u0027🇦🇷\u0027;\n      else if (pais.codigo === \u0027CLP\u0027) bandera = \u0027🇨🇱\u0027;\n      else if (pais.codigo === \u0027UYU\u0027) bandera = \u0027🇺🇾\u0027;\n      else if (pais.codigo === \u0027PYG\u0027) bandera = \u0027🇵🇾\u0027;\n      else if (pais.codigo === \u0027BRL\u0027) bandera = \u0027🇧🇷\u0027;\n      else if (pais.codigo === \u0027BOB\u0027) bandera = \u0027🇧🇴\u0027;\n      else if (pais.codigo === \u0027PEN\u0027) bandera = \u0027🇵🇪\u0027;\n      else if (pais.codigo === \u0027CRC\u0027) bandera = \u0027🇨🇷\u0027;\n      else if (pais.codigo === \u0027NIO\u0027) bandera = \u0027🇳🇮\u0027;\n      else if (pais.codigo === \u0027HNL\u0027) bandera = \u0027🇭🇳\u0027;\n      else if (pais.codigo === \u0027GTQ\u0027) bandera = \u0027🇬🇹\u0027;\n      else if (pais.codigo === \u0027DOP\u0027) bandera = \u0027🇩🇴\u0027;\n      else if (pais.codigo === \u0027CUP\u0027) bandera = \u0027🇨🇺\u0027;\n      else if (pais.codigo === \u0027MXN\u0027) bandera = \u0027🇲🇽\u0027;\n      else if (pais.codigo === \u0027EUR\u0027) bandera = \u0027🇪🇺\u0027;\n      else bandera = \u0027📍\u0027;\n      \n      const sufijoVIP = tasaEnvioVIP \u003e 0 ? ` | ⭐ *VIP ${formatearTasa(tasaEnvioVIP)}* (+$${comVIP})` : \u0027\u0027;\n      let sufijoMayor = \u0027\u0027;\n      if (modoCalculo === \u0027mayor\u0027 \u0026\u0026 (tasaMayorRST \u003e 0 || tasaMayorVol \u003e 0)) {\n        if (tasaMayorRST \u003e 0) sufijoMayor += ` | ⚡ *RST ${formatearTasa(tasaMayorRST)}*`;\n        if (tasaMayorVol \u003e 0) sufijoMayor += ` | 🚀 *$1,000+ ${formatearTasa(tasaMayorVol)}*`;\n      }\n      const etiquetaEnvio = (modoCalculo === \u0027mayor\u0027 \u0026\u0026 (tasaMayorRST \u003e 0 || tasaMayorVol \u003e 0)) ? `🏦 *${formatearTasa(tasaEnvio)}* (x Cuenta)` : `📤 *${formatearTasa(tasaEnvio)}*`;\n      texto += `${bandera} *${pais.nombre} (${pais.codigo})* ➔ ${etiquetaEnvio}${sufijoVIP}${sufijoMayor} | 📥 *${formatearTasa(tasaRecibo)}*\\n`;\n    });\n    \n    texto += `\\n⚠️ *Todos monto mínimo de $20*\\n`;\n    texto += `*Tasas referenciales sujetas a cambio*`;\n    \n    return texto;\n  };\n\n  return generarTextoPizarra();\n}\n\nconst salidas = [];\nif (p.pedido === \u0027cuenta\u0027){\n  function cuentasDelDia(modo){\n// ===== CUENTAS con ROTACION DIARIA (1 cuenta por pais por dia) =====\nlet cuentasCsv = \u0027\u0027;\ntry { cuentasCsv = String($(\u0027Consultar Cuentas\u0027).first().json.data || \u0027\u0027); } catch(e){}\n// Una hoja de cuentas buena tiene filas con pais y datos. Si Google no contesto (o devolvio una pagina de\n// error), se usa la ultima copia buena: la fecha de hoy y la rotacion se calculan aqui con el dia de hoy,\n// asi que una copia guardada nunca le da al cliente el dia equivocado.\nconst cuentasBuenas = t =\u003e { try { return parseCSV(String(t || \u0027\u0027)).slice(1).some(r =\u003e (r[0]||\u0027\u0027).trim() \u0026\u0026 (r[3]||\u0027\u0027).trim()); } catch(e){ return false; } };\nif (cuentasBuenas(cuentasCsv)){\n  if (memoria.csvCuentas !== cuentasCsv) memoria.csvCuentas = cuentasCsv;\n  if (!memoria.csvCuentasTs || Date.now() - memoria.csvCuentasTs \u003e 60000) memoria.csvCuentasTs = Date.now();\n} else if (copiaVigente(memoria.csvCuentas, memoria.csvCuentasTs, HORAS_RESPALDO_CUENTAS) \u0026\u0026 cuentasBuenas(memoria.csvCuentas)){\n  cuentasCsv = String(memoria.csvCuentas); respaldo.cuentas = true;\n}\nconst cuentasTodas = [];\nconst cuentasPropiasTexto = [];\nif (cuentasCsv) {\n  const filasC = parseCSV(cuentasCsv);\n  // Encabezado: Pais, Metodo, Disponible, Datos, Notas [, Tipo]. El ORDEN de filas = orden de rotacion.\n  const normH = s =\u003e String(s||\u0027\u0027).toUpperCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g,\u0027\u0027).trim();\n  const headC = (filasC[0]||[]).map(normH);\n  // Soporta 1 columna \"Tipo\" (DETAL / MAYOR / AMBOS) o 2 columnas \"Detal\" y \"Mayor\" (si/no).\n  const iTipo = headC.findIndex(h =\u003e h.indexOf(\u0027TIPO\u0027) !== -1 || h.indexOf(\u0027TARIFA\u0027) !== -1);\n  const iDetal = headC.findIndex(h =\u003e h === \u0027DETAL\u0027);\n  const iMayor = headC.findIndex(h =\u003e h === \u0027MAYOR\u0027);\n  for (let i=1; i\u003cfilasC.length; i++) {\n    const row = filasC[i];\n    const pais = (row[0]||\u0027\u0027).trim();\n    const datos = (row[3]||\u0027\u0027).trim();\n    if (!pais || !datos) continue;\n    cuentasPropiasTexto.push(datos); // todas nuestras cuentas (activas o no) para nunca confundirlas con destino\n    if (!/^s/i.test((row[2]||\u0027\u0027).trim())) continue; // solo Disponible = Si\n    // A que tarifa aplica esta cuenta. Por defecto (columna ausente o vacia) sirve para AMBAS.\n    let esDetal = true, esMayor = true;\n    if (iTipo !== -1) {\n      const t = normH(row[iTipo]);\n      if (t.indexOf(\u0027DETAL\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027MAYOR\u0027) === -1) esMayor = false;\n      else if (t.indexOf(\u0027MAYOR\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027DETAL\u0027) === -1) esDetal = false;\n    } else if (iDetal !== -1 || iMayor !== -1) {\n      if (iDetal !== -1) esDetal = /^s/i.test(String(row[iDetal]||\u0027\u0027).trim());\n      if (iMayor !== -1) esMayor = /^s/i.test(String(row[iMayor]||\u0027\u0027).trim());\n      if (!esDetal \u0026\u0026 !esMayor) { esDetal = true; esMayor = true; } // fila sin marcar -\u003e ambas\n    }\n    if (modo === \u0027mayor\u0027 ? !esMayor : !esDetal) continue; // no aplica a este cliente\n    cuentasTodas.push({ Pais: pais, Metodo: (row[1]||\u0027\u0027).trim(), Datos: datos });\n  }\n}\n// Agrupar SOLO por PAIS (no por banco): UNA sola cuenta por pais por dia,\n// sin importar cuantos bancos haya en la hoja para ese pais. Al dia siguiente\n// rota a otra cuenta del mismo pais (puede ser de otro banco). Misma cuenta\n// para TODOS los clientes de ese dia (el indice depende de la fecha, no del cliente).\nconst normTxt = s =\u003e String(s||\u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g,\u0027\u0027).trim();\nconst porPais = {};\nfor (const c of cuentasTodas) {\n  const k = normTxt(c.Pais);\n  (porPais[k] = porPais[k] || []).push(c);\n}\n// Indice del dia segun hora de Ecuador (UTC-5): cambia a la medianoche de Ecuador\nconst diaIndex = Math.floor((Date.now() - 5*3600000) / 86400000);\n\n// ===== REGLA DE FIN DE SEMANA PARA ECUADOR =====\n// Viernes, sabado y domingo solo se entregan cuentas de Banco de Guayaquil o Banco Pichincha\n// (son los que mueven el dinero el fin de semana). Ademas el DOMINGO se repite exactamente la\n// misma cuenta que se dio el sabado, por eso usa el indice del dia anterior.\nconst BANCOS_FINDE_EC = [\u0027guayaquil\u0027,\u0027pichincha\u0027];\nconst diaSemanaEc = new Date(Date.now() - 5*3600000).getUTCDay();   // 0=domingo ... 5=viernes, 6=sabado\nconst esFindeEc = (diaSemanaEc === 5 || diaSemanaEc === 6 || diaSemanaEc === 0);\n\nconst cuentas = [];\nconst avisosCuentas = [];\nfor (const k in porPais) {\n  let arr = porPais[k];\n  let idxDia = diaIndex;\n\n  // La regla de fin de semana (solo Guayaquil/Pichincha) aplica SOLO al MAYOR; en DETAL siempre van las mismas cuentas de Detal.\n  if (k === \u0027ecuador\u0027 \u0026\u0026 esFindeEc \u0026\u0026 modo === \u0027mayor\u0027) {\n    arr = arr.filter(c =\u003e BANCOS_FINDE_EC.some(b =\u003e normTxt(c.Metodo).indexOf(b) !== -1));\n    if (diaSemanaEc === 0) idxDia = diaIndex - 1;   // domingo = la misma del sabado\n    if (!arr.length) {\n      // Sin cuentas de esos bancos NO se entrega ninguna de Ecuador: dar una de otro banco en\n      // fin de semana haria que el dinero no llegue. El bot responde que un asesor la pasa.\n      avisosCuentas.push(\u0027Ecuador fin de semana: no hay ninguna cuenta de Guayaquil ni Pichincha marcada Disponible=si\u0027);\n      continue;\n    }\n  }\n\n  const idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...\n  cuentas.push(arr[idx]);\n}\n\n// ===== FECHA DE HOY EN LA CUENTA =====\n// La cuenta cambia todos los dias, asi que al cliente hay que decirle que la que\n// recibe es la de HOY. La fecha NO se guarda en la hoja (quedaria congelada y\n// manana el cliente veria la de ayer): se agrega aqui, al momento de enviarla.\n// Se usa la misma hora de Ecuador (UTC-5) que decide cual cuenta toca, para que\n// la fecha y la rotacion nunca se contradigan.\nconst DIAS_SEM = [\u0027domingo\u0027,\u0027lunes\u0027,\u0027martes\u0027,\u0027miércoles\u0027,\u0027jueves\u0027,\u0027viernes\u0027,\u0027sábado\u0027];\nconst MESES_ES = [\u0027enero\u0027,\u0027febrero\u0027,\u0027marzo\u0027,\u0027abril\u0027,\u0027mayo\u0027,\u0027junio\u0027,\u0027julio\u0027,\u0027agosto\u0027,\u0027septiembre\u0027,\u0027octubre\u0027,\u0027noviembre\u0027,\u0027diciembre\u0027];\nconst hoyEc = new Date(Date.now() - 5*3600000);\nconst fechaHoy = DIAS_SEM[hoyEc.getUTCDay()] + \u0027 \u0027 + hoyEc.getUTCDate() + \u0027 de \u0027 + MESES_ES[hoyEc.getUTCMonth()];\nconst selloFecha = \u0027_Válida solo hoy, \u0027 + fechaHoy + \u0027_\u0027;\n\nfor (const c of cuentas) {\n  const texto = String(c.Datos || \u0027\u0027).trim();\n  if (!texto) continue;\n  const renglones = texto.split(\u0027\\n\u0027);\n  if (/^\\*CUENTA AUTORIZADA/i.test(renglones[0].trim())) {\n    // Formato nuevo (lo arma el bot de Cuentas): la fecha va debajo del titulo.\n    renglones.splice(1, 0, selloFecha);\n    c.Datos = renglones.join(\u0027\\n\u0027);\n  } else {\n    // Filas viejas, guardadas con otro formato: se le antepone el encabezado.\n    c.Datos = \u0027*CUENTA AUTORIZADA*\\n\u0027 + selloFecha + \u0027\\n\\n\u0027 + texto;\n  }\n}\n\n\n    return { cuentas, avisosCuentas, hojaOk: cuentasBuenas(cuentasCsv) };   // una pagina de error de Google no es la hoja\n  }\n  const det = cuentasDelDia(\u0027detal\u0027), may = cuentasDelDia(\u0027mayor\u0027);\n  if (!det.hojaOk) return [salida(\u0027⚠️ No pude leer la hoja de cuentas ahorita (Google no contestó). Prueba en un minuto.\u0027)];\n  for (const pais of (p.paises || [])){\n    const cD = det.cuentas.find(c =\u003e normP(c.Pais) === pais);\n    const cM = may.cuentas.find(c =\u003e normP(c.Pais) === pais);\n    const finde = pais === \u0027ecuador\u0027 \u0026\u0026 may.avisosCuentas.some(a =\u003e /^Ecuador fin de semana/.test(a));\n    const nombre = (cD || cM) ? String((cD || cM).Pais).trim() : pais.charAt(0).toUpperCase() + pais.slice(1);\n    const faltaM = finde ? \u0027⚠️ Ecuador MAYOR: hoy (fin de semana) solo van cuentas de Guayaquil o Pichincha, y no hay ninguna disponible en la hoja.\u0027\n                         : \u0027⚠️ No hay cuenta de \u0027 + nombre + \u0027 MAYOR disponible hoy en la hoja.\u0027;\n    const faltaD = \u0027⚠️ No hay cuenta de \u0027 + nombre + \u0027 DETAL disponible hoy en la hoja.\u0027;\n    if (p.modo === \u0027mayor\u0027){ salidas.push(salida(cM ? cM.Datos : faltaM)); continue; }\n    if (p.modo === \u0027detal\u0027){ salidas.push(salida(cD ? cD.Datos : faltaD)); continue; }\n    if (cD \u0026\u0026 cM \u0026\u0026 cD.Datos === cM.Datos){ salidas.push(salida(cD.Datos)); continue; }      // la misma para los dos\n    if (!cD \u0026\u0026 !cM){ salidas.push(salida(finde ? faltaM : \u0027⚠️ No hay cuenta de \u0027 + nombre + \u0027 disponible hoy en la hoja.\u0027)); continue; }\n    salidas.push(salida(cD ? \u0027🏷️ *DETAL*\\n\\n\u0027 + cD.Datos : faltaD));\n    salidas.push(salida(cM ? \u0027🏷️ *MAYOR*\\n\\n\u0027 + cM.Datos : faltaM));\n  }\n  if (respaldo.cuentas) salidas.push(salida(\u0027ℹ️ Google no contestó: es la última copia buena de la hoja de cuentas (de las últimas 24 h).\u0027));\n}\n\nif (p.pedido === \u0027tasas\u0027){\n  let csvT = \u0027\u0027;\n  try { csvT = String((($(\u0027Consultar Tasas\u0027).first() || {}).json || {}).data || \u0027\u0027); } catch(e){ csvT = \u0027\u0027; }\n  const numT = s =\u003e { const v = parseFloat(String(s == null ? \u0027\u0027 : s).replace(/\\s/g, \u0027\u0027).replace(\u0027,\u0027, \u0027.\u0027)); return isNaN(v) ? 0 : v; };\n  const tasasBuenas = t =\u003e { try { return parseCSV(String(t || \u0027\u0027)).slice(1).some(r =\u003e (r[0] || \u0027\u0027).trim() \u0026\u0026 (numT(r[1]) \u003e 0 || numT(r[3]) \u003e 0)); } catch(e){ return false; } };\n  if (tasasBuenas(csvT)){\n    if (memoria.csvTasas !== csvT) memoria.csvTasas = csvT;\n    if (!memoria.csvTasasTs || Date.now() - memoria.csvTasasTs \u003e 60000) memoria.csvTasasTs = Date.now();\n  } else if (copiaVigente(memoria.csvTasas, memoria.csvTasasTs, HORAS_RESPALDO_TASAS) \u0026\u0026 tasasBuenas(memoria.csvTasas)){\n    csvT = String(memoria.csvTasas); respaldo.tasas = true;\n  } else return [salida(\u0027⚠️ No pude leer la hoja de tasas ahorita (Google no contestó). Prueba en un minuto.\u0027)];\n  CSV_DE_LA_HOJA = csvT;\n  const ok = await sincronizarGoogleSheets();\n  // si la app no pudo leerla, cargarPaises() daria las tasas de ejemplo de la app: eso NUNCA se manda\n  if (!ok) return [salida(\u0027⚠️ No pude leer la hoja de tasas ahorita. Prueba en un minuto.\u0027)];\n  const todosPaises = cargarPaises().filter(x =\u003e x.tasaProveedor \u003e 0 || x.tasaProveedorEnvio \u003e 0 || x.id === 9);   // igual que la app\n  const modos = p.modo === \u0027ambos\u0027 ? [\u0027mayor\u0027, \u0027detal\u0027] : [p.modo];\n  for (const m of modos){\n    let t = pizarra(todosPaises, m);\n    if (p.paises \u0026\u0026 p.paises.length){\n      const lineas = t.split(\u0027\\n\u0027);\n      const suyas = lineas.filter(l =\u003e l.indexOf(\u0027 ➔ \u0027) !== -1 \u0026\u0026 p.paises.some(k =\u003e normP(l).indexOf(\u0027*\u0027 + k + \u0027 (\u0027) !== -1));\n      if (!suyas.length){ salidas.push(salida(\u0027⚠️ No encontré \u0027 + p.paises.join(\u0027, \u0027) + \u0027 en la pizarra de tasas \u0027 + m.toUpperCase() + \u0027.\u0027)); continue; }\n      t = lineas.filter(l =\u003e l.indexOf(\u0027 ➔ \u0027) === -1 || suyas.indexOf(l) !== -1).join(\u0027\\n\u0027);\n    }\n    salidas.push(salida((modos.length \u003e 1 ? \u0027🏷️ *\u0027 + m.toUpperCase() + \u0027*\\n\\n\u0027 : \u0027\u0027) + t));\n  }\n  if (respaldo.tasas) salidas.push(salida(\u0027ℹ️ Google no contestó: son las tasas de la última copia buena de la hoja (de las últimas 3 h).\u0027));\n}\nreturn salidas;"
+                                     },
+                      "id":  "b7c6d5e4-0010-4a00-8a00-ctaarmar0001",
+                      "name":  "Armar Respuesta",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2160,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $json.jid, text: $json.texto, quoted: { key: { id: $json.msgId } } }) }}",
+                                         "options":  {
+                                                         "timeout":  60000,
+                                                         "batching":  {
+                                                                          "batch":  {
+                                                                                        "batchSize":  1,
+                                                                                        "batchInterval":  700
+                                                                                    }
+                                                                      }
+                                                     }
+                                     },
+                      "id":  "b7c6d5e4-0011-4a00-8a00-ctarespond01",
+                      "name":  "Responder en Avisos",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2400,
+                                       300
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  false,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ !!$json.error }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "b7c6d5e4-0012-4a00-8a00-ctafallocit1",
+                      "name":  "Fallo la Cita?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2640,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $(\u0027Armar Respuesta\u0027).item.json.jid, text: $(\u0027Armar Respuesta\u0027).item.json.texto }) }}",
+                                         "options":  {
+                                                         "timeout":  60000,
+                                                         "batching":  {
+                                                                          "batch":  {
+                                                                                        "batchSize":  1,
+                                                                                        "batchInterval":  700
+                                                                                    }
+                                                                      }
+                                                     }
+                                     },
+                      "id":  "b7c6d5e4-0013-4a00-8a00-ctasincita01",
+                      "name":  "Responder sin Cita",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2880,
+                                       120
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  false,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  }
+              ],
+    "connections":  {
+                        "Cuando lo Llama el Bot":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "¿Es Audio?",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "¿Es Audio?":  {
+                                           "main":  [
+                                                        [
+                                                            {
+                                                                "node":  "Descargar Audio",
+                                                                "type":  "main",
+                                                                "index":  0
+                                                            }
+                                                        ],
+                                                        [
+                                                            {
+                                                                "node":  "Entender Pedido",
+                                                                "type":  "main",
+                                                                "index":  0
+                                                            }
+                                                        ]
+                                                    ]
+                                       },
+                        "Descargar Audio":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Audio a Binario",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Audio a Binario":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Transcribir Audio",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Transcribir Audio":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Poner Texto del Audio",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Poner Texto del Audio":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Entender Pedido",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "Entender Pedido":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Consultar Tasas",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Consultar Tasas":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Consultar Cuentas",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Consultar Cuentas":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Armar Respuesta",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Armar Respuesta":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Responder en Avisos",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "Responder en Avisos":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Fallo la Cita?",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Fallo la Cita?":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Responder sin Cita",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ],
+                                                            [
+
+                                                            ]
+                                                        ]
+                                           }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "timezone":  "America/Guayaquil"
+                 }
+}

@@ -79,6 +79,13 @@ console.log('=== 2) ¿Es nuevo? (el historial del chat en Evolution) ===');
   chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: '.', texto: 'Hola, tienes cambio a Colombia?' }), vacio)[0].json.nuevo === true, 'pero "Hola, ¿tienes cambio a Colombia?" SÍ es un cliente nuevo');
   chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Cambios Ejemplo', texto: 'Necesito recibir pesos por Chile' }), vacio)[0].json.nuevo === true, '...y un negocio que pide un cambio también (no es una notificación)');
   chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Sabrina', texto: 'buenas, a cómo está el sol?' }), vacio)[0].json.nuevo === true, '...ni un nombre que contiene "sa" o "atm" dentro de otra palabra');
+  // (Kelvin, 16/12) guardado en los CONTACTOS del telefono (Evolution lo conoce desde que se conecto, 19/11) = conocido
+  const conContacto = fecha => Object.assign({}, vacio, { 'Buscar Contacto': [{ remoteJid: NUEVO_T, createdAt: fecha, isSaved: true }] });
+  const gc = correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Cliente Prueba', texto: 'Necesito recibir pesos por Chile' }), conContacto('2026-11-19T22:19:58.602Z'));
+  chk(gc[0].json.nuevo === false && /contactos/.test(JSON.parse(gc[0].json.guardar).motivo), 'un contacto guardado (Evolution lo conoce desde el 19/11) -> NO es nuevo');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, texto: 'Hola' }), conContacto(new Date(Date.now() - 2 * 86400000).toISOString()))[0].json.nuevo === false, 'un contacto que guardaste hace 2 dias (despues de conectar Evolution) -> NO es nuevo');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, texto: 'Hola, quiero cambiar' }), conContacto(new Date().toISOString()))[0].json.nuevo === true, 'un contacto que Evolution vio por primera vez HOY -> SÍ es nuevo');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, texto: 'Hola' }), Object.assign({}, vacio, { 'Buscar Contacto': [{ error: 'timeout' }] }))[0].json.nuevo === true, 'si Evolution no dice nada del contacto, decide el historial como antes');
 }
 
 console.log('');
