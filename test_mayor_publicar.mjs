@@ -2586,8 +2586,13 @@ console.log('=== RST CORREGIDO (Kelvin, 16/12, Julio E): mismo código con OTRO 
   chk(!r.envios.some(e => /lo anulamos/i.test(e.texto || '')), 'borrar despues el viejo que ya quedó anulado: no se le pregunta "¿Lo anulamos?"', '-> ' + JSON.stringify(r.envios.map(e => String(e.texto || '').slice(0, 60))));
 }
 
-console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 1 min de espera + menos gastos ===');
+console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera (17/12) + menos gastos ===');
 {
+  // (17/12) la espera es de 5 minutos: los cortes de a uno por minuto salen en UN solo mensaje
+  const esp = wf.nodes.find(x => x.name === 'Esperar 5 Minutos Cobros');
+  chk(!!esp && esp.parameters.amount === 5 && esp.parameters.unit === 'minutes', 'la espera antes del resumen a COBROS es de 5 minutos', JSON.stringify(esp && esp.parameters));
+  chk(((wf.connections['Guardar Tanda Cobros'] || {}).main || [[]])[0].some(x => x.node === 'Esperar 5 Minutos Cobros')
+      && ((wf.connections['Esperar 5 Minutos Cobros'] || {}).main || [[]])[0].some(x => x.node === 'Verificar Tanda Cobros'), '   ...entre Guardar Tanda y Verificar Tanda');
   const COBROS_JID = '120363000000000199@g.us';
   const runC = (nombre, inp, mapa) => new Function('$input', '$', code(nombre))(
     { all: () => (Array.isArray(inp) ? inp : [inp]).map(json => ({ json })), first: () => ({ json: Array.isArray(inp) ? inp[0] : inp }) },

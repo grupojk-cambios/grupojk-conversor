@@ -2063,7 +2063,7 @@ let VIG_PUB = [];
 try { VIG_PUB = $('Cobro de lo Publicado').all().map(i => i.json).filter(v => v && v.mensaje_id); } catch(e){ VIG_PUB = []; }
 const noCobrarVig = [];        // las publicaciones viejas que pasan a 'verificar' en vigilancia_rst_mayor ("Armar No Cobrar")
 const montosVig = [];          // montos citados en grupos de banco para actualizar resumen en vigilancia_rst_mayor (16/12)
-let consolidadoCobros = null;  // (Kelvin, 16/12) corte/cierre de banco para el resumen consolidado en COBROS tras 1 min
+let consolidadoCobros = null;  // (Kelvin, 16/12) corte/cierre de banco para el resumen consolidado en COBROS (5 min sin cortes nuevos, 17/12)
 function nombreBancoBonito(nom){
   const q = quitar(String(nom || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   if (/pichincha/.test(q)) return 'Pichincha';
@@ -3450,7 +3450,7 @@ if (anulaciones.length && salida.length) salida[0].json.anulaciones = anulacione
 if (noCobrarVig.length && salida.length) salida[0].json.noCobrar = noCobrarVig;
 // y los montos citados en grupos de banco (16/12): actualizan resumen en vigilancia_rst_mayor ("Armar Monto Vig" -> "Actualizar Monto Vig")
 if (montosVig.length && salida.length) salida[0].json.montosVig = montosVig;
-// y el corte/cierre para el resumen consolidado en COBROS tras 1 minuto (16/12)
+// y el corte/cierre para el resumen consolidado en COBROS tras 5 minutos sin cortes nuevos (16/12; 17/12 era 1 minuto)
 if (consolidadoCobros && salida.length) salida[0].json.consolidadoCobros = consolidadoCobros;
 return salida;
 '@
@@ -3687,7 +3687,7 @@ for (const it of $input.all()){
 return out;
 '@
 $armarConsolidadoCode = @'
-// (Kelvin, 16/12) Extrae el corte/cierre de banco para acumularlo en la tanda de COBROS (1 minuto de espera).
+// (Kelvin, 16/12) Extrae el corte/cierre de banco para acumularlo en la tanda de COBROS (5 minutos de espera).
 for (const it of $input.all()){
   const c = (it.json || {}).consolidadoCobros;
   if (c && c.cobros_jid && c.banco && c.token) return [{ json: c }];
@@ -3696,7 +3696,9 @@ return [];
 '@
 $agregarTandaCobrosCode = @'
 // (Kelvin, 16/12) Acumula los cortes/cierres de bancos hechos en el momento en Redis ("consolidadoCobros:tanda").
-// Cada corte nuevo renueva el token: asi solo la ULTIMA ejecucion (1 minuto despues del ultimo corte) envia el resumen a COBROS.
+// Cada corte nuevo renueva el token: asi solo la ULTIMA ejecucion (5 minutos despues del ultimo corte) envia el resumen a COBROS.
+// (17/12) Era 1 minuto: las operadoras hicieron los cortes de a uno por minuto (14:30, 14:31, 14:32, 14:34) y salieron 4 mensajes.
+// Kelvin quiere UNO solo con todos los bancos.
 const c = $('Armar Consolidado').first().json || {};
 let prev = null;
 try {
@@ -3713,7 +3715,7 @@ const tanda = { dia: c.dia, tipo: c.tipo, cobros_jid: c.cobros_jid, hora: c.hora
 return [{ json: { clave: 'consolidadoCobros:tanda', valor: JSON.stringify(tanda), ttl: 3600, token: c.token, cobros_jid: c.cobros_jid, dia: c.dia, tipo: c.tipo } }];
 '@
 $armarResumenCobrosCode = @'
-// (Kelvin, 16/12) Despues de 1 minuto sin cortes nuevos: arma el mensaje consolidado para COBROS
+// (Kelvin, 16/12) Despues de 5 minutos sin cortes nuevos (17/12; antes 1): arma el mensaje consolidado para COBROS
 // con cada banco en una linea, menos los gastos de COBROS, y el total neto.
 const mi = $('Agregar a Tanda Cobros').first().json || {};
 let tanda = null;
@@ -4379,7 +4381,7 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
   [ordered]@{
-    # (16/12) Consolidado de cortes/cierres de bancos hacia COBROS tras 1 minuto de espera sin nuevos cortes.
+    # (16/12) Consolidado de cortes/cierres de bancos hacia COBROS tras 5 minutos sin nuevos cortes (17/12; antes 1 minuto).
     parameters = @{ jsCode = $armarConsolidadoCode }
     id = 'c1d2e3f4-0070-4b00-8b00-mayor0000070'; name = 'Armar Consolidado'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-1080)
   },
@@ -4398,8 +4400,8 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
-    parameters = @{ amount = 1; unit = 'minutes' }
-    id = 'c1d2e3f4-0074-4b00-8b00-mayor0000074'; name = 'Esperar 1 Minuto Cobros'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(4312,-1080)
+    parameters = @{ amount = 5; unit = 'minutes' }
+    id = 'c1d2e3f4-0074-4b00-8b00-mayor0000074'; name = 'Esperar 5 Minutos Cobros'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(4312,-1080)
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = 'consolidadoCobros:tanda'; keyType = 'string'; propertyName = 'tanda'; options = @{} }
@@ -4637,8 +4639,8 @@ $connections = [ordered]@{
   'Armar Consolidado'      = @{ main = @( ,@( @{ node='Leer Tanda Cobros'; type='main'; index=0 } ) ) }
   'Leer Tanda Cobros'      = @{ main = @( ,@( @{ node='Agregar a Tanda Cobros'; type='main'; index=0 } ) ) }
   'Agregar a Tanda Cobros' = @{ main = @( ,@( @{ node='Guardar Tanda Cobros'; type='main'; index=0 } ) ) }
-  'Guardar Tanda Cobros'   = @{ main = @( ,@( @{ node='Esperar 1 Minuto Cobros'; type='main'; index=0 } ) ) }
-  'Esperar 1 Minuto Cobros'= @{ main = @( ,@( @{ node='Verificar Tanda Cobros'; type='main'; index=0 } ) ) }
+  'Guardar Tanda Cobros'   = @{ main = @( ,@( @{ node='Esperar 5 Minutos Cobros'; type='main'; index=0 } ) ) }
+  'Esperar 5 Minutos Cobros'= @{ main = @( ,@( @{ node='Verificar Tanda Cobros'; type='main'; index=0 } ) ) }
   'Verificar Tanda Cobros' = @{ main = @( ,@( @{ node='Leer Gastos Cobros'; type='main'; index=0 } ) ) }
   'Leer Gastos Cobros'     = @{ main = @( ,@( @{ node='Leer Ultimo Consolidado'; type='main'; index=0 } ) ) }
   'Leer Ultimo Consolidado'= @{ main = @( ,@( @{ node='Armar Resumen Cobros'; type='main'; index=0 } ) ) }
