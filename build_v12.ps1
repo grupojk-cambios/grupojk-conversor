@@ -1671,9 +1671,11 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   const ctxC = dat.contextInfo || (mC.extendedTextMessage && mC.extendedTextMessage.contextInfo) || (mC.audioMessage && mC.audioMessage.contextInfo) || {};
   const audioC = mC.audioMessage || null;
   const tC = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const pideC = texto ? (texto.length <= 150 && (
-    /\b(cuentas?|ctas?|tasas?|pizarra|cotiz\w*|cambio|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega)|a\s+como\s+(?:esta|va|pagan|sale)|mayor|detal|vip|rst)\b/.test(tC)
+  // (17/12) hasta 300 letras y con gentilicios, monedas y ciudades: "si te doy pesos colombianos para que me caigan 550$ en Merida..."
+  const pideC = texto ? (texto.length <= 300 && (
+    /\b(cuentas?|ctas?|tasas?|pizarra|cotiz\w*|cambio|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega|cae|caen|queda|quedan)|cuanto\s+(?:te|le|les|me|nos)\s+(?:doy|damos|cae|caen|llega|llegan|queda|quedan|sale|salen|dan)|a\s+como\s+(?:esta|va|pagan|sale)|(?:que|cual|cuanta)\s+cantidad|para\s+que\s+(?:me\s+|le\s+|les\s+|nos\s+)?(?:recib|lleg|caig)\w*|mayor|detal|vip|rst)\b/.test(tC)
     || /\b(ecuador|peru|colombia|venezuela|vzla|argentina|uruguay|chile|paraguay|brasil|brazil|bolivia|panama|nicaragua|honduras|guatemala|cuba|mexico|costa rica|dominicana|zelle|europa|euros?|usdt|billetera)\b/.test(tC)
+    || /\b(ecuatorian|peruan|colombian|venezolan|argentin|chilen|brasilen|mexican)[oa]s?\b|\b(cop|soles|bolivares|efectivo|merida|caracas|maracaibo|valencia|barquisimeto|maracay)\b/.test(tC)
     || /^\s*(?:y\s+)?\$?\s*\d[\d.,]*\s*(?:\$|usd|bs|cop|pen|eur|k)?\s*\??\s*$/.test(tC)
   )) : !!audioC;
   if (!ctxC.stanzaId && pideC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, 300), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];

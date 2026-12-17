@@ -72,7 +72,10 @@ console.log('=== 1) El bot principal: a quien le pasa "Avisos: pasar cuentas y t
   chk(!filtrar({ jid: GCLI }).some(x => x.accionPausa === 'cuentas'), 'en OTRO grupo -> nada');
   chk(!filtrar({ jid: '593990000511@s.whatsapp.net', fromMe: false }).some(x => x.accionPausa === 'cuentas'), 'por privado -> nada (sigue el detal de siempre)');
   chk(!filtrar({ message: { conversation: 'ya le pase el comprobante al cliente' } }).some(x => x.accionPausa === 'cuentas'), 'un texto sin "cuenta" ni "tasa" -> nada (ni se llama al workflow)');
-  chk(!filtrar({ message: { conversation: 'cuenta ' + 'x'.repeat(200) } }).some(x => x.accionPausa === 'cuentas'), 'un texto largo -> nada');
+  chk(!filtrar({ message: { conversation: 'cuenta ' + 'x'.repeat(300) } }).some(x => x.accionPausa === 'cuentas'), 'un texto de mas de 300 letras -> nada');
+  const larga = filtrar({ message: { conversation: 'si te doy pesos colombianos para que me caigan 300$ aquí en Mérida q cantidad hay q darte en cop' } });
+  chk(larga[0] && larga[0].accionPausa === 'cuentas', 'una cotizacion larga sin "tasa" (pesos colombianos, Mérida, cop) -> "cuentas" (17/12)', JSON.stringify(larga));
+  chk(!filtrar({ message: { conversation: 'mañana hablamos con el cliente nuevo' } }).some(x => x.accionPausa === 'cuentas'), '   ...una charla sin nada de eso -> nada');
   const cit = filtrar({ message: { extendedTextMessage: { text: 'cuenta Ecuador' } }, contextInfo: { stanzaId: 'AVISO9', quotedMessage: { conversation: 'algo' } } });
   chk(!cit.some(x => x.accionPausa === 'cuentas'), 'citando un mensaje -> no es un pedido (eso es aprender o la entrega)', JSON.stringify(cit));
   const apagado = new Function('$input', '$', code.replace('const CUENTAS_AVISOS = true;', 'const CUENTAS_AVISOS = false;'));
@@ -126,6 +129,25 @@ console.log('=== 2) "Entender Pedido": que es un pedido y que no ===');
   chk((await ent('Pásame la pizarra del mayor, por favor.', true) || {}).modo === 'mayor', 'audio: "Pásame la pizarra del mayor, por favor." -> pizarra mayor');
   chk(!(await ent('Oye, recuérdame mañana revisar las cuentas de los clientes que deben', true)), 'audio que no es un pedido -> se calla');
   chk(!(await ent('', true)), 'audio que no se pudo transcribir (vacio) -> se calla');
+
+  // Frases largas, como se le escribe a un cliente (17/12: Kelvin pidio una cotizacion larga y el bot se callo)
+  const larga = await ent('Dame tasa al mayor \n\nSi te doy pesos colombianos para que me caigan 300$ aquí en Mérida q cantidad hay q darte en cop');
+  chk(larga && larga.pedido === 'cotizar' && JSON.stringify(larga.paises) === '["colombia","venezuela"]' && larga.modo === 'mayor' && larga.monto === 300
+      && larga.inversa === true && larga.montoUsd === true && larga.ciudad === 'merida',
+      '"Dame tasa al mayor... pesos colombianos para que me caigan 300$ en Mérida..." -> cotiza Colombia -> Venezuela (lo que llega)', JSON.stringify(larga));
+  const bs = await ent('cuanto son 200 mil pesos colombianos en bs');
+  chk(bs && bs.pedido === 'cotizar' && JSON.stringify(bs.paises) === '["colombia","venezuela"]' && bs.monto === 200000 && bs.inversa === false && bs.montoUsd === false,
+      '"cuanto son 200 mil pesos colombianos en bs" -> cotiza al derecho Colombia -> Venezuela', JSON.stringify(bs));
+  const rec = await ent('cuanto reciben si mando 100$ de Ecuador a Colombia');
+  chk(rec && rec.pedido === 'cotizar' && rec.inversa === false && rec.monto === 100, '"cuanto reciben si mando 100$..." -> al derecho (el monto es lo que se envia)', JSON.stringify(rec));
+  const soles = await ent('tasa en soles mayor');
+  chk(soles && soles.pedido === 'tasa_par' && JSON.stringify(soles.paises) === '["peru"]' && soles.modo === 'mayor', '"tasa en soles mayor" -> tasa Perú mayor', JSON.stringify(soles));
+  const ef = await ent('para que reciban 200 dolares en efectivo en Caracas cuanto hay que darte desde Ecuador');
+  chk(ef && ef.pedido === 'cotizar' && ef.efectivo === true && ef.inversa === true && ef.ciudad === 'caracas', '"para que reciban 200 dolares en efectivo en Caracas..." -> efectivo, inversa, Caracas', JSON.stringify(ef));
+  for (const t of ['el de Mérida mandó 100$', 'la tasa de hoy está buenísima, el cliente de Mérida quedó contento con los 300$ que le llegaron ayer en la tarde',
+                   'mañana el cliente colombiano manda la plata para Valencia']){
+    chk(!(await ent(t)), '"' + t.slice(0, 60) + '" -> se calla (comentario, no pedido)');
+  }
 }
 
 console.log('');
@@ -238,6 +260,20 @@ console.log('=== 3b) "Armar Respuesta": tasas = la Pizarra Global de la app ==='
   const cotInv = await resp({ pedido: 'cotizar', paises: ['ecuador', 'colombia'], modo: 'mayor', monto: 500000, inversa: true }, { ahora: MIE });
   chk(cotInv.length === 1 && cotInv[0].texto.includes('Para recibir:') && cotInv[0].texto.includes(app.formatearMonto(envApp, 'USD') + ' USD'),
       'cotizacion inversa en MAYOR -> calcula exacto cuanto enviar', JSON.stringify(cotInv));
+  // Venezuela en EFECTIVO: "para que me caigan 300$ en Mérida" desde Colombia (17/12)
+  const evApp = todos.find(x => x.nombre === 'Merida-Efectivo Venezuela'), veApp = todos.find(x => x.nombre === 'Venezuela');
+  const envEf = app.calcularConversionInversa(coApp, evApp, 300, todos, 'mayor');
+  const cotEf = await resp({ pedido: 'cotizar', paises: ['colombia', 'venezuela'], modo: 'mayor', monto: 300, inversa: true, montoUsd: true, ciudad: 'merida' }, { ahora: MIE });
+  chk(cotEf.length === 1 && cotEf[0].texto.includes('Colombia ➔ Merida-Efectivo Venezuela') && cotEf[0].texto.includes('Para recibir: *300.00 USD*')
+      && cotEf[0].texto.includes('Debes enviar: *' + app.formatearMonto(envEf, 'COP') + ' COP*'),
+      '"...me caigan 300$ en Mérida" desde Colombia -> efectivo Mérida, cuántos COP (igual que la app)', JSON.stringify(cotEf));
+  chk(cotEf[0] && /Tasa: 1 USD = [\d.,]+ COP/.test(cotEf[0].texto), '   ...la tasa al derecho de leer: 1 USD = X COP', cotEf[0] && cotEf[0].texto);
+  const recVe = app.calcularConversion(ecApp, veApp, 100, todos, 'detal');
+  const cotVe = await resp({ pedido: 'cotizar', paises: ['ecuador', 'venezuela'], modo: '', monto: 100, inversa: false, montoUsd: true }, { ahora: MIE });
+  chk(cotVe.length === 1 && cotVe[0].texto.includes('Ecuador ➔ Venezuela*') && cotVe[0].texto.includes(app.formatearMonto(recVe, 'VES') + ' VES') && !/Efectivo/.test(cotVe[0].texto),
+      '"100$ Ecuador a Venezuela" -> bolívares (los $ son de Ecuador, no es efectivo)', JSON.stringify(cotVe));
+  const parEf = await resp({ pedido: 'tasa_par', paises: ['venezuela'], modo: 'mayor', efectivo: true }, { ahora: MIE });
+  chk(parEf.length === 1 && parEf[0].texto.includes('Ecuador ➔ Merida-Efectivo Venezuela'), '"tasa Venezuela efectivo mayor" -> la fila de efectivo', JSON.stringify(parEf));
   const am = await resp({ pedido: 'pizarra', paises: [], modo: 'ambos' }, { ahora: MIE });
   chk(am.length === 2 && /^🏷️ \*MAYOR\*/.test(am[0].texto) && /^🏷️ \*DETAL\*/.test(am[1].texto), '"pizarra mayor y detal" -> 2 mensajes con su etiqueta');
   const caida = await resp({ pedido: 'pizarra', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '' });

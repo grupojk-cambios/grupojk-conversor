@@ -123,32 +123,45 @@ try { if (typeof $getWorkflowStaticData === 'function') memoria = $getWorkflowSt
 const ahora = Date.now();
 const ctxPrev = (memoria.ctxAvisos && (ahora - (memoria.ctxAvisos.ts || 0)) <= 10 * 60000) ? memoria.ctxAvisos : null;
 
-const n = texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9.,$\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+const n = texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9.,$\s]+/g, ' ').replace(/\s+/g, ' ').trim()
+  .replace(/(^|\s)q(?=\s|$)/g, '$1que');   // "q cantidad hay q darte" (17/12)
 const nPal = n.replace(/[.,$]/g, ' ').replace(/\s+/g, ' ').trim();
 // un comentario SOBRE una cuenta o una tasa no es un pedido ("la cuenta de Ecuador esta mala", "subio la tasa")
 if (/\b(mala|malo|mal|error|errad[ao]s?|equivocad[ao]s?|sirven?|bloquead[ao]s?|cerrad[ao]s?|cambia|cambiar|cambien|cambiala|actualiza\w*|quita\w*|borra\w*|elimina\w*|subio|subieron|bajo|bajaron|sube|baja|ya no)\b/.test(nPal)) return [];
 
 // paises en el ORDEN en que aparecen en el texto (asi "Ecuador a Colombia" != "Colombia a Ecuador")
+// [canon, nombres del pais (fuertes), otras pistas (debiles: gentilicio, moneda, ciudad)] (17/12: "pesos colombianos", "en cop", "aqui en Merida")
+// Las debiles solo cuentan si ademas piden tasa o cotizacion ("el de Merida mando 100$" no es un pedido).
+const CIUDADES_VE = ['merida', 'el vigia', 'caracas', 'valencia', 'puerto cabello', 'maracay', 'barquisimeto', 'punto fijo', 'valera',
+  'maracaibo', 'puerto la cruz', 'el tigre', 'guanare', 'acarigua', 'san cristobal', 'barinas', 'maturin', 'cumana', 'puerto ordaz',
+  'ciudad bolivar', 'los teques', 'san felipe', 'carabobo', 'zulia', 'anzoategui', 'portuguesa', 'apure', 'tachira', 'nueva esparta'];
 const PAISES = [
-  ['costa rica', ['costa rica']], ['republica dominicana', ['republica dominicana', 'dominicana']],
-  ['ecuador', ['ecuador']], ['peru', ['peru']], ['colombia', ['colombia']], ['venezuela', ['venezuela', 'vzla']],
-  ['argentina', ['argentina']], ['uruguay', ['uruguay']], ['chile', ['chile']], ['paraguay', ['paraguay']], ['brasil', ['brasil', 'brazil']],
-  ['bolivia', ['bolivia']], ['panama', ['panama']], ['nicaragua', ['nicaragua']], ['honduras', ['honduras']], ['guatemala', ['guatemala']],
-  ['cuba', ['cuba']], ['mexico', ['mexico']], ['zelle', ['zelle']], ['europa', ['europa', 'euro', 'euros']], ['usdt', ['usdt']], ['billetera', ['billetera']]
+  ['costa rica', ['costa rica'], []], ['republica dominicana', ['republica dominicana', 'dominicana'], []],
+  ['ecuador', ['ecuador'], ['ecuatoriano', 'ecuatorianos']], ['peru', ['peru'], ['peruano', 'peruanos', 'soles', 'pen']],
+  ['colombia', ['colombia'], ['colombiano', 'colombianos', 'cop']],
+  ['venezuela', ['venezuela', 'vzla'], ['venezolano', 'venezolanos', 'bs', 'bolivares', 'bolivar'].concat(CIUDADES_VE)],
+  ['argentina', ['argentina'], ['argentino', 'argentinos', 'ars']], ['uruguay', ['uruguay'], []], ['chile', ['chile'], ['chileno', 'chilenos', 'clp']],
+  ['paraguay', ['paraguay'], []], ['brasil', ['brasil', 'brazil'], ['brasileno', 'brasilenos', 'brl']],
+  ['bolivia', ['bolivia'], []], ['panama', ['panama'], []], ['nicaragua', ['nicaragua'], []], ['honduras', ['honduras'], []], ['guatemala', ['guatemala'], []],
+  ['cuba', ['cuba'], []], ['mexico', ['mexico'], ['mexicano', 'mexicanos', 'mxn']], ['zelle', ['zelle'], []], ['europa', ['europa', 'euro', 'euros'], []],
+  ['usdt', ['usdt'], []], ['billetera', ['billetera'], []]
 ];
 const encontrados = [];
 let resto = ' ' + nPal + ' ';
-for (const [canon, alias] of PAISES){
-  let bestPos = -1;
-  for (const a of alias){
+for (const [canon, fuertes, debiles] of PAISES){
+  let bestPos = -1, fuerte = false;
+  for (const a of fuertes.concat(debiles)){
     const idx = (' ' + nPal + ' ').indexOf(' ' + a + ' ');
     if (idx !== -1 && (bestPos === -1 || idx < bestPos)) bestPos = idx;
+    if (idx !== -1 && fuertes.indexOf(a) !== -1) fuerte = true;
     while (resto.indexOf(' ' + a + ' ') !== -1) resto = resto.replace(' ' + a + ' ', ' ');
   }
-  if (bestPos !== -1) encontrados.push({ canon, pos: bestPos });
+  if (bestPos !== -1) encontrados.push({ canon, pos: bestPos, fuerte });
 }
 encontrados.sort((a, b) => a.pos - b.pos);
 const paises = encontrados.map(x => x.canon);
+const hayPaisFuerte = encontrados.some(x => x.fuerte);
+const ciudad = CIUDADES_VE.find(c => (' ' + nPal + ' ').indexOf(' ' + c + ' ') !== -1) || '';
 
 // monto numerico (ej: "100$", "$100", "500 mil", "500.000", "200")
 const parseMonto = raw => {
@@ -162,10 +175,17 @@ const parseMonto = raw => {
 };
 let monto = null;
 const mMil = n.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:mil|k)\b/);
+const mMillon = n.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:millones|millon|palos?|mm)\b/);   // "2 millones", "1,5 palos" (17/12)
 const mNum = n.match(/(?:\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b|pesos?\b|soles?\b|bs\b|bolivares?\b|euros?\b|eur\b|reales?\b|usdt\b)|(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,]))/);
-if (mMil) monto = parseFloat(mMil[1].replace(',', '.')) * 1000;
+if (mMillon) monto = parseFloat(mMillon[1].replace(',', '.')) * 1000000;
+else if (mMil) monto = parseFloat(mMil[1].replace(',', '.')) * 1000;
 else if (mNum) monto = parseMonto(mNum[1] || mNum[2] || mNum[3]);
-const esInversa = /\b(recib[ae]n?|llegu[en]+|entregar|para que recib|cuanto (?:debo|tengo que|hay que|se) (?:enviar|mandar|depositar|pagar))\b/.test(nPal);
+// "para que reciban/lleguen/caigan 500 mil", "cuanto debo enviar", "que cantidad hay que darte" = el monto es lo que LLEGA.
+// "cuanto reciben" (sin "para que") es al derecho: el monto es lo que se envia.
+const esInversa = /\b(recib[ai]n?|llegu[en]+|caigan?|entregar|para que (?:me |le |les |nos )?(?:recib|lleg|caig|entreg)\w*|cuanto (?:debo|tengo que|hay que|se) (?:enviar|mandar|depositar|pagar|dar\w*)|(?:que|cual|cuanta) cantidad|cuanto (?:te|le|les) (?:doy|damos|tengo que dar|hay que dar))\b/.test(nPal);
+// el monto viene en dolares ("550$", "$550", "550 usd", "550 dolares"): si ese lado es Venezuela, son dolares en EFECTIVO (en Bs no puede ser)
+const montoUsd = /(?:\$\s*\d|\d[\d.,]*\s*(?:\$|usd\b|dolares?\b|verdes?\b))/.test(n);
+const pideEfectivo = /\b(efectivo|cash|fisico|billetes?)\b/.test(nPal);
 const esReciboSolo = paises.length === 1 && (/\b(recibo|recibir)\b/.test(nPal) || (/\b(de|desde)\s+/.test(nPal) && !/\b(a|para|hacia)\s+/.test(nPal) && new RegExp('\\b(?:de|desde)\\s+' + paises[0]).test(nPal) && !/\b(tasa|tasas|cuenta|cuentas)\s+de\b/.test(nPal)));
 
 const CUENTA = ['cuenta', 'cuentas', 'cta', 'ctas'];
@@ -180,7 +200,10 @@ const RELLENO = ('hola buenas buenos buen dia dias tardes noches por favor porfa
   + 'cuales es son tienes tiene tenemos hay ahi ahora rapido urgente nueva nuevo deposito depositar depositen transferir '
   + 'transferencia recibir reciban recibe llega lleguen entregar pagar pago cliente clienta mi su tu esa ese esta este ok oye mira '
   + 'cotiza cotizame cotizar cuanto salen sale cuesta dan a como esta va pagan usd dolares dolar pesos peso soles sol bs bolivares bolivar '
-  + 'reales real mil k debo tengo que si todas todos lista completa').split(' ');
+  + 'reales real mil k debo tengo que si todas todos lista completa '
+  + 'doy damos darte darle darles cantidad cuanta aqui aca alla alli caiga caigan caer llegue lleguen llegan reciba reciban '
+  + 'efectivo cash fisico billete billetes mano seria serian tendria tendrias quiere quieren quisiera monto total equivale '
+  + 'enviarte mandarte depositarte pasarte cuantos cuantas mas menos millones millon palos palo mm cae caen queda quedan').split(' ');
 
 let hayCuenta = false, hayTasa = false, hayPizarra = false, modo = '';
 const sobra = [];
@@ -196,9 +219,14 @@ for (const w of resto.trim().split(' ').filter(Boolean)){
   else if (RELLENO.indexOf(w) === -1) sobra.push(w);
 }
 if (/\b(todas\s+las\s+tasas|lista\s+de\s+tasas)\b/.test(nPal)) hayPizarra = true;
-const hayIntencionCotizar = /\b(cotiz\w*|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega)|a\s+como\s+(?:esta|va|pagan|sale))\b/.test(nPal);
+const hayIntencionCotizar = /\b(cotiz\w*|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega|cae|caen|queda|quedan)|cuanto\s+(?:te|le|les|me|nos)\s+(?:doy|damos|cae|caen|llega|llegan|queda|quedan|sale|salen|dan)|a\s+como\s+(?:esta|va|pagan|sale)|(?:que|cual|cuanta)\s+cantidad|para\s+que\s+(?:me\s+|le\s+|les\s+|nos\s+)?(?:recib|lleg|caig)\w*)\b/.test(nPal);
+// pedido completo (pide tasa/cotizacion + pais + monto): se le aguanta una frase larga, como se la escribiria a un cliente (17/12)
+// ...pero solo si de verdad PIDE algo (pregunta, "dame", "cuanto"...): "la tasa de hoy esta buena, el de Merida quedo contento con los 300$" es un comentario
+const pideAlgo = /\?/.test(texto) || /\b(dame|damela|pasame|pasa|mandame|enviame|regalame|cotiz\w*|cuanto|cuanta|cual|cantidad|necesito|quiero|ocupo|puedes|podrias|dime|decime)\b/.test(nPal);
+const pedidoCompleto = (hayTasa || hayIntencionCotizar) && paises.length >= 1 && monto !== null && pideAlgo;
 
-const base = { msgId: String(e.msgId || ''), jid: String(e.jid || '__GRUPO_AVISOS__'), texto, audio, quien: String(e.quien || '') };
+const base = { msgId: String(e.msgId || ''), jid: String(e.jid || '__GRUPO_AVISOS__'), texto, audio, quien: String(e.quien || ''),
+  efectivo: pideEfectivo, montoUsd, ciudad };
 const pregunta = (t, ctxNuevo) => {
   if (ctxNuevo) memoria.ctxAvisos = Object.assign({ ts: ahora }, ctxNuevo);
   return [{ json: Object.assign({}, base, { pedido: 'preguntar', pregunta: t }) }];
@@ -233,14 +261,18 @@ if (esSoloSeguimiento){
   if (!paisesFinal.length){
     return pregunta('¿De qué país a qué país? Ej.: *Ecuador a Colombia* o *100$ a Venezuela*.', { esperando: 'pais', modo: modoFinal, monto: montoFinal, inversa: invFinal });
   }
-  memoria.ctxAvisos = { ts: ahora, paises: paisesFinal, modo: modoFinal, monto: montoFinal, inversa: invFinal, reciboSolo: esReciboSolo };
-  return [{ json: Object.assign({}, base, { pedido: montoFinal ? 'cotizar' : 'tasa_par', paises: paisesFinal, modo: modoFinal, monto: montoFinal, inversa: invFinal, reciboSolo: esReciboSolo }) }];
+  const efFinal = pideEfectivo || (!paises.length && !!ctxPrev.efectivo);
+  const usdFinal = monto !== null ? montoUsd : !!ctxPrev.montoUsd;
+  const ciudadFinal = ciudad || (!paises.length ? (ctxPrev.ciudad || '') : '');
+  memoria.ctxAvisos = { ts: ahora, paises: paisesFinal, modo: modoFinal, monto: montoFinal, inversa: invFinal, reciboSolo: esReciboSolo, efectivo: efFinal, montoUsd: usdFinal, ciudad: ciudadFinal };
+  return [{ json: Object.assign({}, base, { pedido: montoFinal ? 'cotizar' : 'tasa_par', paises: paisesFinal, modo: modoFinal, monto: montoFinal, inversa: invFinal, reciboSolo: esReciboSolo,
+    efectivo: efFinal, montoUsd: usdFinal, ciudad: ciudadFinal }) }];
 }
 
 // 4) CONSULTA DE TASA O COTIZACION (como un cliente, sabiendo que es admin)
-const esConsultaTasa = hayTasa || hayIntencionCotizar || (paises.length >= 1 && monto !== null);
+const esConsultaTasa = hayTasa || hayIntencionCotizar || (hayPaisFuerte && monto !== null);
 if (!esConsultaTasa) return [];
-if (sobra.length > (audio ? 5 : 2)) return [];
+if (sobra.length > (pedidoCompleto ? (audio ? 15 : 12) : (audio ? 5 : 2))) return [];
 
 if (!paises.length){
   // Sin pais -> preguntar igual que a un cliente (nunca soltar la pizarra entera)
@@ -250,7 +282,7 @@ if (!paises.length){
   return pregunta(msgPreg, { esperando: 'pais', modo, monto, inversa: esInversa });
 }
 
-memoria.ctxAvisos = { ts: ahora, paises, modo, monto, inversa: esInversa, reciboSolo: esReciboSolo };
+memoria.ctxAvisos = { ts: ahora, paises, modo, monto, inversa: esInversa, reciboSolo: esReciboSolo, efectivo: pideEfectivo, montoUsd, ciudad };
 return [{ json: Object.assign({}, base, { pedido: monto ? 'cotizar' : 'tasa_par', paises, modo, monto, inversa: esInversa, reciboSolo: esReciboSolo }) }];
 '@
 $entenderCode = $entenderCode.Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
@@ -363,7 +395,20 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
       if (p.reciboSolo){ origCanon = listaP[0]; destCanon = 'ecuador'; }
       else { origCanon = 'ecuador'; destCanon = listaP[0]; }
     }
-    const orig = buscarPais(origCanon), dest = buscarPais(destCanon);
+    let orig = buscarPais(origCanon), dest = buscarPais(destCanon);
+    // Venezuela en EFECTIVO (dolares en mano): si lo dicen ("efectivo") o si el monto en $ es de ese lado
+    // ("para que me caigan 550$ en Merida": lo que llega son dolares). Fila de la hoja de esa ciudad; sin ciudad, la primera.
+    const buscarEfectivo = ciudad => {
+      const filas = todosPaises.filter(x => /efectivo ven/.test(normP(x.nombre)));
+      const c = normP(ciudad);
+      return (c && filas.find(x => normP(x.nombre).split('-')[0].trim() === c || normP(x.ciudades).split(',').some(z => normP(z).indexOf(c) === 0)))
+          || (c && filas.find(x => normP(x.nombre).indexOf(c) !== -1 || normP(x.ciudades).indexOf(c) !== -1))
+          || filas[0] || null;
+    };
+    const efDest = destCanon === 'venezuela' && (p.efectivo || (p.inversa && p.montoUsd));
+    const efOrig = origCanon === 'venezuela' && (p.efectivo || (!p.inversa && p.montoUsd));
+    if (efDest){ const ev = buscarEfectivo(p.ciudad); if (ev) dest = ev; }
+    else if (efOrig){ const ev = buscarEfectivo(p.ciudad); if (ev) orig = ev; }
     if (!orig || !dest){
       salidas.push(salida('⚠️ No encontré ' + (!orig ? origCanon : destCanon) + ' en la hoja de tasas.'));
     } else if (orig.nombre === dest.nombre){
@@ -386,6 +431,9 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
       const modoBase = (p.modo && p.modo !== 'ambos') ? p.modo : 'detal';
       const modosCot = p.modo === 'ambos' ? ['detal', 'mayor'] : [modoBase];
       const lineas = [];
+      const lineaTasa = t => (t < 0.01)   // con 2 decimales se veria 0.00 (COP -> $): al reves, 1 USD = 4.000 COP
+        ? 'Tasa: 1 ' + dest.codigo + ' = ' + formatearTasa(1 / t) + ' ' + orig.codigo
+        : 'Tasa: 1 ' + orig.codigo + ' = ' + formatearTasa(t) + ' ' + dest.codigo;
       for (const m of modosCot){
         const t = tasaPar(orig, dest, m);
         if (p.inversa){
@@ -393,13 +441,13 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
           lineas.push('💱 *' + orig.nombre + ' ➔ ' + dest.nombre + '* (' + labelModo(m) + ')');
           lineas.push('Para recibir: *' + fmtCant(monto, dest) + '*');
           lineas.push('Debes enviar: *' + fmtCant(env, orig) + '*');
-          if (t > 0) lineas.push('Tasa: 1 ' + orig.codigo + ' = ' + formatearTasa(t) + ' ' + dest.codigo);
+          if (t > 0) lineas.push(lineaTasa(t));
         } else {
           const rec = calcularConversion(orig, dest, monto, todosPaises, m);
           lineas.push('💱 *' + orig.nombre + ' ➔ ' + dest.nombre + '* (' + labelModo(m) + ')');
           lineas.push('Envías: *' + fmtCant(monto, orig) + '*');
           lineas.push('Reciben: *' + fmtCant(rec, dest) + '*');
-          if (t > 0) lineas.push('Tasa: 1 ' + orig.codigo + ' = ' + formatearTasa(t) + ' ' + dest.codigo);
+          if (t > 0) lineas.push(lineaTasa(t));
         }
         if (modosCot.length > 1) lineas.push('');
       }
@@ -431,6 +479,7 @@ $nota = @'
 **Para qué sirve:** en el grupo de avisos ("Notificaciones Clientes") cualquiera del grupo le pide al bot, SIN citar nada, por texto o por audio:
 - **cuenta Ecuador** (o Perú, Colombia, Venezuela...): la cuenta del día. Si la de detal y la de mayor son distintas, manda las dos. Con **cuenta Ecuador mayor** / **detal** manda solo esa.
 - **tasas mayor** / **tasas detal**: la Pizarra Global de la app. **tasa Colombia mayor**: solo ese país.
+- **Cotizar** como se le escribiría a un cliente: "100$ Ecuador a Colombia", o largo: "Dame tasa al mayor, si te doy pesos colombianos para que me caigan 550$ en Mérida cuánto es en cop". Entiende gentilicios ("colombianos"), monedas ("cop", "soles", "bs") y ciudades de Venezuela. Dólares que llegan (o salen) en Venezuela = **efectivo** de esa ciudad.
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
