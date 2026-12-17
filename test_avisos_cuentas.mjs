@@ -91,11 +91,13 @@ console.log('=== 2) "Entender Pedido": que es un pedido y que no ===');
     ['Cuenta Colombia detal?', { pedido: 'cuenta', paises: ['colombia'], modo: 'detal' }],
     ['cuenta Ecuador para depositar', { pedido: 'cuenta', paises: ['ecuador'], modo: '' }],
     ['cuentas ecuador y peru', { pedido: 'cuenta', paises: ['ecuador', 'peru'], modo: '' }],
-    ['tasas mayor', { pedido: 'tasas', paises: [], modo: 'mayor' }],
-    ['Tasas detal', { pedido: 'tasas', paises: [], modo: 'detal' }],
-    ['tasas al mayor por favor', { pedido: 'tasas', paises: [], modo: 'mayor' }],
-    ['tasa Colombia mayor', { pedido: 'tasas', paises: ['colombia'], modo: 'mayor' }],
-    ['tasas mayor y detal', { pedido: 'tasas', paises: [], modo: 'ambos' }],
+    ['pizarra mayor', { pedido: 'pizarra', paises: [], modo: 'mayor' }],
+    ['Pizarra detal', { pedido: 'pizarra', paises: [], modo: 'detal' }],
+    ['todas las tasas mayor', { pedido: 'pizarra', paises: [], modo: 'mayor' }],
+    ['tasa Colombia mayor', { pedido: 'tasa_par', paises: ['colombia'], modo: 'mayor' }],
+    ['pizarra mayor y detal', { pedido: 'pizarra', paises: [], modo: 'ambos' }],
+    ['100$ Ecuador a Colombia', { pedido: 'cotizar', paises: ['ecuador', 'colombia'], modo: '' }],
+    ['200$ de Colombia a Ecuador mayor', { pedido: 'cotizar', paises: ['colombia', 'ecuador'], modo: 'mayor' }],
   ];
   for (const [t, esp] of casos){
     const r = await ent(t);
@@ -103,15 +105,25 @@ console.log('=== 2) "Entender Pedido": que es un pedido y que no ===');
         '"' + t + '" -> ' + esp.pedido + ' ' + esp.paises.join('+') + ' ' + esp.modo, JSON.stringify(r));
   }
   const p1 = await ent('tasas');
-  chk(p1 && p1.pedido === 'preguntar' && /Mayor o detal/.test(p1.pregunta), '"tasas" (sin decir cual) -> pregunta "¿Mayor o detal?"', JSON.stringify(p1));
+  chk(p1 && p1.pedido === 'preguntar' && /qué país a qué país/.test(p1.pregunta), '"tasas" (sin pais) -> pregunta "¿De qué país a qué país?" (no suelta toda la pizarra)', JSON.stringify(p1));
+  const p1m = await ent('tasas mayor');
+  chk(p1m && p1m.pedido === 'preguntar' && /qué país a qué país/.test(p1m.pregunta), '"tasas mayor" (sin pais) -> pregunta pais (no suelta toda la pizarra)', JSON.stringify(p1m));
   const p2 = await ent('cuenta?');
   chk(p2 && p2.pedido === 'preguntar' && /De qué país/.test(p2.pregunta), '"cuenta?" (sin pais) -> pregunta "¿De qué país?"', JSON.stringify(p2));
+  // Seguimiento con memoria: pregunta "tasas" -> contesta "Ecuador a Colombia" -> contesta "500$"
+  const memSeg = {};
+  const s1 = (await correr(code, { entrada: { texto: 'tasas', msgId: 'S1', jid: AVISOS }, memoria: memSeg }))[0];
+  const s2 = (await correr(code, { entrada: { texto: 'Ecuador a Colombia', msgId: 'S2', jid: AVISOS }, memoria: memSeg }))[0];
+  const s3 = (await correr(code, { entrada: { texto: '500$', msgId: 'S3', jid: AVISOS }, memoria: memSeg }))[0];
+  chk(s1 && s1.pedido === 'preguntar' && s2 && s2.pedido === 'tasa_par' && JSON.stringify(s2.paises) === '["ecuador","colombia"]'
+      && s3 && s3.pedido === 'cotizar' && s3.monto === 500 && JSON.stringify(s3.paises) === '["ecuador","colombia"]',
+      'seguimiento conversacional: "tasas" -> "Ecuador a Colombia" -> "500$"', JSON.stringify([s1 && s1.pedido, s2 && s2.pedido, s3 && [s3.pedido, s3.monto]]));
   for (const t of ['la cuenta de Ecuador está mala', 'ten en cuenta eso', 'subió la tasa de Colombia', 'cuenta y tasas', 'hola',
                    'el cliente pidió la cuenta de Ecuador y ya le pagó', 'esa cuenta ya no la usen', 'tasas mayor no sirven']){
     chk(!(await ent(t)), '"' + t + '" -> se calla (no es un pedido)');
   }
   chk((await ent('Hola bot, pásame la cuenta de Ecuador para un cliente que va a depositar', true) || {}).pedido === 'cuenta', 'audio: "Hola bot, pásame la cuenta de Ecuador para un cliente..." -> cuenta');
-  chk((await ent('Pásame las tasas del mayor, por favor.', true) || {}).modo === 'mayor', 'audio: "Pásame las tasas del mayor, por favor." -> tasas mayor');
+  chk((await ent('Pásame la pizarra del mayor, por favor.', true) || {}).modo === 'mayor', 'audio: "Pásame la pizarra del mayor, por favor." -> pizarra mayor');
   chk(!(await ent('Oye, recuérdame mañana revisar las cuentas de los clientes que deben', true)), 'audio que no es un pedido -> se calla');
   chk(!(await ent('', true)), 'audio que no se pudo transcribir (vacio) -> se calla');
 }
@@ -200,31 +212,39 @@ console.log('=== 3b) "Armar Respuesta": tasas = la Pizarra Global de la app ==='
     todos, modo, formatearTasa, ...nombres.map(n => app[n]));
   const sinFecha = t => t.split('\n').filter(l => !l.startsWith('📅')).join('\n');
   for (const modo of ['mayor', 'detal']){
-    const r = await resp({ pedido: 'tasas', paises: [], modo }, { ahora: MIE });
+    const r = await resp({ pedido: 'pizarra', paises: [], modo }, { ahora: MIE });
     const esperado = pizarraApp(modo);
-    chk(r.length === 1 && sinFecha(r[0].texto) === sinFecha(esperado), '"tasas ' + modo + '" -> IGUAL a la Pizarra Global de la app (' + modo + ')',
+    chk(r.length === 1 && sinFecha(r[0].texto) === sinFecha(esperado), '"pizarra ' + modo + '" -> IGUAL a la Pizarra Global de la app (' + modo + ')',
         r[0] ? '\n--- bot ---\n' + r[0].texto + '\n--- app ---\n' + esperado : '(nada)');
     chk(r[0] && r[0].texto.includes('📅 *Fecha:* 16/12/2026'), '   ...con la fecha de hoy en Ecuador', r[0] && r[0].texto.split('\n')[1]);
   }
-  const tarde = await resp({ pedido: 'tasas', paises: [], modo: 'detal' }, { ahora: Date.UTC(2026, 11, 17, 3) });   // 10 pm del 16 en Ecuador
+  const tarde = await resp({ pedido: 'pizarra', paises: [], modo: 'detal' }, { ahora: Date.UTC(2026, 11, 17, 3) });   // 10 pm del 16 en Ecuador
   chk(tarde[0] && tarde[0].texto.includes('16/12/2026'), '   ...a las 10 pm de Ecuador sigue siendo el 16 (el servidor ya va por el 17)', tarde[0] && tarde[0].texto.split('\n')[1]);
-  const m = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE });
+  const m = await resp({ pedido: 'pizarra', paises: [], modo: 'mayor' }, { ahora: MIE });
   chk(m[0] && /Colombia \(COP\)\* ➔ 🏦 \*[\d.,]+\* \(x Cuenta\) \| ⚡ \*RST [\d.,]+\* \| 🚀 \*\$1,000\+ [\d.,]+\*/.test(m[0].texto), '   ...mayor: Colombia con x Cuenta, RST y $1,000+', m[0] && m[0].texto);
   chk(m[0] && !/Zelle|USDT|Efectivo|Ecuador \(/.test(m[0].texto), '   ...sin las cajas de dolares (Zelle, USDT, efectivo, Ecuador), como la app');
-  const co = await resp({ pedido: 'tasas', paises: ['colombia'], modo: 'mayor' }, { ahora: MIE });
-  chk(co.length === 1 && co[0].texto.includes('Colombia (COP)') && !co[0].texto.includes('Venezuela') && co[0].texto.includes('PIZARRA GLOBAL') && co[0].texto.includes('monto mínimo'),
-      '"tasa Colombia mayor" -> solo la linea de Colombia (con el encabezado y el pie)', JSON.stringify(co));
-  const rd = await resp({ pedido: 'tasas', paises: ['republica dominicana'], modo: 'detal' }, { ahora: MIE });
-  chk(rd[0] && rd[0].texto.includes('República Dominicana (DOP)'), '"tasa República Dominicana detal" -> su linea', JSON.stringify(rd));
-  const ze = await resp({ pedido: 'tasas', paises: ['zelle'], modo: 'mayor' }, { ahora: MIE });
-  chk(ze.length === 1 && /No encontré zelle en la pizarra/.test(ze[0].texto), '"tasa Zelle" (no sale en la pizarra) -> lo dice, no inventa', JSON.stringify(ze));
-  const am = await resp({ pedido: 'tasas', paises: [], modo: 'ambos' }, { ahora: MIE });
-  chk(am.length === 2 && /^🏷️ \*MAYOR\*/.test(am[0].texto) && /^🏷️ \*DETAL\*/.test(am[1].texto), '"tasas mayor y detal" -> 2 mensajes con su etiqueta');
-  const caida = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '' });
+  // Tasa puntual (par de paises) sin soltar pizarra completa
+  const co = await resp({ pedido: 'tasa_par', paises: ['colombia'], modo: 'mayor' }, { ahora: MIE });
+  chk(co.length === 1 && co[0].texto.includes('Ecuador ➔ Colombia') && co[0].texto.includes('MAYOR:') && !co[0].texto.includes('PIZARRA GLOBAL'),
+      '"tasa Colombia mayor" -> solo la tasa puntual de Ecuador -> Colombia (sin pizarra completa)', JSON.stringify(co));
+  // Cotizacion directa con monto (exacto igual que el motor de la app)
+  const ecApp = todos.find(x => x.nombre === 'Ecuador'), coApp = todos.find(x => x.nombre === 'Colombia');
+  const recApp = app.calcularConversion(ecApp, coApp, 100, todos, 'detal');
+  const cot = await resp({ pedido: 'cotizar', paises: ['ecuador', 'colombia'], modo: '', monto: 100, inversa: false }, { ahora: MIE });
+  chk(cot.length === 1 && cot[0].texto.includes('Ecuador ➔ Colombia') && cot[0].texto.includes('Envías: *100.00 USD*') && cot[0].texto.includes(app.formatearMonto(recApp, 'COP') + ' COP') && cot[0].texto.includes('En MAYOR reciben:'),
+      '"100$ Ecuador a Colombia" -> cotiza exacto igual que la app (+ linea de referencia en MAYOR)', JSON.stringify(cot));
+  // Cotizacion inversa ("para que reciban 500000 pesos")
+  const envApp = app.calcularConversionInversa(ecApp, coApp, 500000, todos, 'mayor');
+  const cotInv = await resp({ pedido: 'cotizar', paises: ['ecuador', 'colombia'], modo: 'mayor', monto: 500000, inversa: true }, { ahora: MIE });
+  chk(cotInv.length === 1 && cotInv[0].texto.includes('Para recibir:') && cotInv[0].texto.includes(app.formatearMonto(envApp, 'USD') + ' USD'),
+      'cotizacion inversa en MAYOR -> calcula exacto cuanto enviar', JSON.stringify(cotInv));
+  const am = await resp({ pedido: 'pizarra', paises: [], modo: 'ambos' }, { ahora: MIE });
+  chk(am.length === 2 && /^🏷️ \*MAYOR\*/.test(am[0].texto) && /^🏷️ \*DETAL\*/.test(am[1].texto), '"pizarra mayor y detal" -> 2 mensajes con su etiqueta');
+  const caida = await resp({ pedido: 'pizarra', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '' });
   chk(caida.length === 1 && /No pude leer la hoja de tasas/.test(caida[0].texto), 'Google no contesta y no hay copia -> lo dice (NUNCA las tasas de ejemplo de la app)', JSON.stringify(caida));
-  const vieja = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 4 * 3600000 } });
+  const vieja = await resp({ pedido: 'pizarra', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 4 * 3600000 } });
   chk(/No pude leer/.test((vieja[0] || {}).texto || ''), '   ...una copia de hace 4 h ya no vale (las tasas cambian)');
-  const buena = await resp({ pedido: 'tasas', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 3600000 } });
+  const buena = await resp({ pedido: 'pizarra', paises: [], modo: 'mayor' }, { ahora: MIE, csvT: '', memoria: { csvTasas: CSV_T, csvTasasTs: MIE - 3600000 } });
   chk(buena.length === 2 && buena[0].texto.includes('PIZARRA GLOBAL') && /última copia buena/.test(buena[1].texto), '   ...una de hace 1 h sí, y avisa');
 }
 
