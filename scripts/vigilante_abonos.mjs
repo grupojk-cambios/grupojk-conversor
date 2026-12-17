@@ -242,6 +242,7 @@ if (process.argv.includes('--probar-notas')) await avisar('🛡️ PRUEBA DEL VI
 if (process.argv.includes('--inicio')) await avisar('🛡️ VIGILANTE DE ABONOS activo' + (arg('hasta') ? ' hasta las ' + arg('hasta') : '') + '. Reviso cada 15 min los abonos del mayor y aviso aquí cualquier error.');
 console.log('Revisadas ' + revisadas + ' ejecuciones (' + abonos + ' abonos de clientes). Hallazgos: ' + hallazgos.length + '.');
 if (hallazgos.length) {
+  // OJO: NO cambiar el encabezado "🛡️ VIGILANTE DE ABONOS": "Mayor Aprender" (bot principal) reconoce por ese texto las respuestas de Kelvin a este aviso.
   const texto = '🛡️ VIGILANTE DE ABONOS (' + hhmm(ahora) + ')\n\n' + hallazgos.slice(0, 12).map(x => x.texto).join('\n\n') + (hallazgos.length > 12 ? '\n\n…y ' + (hallazgos.length - 12) + ' más.' : '');
   await avisar(texto);
 }
