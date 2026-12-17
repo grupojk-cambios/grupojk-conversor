@@ -1600,22 +1600,36 @@ if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
 // Kelvin CITA en "Notificaciones Clientes" un aviso del mayor y escribe lo que el bot debe saber ("paga con RST", "eso era un
 // pago"...). Solo cuenta si lo citado ES un aviso del mayor (Redis avisoMayor:<id del aviso>, lo anota "Mayor: escuchar y
 // registrar" al mandarlo) y si lo escribio Kelvin a mano (fromMe y no el bot): las operadoras no le ensenan al bot.
-// Tambien por AUDIO (17/12, Kelvin: "agregale para que escuche audios"): se pasa con audio=true y el workflow lo transcribe.
+// Tambien por AUDIO (16/12, Kelvin: "agregale para que escuche audios"): se pasa con audio=true y el workflow lo transcribe.
 // Cualquier otra respuesta en ese grupo sigue igual que antes.
 let audioA = null;
 try { audioA = (dat.message || {}).audioMessage || null; } catch(e){}
 if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === true && !loEscribioElBot && (texto || audioA)){
   let avisoMayor = '';
   try { avisoMayor = String($('Redis Leer Aviso Mayor').first().json.avisoMayor || ''); } catch(e){}
-  if (avisoMayor){
-    let stzA = '';
+  let stzA = '', citadoA = '';
+  try {
+    const mA = dat.message || {};
+    const ctxA = dat.contextInfo || (mA.extendedTextMessage && mA.extendedTextMessage.contextInfo) || (mA.audioMessage && mA.audioMessage.contextInfo) || {};
+    stzA = String(ctxA.stanzaId || '');
+    const qA = ctxA.quotedMessage || {};
+    citadoA = String(qA.conversation || (qA.extendedTextMessage || {}).text || '');
+  } catch(e){}
+  // Tambien lo que manda el VIGILANTE DE ABONOS (scripts/vigilante_abonos.mjs, 16/12): no sale del mayor, asi que no tiene
+  // llave en Redis; se reconoce por su encabezado "VIGILANTE DE ABONOS". Si nombra UN solo grupo del mayor, lo que ensena
+  // Kelvin es de ese cliente (sirve para la forma de pago); si nombra varios o ninguno, queda sin grupo.
+  if (!avisoMayor && stzA && /^[^A-Za-z]{0,4}VIGILANTE DE ABONOS/.test(citadoA)){
+    let gV = null;
     try {
-      const mA = dat.message || {};
-      const ctxA = dat.contextInfo || (mA.extendedTextMessage && mA.extendedTextMessage.contextInfo) || (mA.audioMessage && mA.audioMessage.contextInfo) || {};
-      stzA = String(ctxA.stanzaId || '');
+      let hall = $('Grupos Mayor').all().map(i => i.json).filter(g => g && g.nombre && g.activo !== false && citadoA.includes(g.nombre));
+      hall = hall.filter(g => !hall.some(o => o !== g && o.nombre.length > g.nombre.length && o.nombre.includes(g.nombre)));
+      const jids = [...new Set(hall.map(g => g.grupo_jid))];
+      if (jids.length === 1) gV = hall[0];
     } catch(e){}
-    if (stzA) return [{ json: { accionPausa: 'aprender', stanzaId: stzA, texto: texto.slice(0, 1000), audio: !texto && !!audioA, aviso: avisoMayor, msgId: String(llave.id || ''), jid } }];
+    avisoMayor = JSON.stringify({ grupo_jid: gV ? gV.grupo_jid : '', grupo_nombre: gV ? gV.nombre : '', grupo_tipo: gV ? String(gV.tipo || '') : '',
+      proveedor: gV ? gV.proveedor === true : false, fila_id: null, etapa: 'vigilante', texto: citadoA.slice(0, 500) });
   }
+  if (avisoMayor && stzA) return [{ json: { accionPausa: 'aprender', stanzaId: stzA, texto: texto.slice(0, 1000), audio: !texto && !!audioA, aviso: avisoMayor, msgId: String(llave.id || ''), jid } }];
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====

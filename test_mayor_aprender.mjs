@@ -67,12 +67,13 @@ console.log('=== 2) El bot principal: a quien le pasa a "Mayor: aprender de avis
   const codeOff = code.replace('const APRENDER_AVISOS = true;', 'const APRENDER_AVISOS = false;');
   const permitidos = Array.from({ length: 12 }, (_, i) => '5939900005' + String(10 + i));
   function filtrar({ jid = AVISOS, fromMe = true, id = 'KELVIN01', message = { extendedTextMessage: { text: 'este cliente paga con RST', contextInfo: { stanzaId: 'AVISO1' } } },
-                     avisoMayor = '{"grupo_jid":"' + GCLI + '"}', regAviso = '', encendido = true } = {}) {
+                     avisoMayor = '{"grupo_jid":"' + GCLI + '"}', regAviso = '', encendido = true, grupos = [], contextInfo = null } = {}) {
     const data = { key: { remoteJid: jid, fromMe, id }, pushName: 'Kelvin', messageTimestamp: Math.floor(Date.now() / 1000), message };
+    if (contextInfo) data.contextInfo = contextInfo;      // asi lo manda Evolution de verdad: la cita afuera del mensaje
     const items = [{ json: { body: { data } } }];
     const tablas = {
       'Clientes Detal Permitidos': permitidos.map(w => ({ whatsapp: w })), 'Perfiles Detal App': [],
-      'Redis Leer Pausa': [{}], 'Redis Leer Aviso': [{}], 'Grupos Mayor': [],
+      'Redis Leer Pausa': [{}], 'Redis Leer Aviso': [{}], 'Grupos Mayor': grupos,
       'Redis Leer Registro': [{}], 'Redis Leer Registro Aviso': [regAviso ? { registroAviso: regAviso } : {}],
       'Redis Leer Aviso Mayor': [avisoMayor ? { avisoMayor } : {}]
     };
@@ -108,6 +109,23 @@ console.log('=== 2) El bot principal: a quien le pasa a "Mayor: aprender de avis
   chk(!filtrar({ message: notaVoz('AVISO1'), fromMe: false, id: 'OPER02' }).some(x => x.accionPausa === 'aprender'), '   ...un audio de la operadora -> nada');
   chk(!filtrar({ message: notaVoz('') }).some(x => x.accionPausa === 'aprender'), '   ...un audio sin citar nada -> nada');
   chk(filtrar()[0].audio === false, '   ...lo escrito sigue con audio=false');
+  // los mensajes del VIGILANTE DE ABONOS (no salen del mayor: no tienen llave en Redis, se reconocen por el encabezado)
+  const GRUPOS = [ { grupo_jid: GCLI, nombre: 'Cliente Prueba PEDIDOS', tipo: 'cliente', proveedor: false, activo: true },
+                   { grupo_jid: GPRO, nombre: 'Otro Cliente PEDIDOS', tipo: 'cliente', proveedor: false, activo: true },
+                   { grupo_jid: GBAN, nombre: 'PICHINCHA', tipo: 'destino', activo: true } ];
+  const vig = (cuerpo, extra) => filtrar(Object.assign({ avisoMayor: '', grupos: GRUPOS, message: { audioMessage: { seconds: 5,
+    contextInfo: { stanzaId: '3EB0VIG01', quotedMessage: { conversation: '🛡️ VIGILANTE DE ABONOS (18:30)\n\n' + cuerpo } } } } }, extra || {}));
+  const v1 = vig('⚠️ Foto de PAGO de 10 USD (Banco Pichincha) que NO se anotó en su saldo — Cliente Prueba PEDIDOS, 18:16 (ejecución 1)');
+  const av1 = v1[0] && v1[0].aviso ? JSON.parse(v1[0].aviso) : {};
+  chk(v1.length === 1 && v1[0].accionPausa === 'aprender' && v1[0].audio === true && av1.etapa === 'vigilante' && av1.grupo_jid === GCLI && av1.grupo_tipo === 'cliente' && /Foto de PAGO/.test(av1.texto),
+      'Kelvin responde (audio) al VIGILANTE -> "aprender", con el cliente que nombra', JSON.stringify(v1));
+  const v2 = vig('⚠️ algo — Cliente Prueba PEDIDOS, 18:16\n\n⚠️ otra cosa — Otro Cliente PEDIDOS, 18:20');
+  chk(v2[0] && v2[0].accionPausa === 'aprender' && JSON.parse(v2[0].aviso).grupo_jid === '', '   ...si nombra 2 clientes -> sin grupo (no se aplica forma de pago a ciegas)');
+  chk(!vig('x — Cliente Prueba PEDIDOS', { fromMe: false, id: 'OPER03' }).some(x => x.accionPausa === 'aprender'), '   ...la operadora respondiendo al vigilante -> nada');
+  const noVig = filtrar({ avisoMayor: '', grupos: GRUPOS, message: { extendedTextMessage: { text: 'forzar' } }, contextInfo: { stanzaId: '3EB0DET01', quotedMessage: { conversation: '⚠️ Este comprobante NO cuadra' } } });
+  const vData = filtrar({ avisoMayor: '', grupos: GRUPOS, message: { audioMessage: { seconds: 5 } }, contextInfo: { stanzaId: '3EB0VIG02', quotedMessage: { conversation: '🛡️ VIGILANTE DE ABONOS (18:30)\n\n⚠️ x — Otro Cliente PEDIDOS, 18:16' } } });
+  chk(vData[0] && vData[0].accionPausa === 'aprender' && JSON.parse(vData[0].aviso).grupo_jid === GPRO, '   ...tambien con la cita afuera del mensaje (como la manda Evolution)', JSON.stringify(vData));
+  chk(!noVig.some(x => x.accionPausa === 'aprender') && noVig[0] && noVig[0].accionPausa === 'entregar', '   ..."forzar" citando un aviso del DETAL sigue yendo a la entrega (no se cruza)', JSON.stringify(noVig));
   // la llave de Redis del aviso citado tambien sale de un audio
   const llave = nodo(wfBot, 'Redis Leer Aviso Mayor');
   if (llave) {
