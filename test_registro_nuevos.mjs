@@ -69,6 +69,16 @@ console.log('=== 2) ¿Es nuevo? (el historial del chat en Evolution) ===');
   chk(r3[0].json.nuevo === false, 'Evolution no contesto -> NO (mejor callar)');
   const r4 = correr('Es Nuevo?', entMsg({ ts: ahora }), { 'Buscar Historial': [{ messages: { total: 300, records: [{ messageTimestamp: ahora }] } }], 'Buscar Historial Telefono': hist([]) });
   chk(r4[0].json.nuevo === false, 'chat con muchos mensajes -> NO');
+  // (Kelvin, 16/12) empresas y notificaciones automaticas: no son clientes
+  const vacio = { 'Buscar Historial': hist([ahora]), 'Buscar Historial Telefono': hist([ahora]) };
+  const atm = correr('Es Nuevo?', entMsg({ ts: ahora, tipo: 'imagen', pushName: 'o', texto: '*Evite el cobro coactivo*  Hola, CLIENTE.  La agencia le informa que registra obligaciones pendientes' }), vacio);
+  chk(atm[0].json.nuevo === false && /empresa/.test(JSON.parse(atm[0].json.guardar).motivo), 'un aviso de deuda de una agencia -> NO es cliente (empresa)');
+  const bg = correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Banco Ejemplo', texto: 'Buenas tardes, tenemos un compromiso para hoy del pago de su prestamo' }), vacio);
+  chk(bg[0].json.nuevo === false, 'un banco cobrando una cuota -> NO es cliente');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Cooperativa JEP', texto: 'Hola' }), vacio)[0].json.nuevo === false, 'una cooperativa por el nombre -> NO');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: '.', texto: 'Hola, tienes cambio a Colombia?' }), vacio)[0].json.nuevo === true, 'pero "Hola, ¿tienes cambio a Colombia?" SÍ es un cliente nuevo');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Cambios Ejemplo', texto: 'Necesito recibir pesos por Chile' }), vacio)[0].json.nuevo === true, '...y un negocio que pide un cambio también (no es una notificación)');
+  chk(correr('Es Nuevo?', entMsg({ ts: ahora, pushName: 'Sabrina', texto: 'buenas, a cómo está el sol?' }), vacio)[0].json.nuevo === true, '...ni un nombre que contiene "sa" o "atm" dentro de otra palabra');
 }
 
 console.log('');

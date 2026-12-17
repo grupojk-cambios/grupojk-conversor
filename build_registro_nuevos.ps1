@@ -103,7 +103,15 @@ const MIN_VIEJO = __MIN_VIEJO__;
 const tsMsg = Number(ent.ts) ? Number(ent.ts) * 1000 : Date.now();
 const corte = tsMsg - MIN_VIEJO * 60000;
 let nuevo = true, motivo = '';
-for (const nodo of ['Buscar Historial', 'Buscar Historial Telefono']){
+// (Kelvin, 16/12) EMPRESAS y notificaciones automaticas no son clientes: "esas empresas no se atienden, y asi muchas
+// empresas". Casos del 16/12: el aviso de deuda de una agencia del Estado y un banco cobrando una cuota. Se reconocen por el
+// NOMBRE (banco, cooperativa, ATM, CNT...) o por el TEXTO de aviso ("le informa", "obligaciones pendientes", "pago de su ...").
+const sinT = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nomE = sinT(ent.pushName), txtE = sinT(ent.texto);
+const EMPRESA_NOMBRE = /\b(banco|bank|cooperativa|mutualista|financiera|seguros|aseguradora|atm|agencia|municipio|municipal|ministerio|sri|iess|cnt|claro|movistar|tuenti|netlife|cnel|interagua|notificaciones|cobranzas?|recaudacion|servicio al cliente|atencion al cliente|cia\.? ltda)\b|\bs\.a\./;
+const EMPRESA_TEXTO = /le informa|le recordamos|estimado cliente|estimado\(a\)|obligaciones pendientes|cobro coactivo|valores pendientes|pago de su (auto|vehiculo|carro|prestamo|tarjeta|cuota|credito)|compromiso de pago|mensaje automatico|no responda a este|codigo de (verificacion|seguridad)|su (tarjeta|cuenta) (ha sido|fue) /;
+if (EMPRESA_NOMBRE.test(nomE) || EMPRESA_TEXTO.test(txtE)){ nuevo = false; motivo = 'empresa o notificación automática'; }
+for (const nodo of (nuevo ? ['Buscar Historial', 'Buscar Historial Telefono'] : [])){
   let r = null;
   try { r = $(nodo).first().json; } catch(e){ r = null; }
   const m = r && r.messages;

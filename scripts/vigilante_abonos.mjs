@@ -176,10 +176,13 @@ if (h >= 8 && h < 19 && ultimaEjecucion && ahora - ultimaEjecucion > SILENCIO_MI
 // ---------- 4) avisar y guardar ----------
 // ---------- 5) TUS RESPUESTAS a los avisos del vigilante (Kelvin, 16/12) ----------
 // Solo lo que escribe Kelvin desde su teléfono (fromMe y el id NO empieza por "3EB0", que es lo que manda el bot por Evolution).
-// Una pieza es suya si CITA un aviso del vigilante, o si llega sin citar nada en los 10 min siguientes a otra pieza de ese aviso.
+// Una pieza es suya si CITA un aviso del vigilante o del bot (16/12), o si llega sin citar nada en los 10 min siguientes a otra pieza de ese aviso.
 const RUTA_NOTAS = path.join(raiz, 'privado', 'notas_vigilante.md');
+// (Kelvin, 16/12) APAGADO: lo reemplaza el aprendizaje del bot en n8n ("Mayor Aprender", de la otra sesion), que lee las mismas
+// respuestas al momento. Para volver a encenderlo: LEER_RESPUESTAS = true.
+const LEER_RESPUESTAS = false;
 let notasNuevas = 0;
-try {
+if (LEER_RESPUESTAS) try {
   const r = await evo('/chat/findMessages', { where: { key: { remoteJid: GRUPO_AVISOS } }, page: 1, offset: 80 });
   const desdeNotas = Math.max(ahora - 24 * 3600000, (estado.ultimaCorrida || ahora) - 3 * 3600000);
   const recs = ((r.messages && r.messages.records) || []).map(m => ({ m, ts: Number(m.messageTimestamp) * 1000 }))
@@ -192,7 +195,15 @@ try {
     const ci = m.contextInfo || (msg.extendedTextMessage || {}).contextInfo || (msg.audioMessage || {}).contextInfo || {};
     let aviso = null;
     if (ci.stanzaId && avisosPorId.has(String(ci.stanzaId))) aviso = avisosPorId.get(String(ci.stanzaId));
-    else if (!ci.stanzaId && estado.hilo && ts - estado.hilo.ultimo <= 10 * 60000 && avisosPorId.has(estado.hilo.avisoId)) aviso = avisosPorId.get(estado.hilo.avisoId);
+    else if (ci.stanzaId && /^3EB0/i.test(String(ci.stanzaId))) {
+      // (16/12) tambien la respuesta a CUALQUIER aviso del bot en el grupo (el retiro borrado, el RST repetido...): Kelvin le
+      // respondio con audios al aviso de Julio E y no se anotaban
+      const q = recs.find(x => String(x.m.key && x.m.key.id) === String(ci.stanzaId));
+      const qm = (q && q.m.message) || ci.quotedMessage || {};
+      const qt = String(qm.conversation || (qm.extendedTextMessage || {}).text || (qm.imageMessage || {}).caption || '').trim();
+      aviso = { id: String(ci.stanzaId), ts: q ? q.ts : ts, texto: (qt || '(aviso del bot sin texto)').slice(0, 1500) };
+    }
+    else if (!ci.stanzaId && estado.hilo && ts - estado.hilo.ultimo <= 10 * 60000) aviso = avisosPorId.get(estado.hilo.avisoId) || estado.hilo.aviso || null;
     if (!aviso) continue;
     let texto = String(msg.conversation || (msg.extendedTextMessage || {}).text || (msg.imageMessage || {}).caption || '').trim(), como = 'texto';
     if (msg.audioMessage) {
@@ -209,15 +220,17 @@ try {
       }
     }
     if (!texto) { estado.notasVistas = (estado.notasVistas || []).concat([id]); continue; }
+    // un "sí" / "no" pelado es la respuesta a otra pregunta del bot (registro de clientes nuevos), no una explicacion
+    if (como === 'texto' && /^(si|sí|no|ok)[.!]*$/i.test(texto) && !avisosPorId.has(aviso.id)) { estado.notasVistas = (estado.notasVistas || []).concat([id]); continue; }
     if (PRUEBA) { console.log('[NOTA, PRUEBA] ' + hhmm(ts) + ' (' + como + ') sobre el aviso de las ' + hhmm(aviso.ts) + ': ' + texto.slice(0, 200)); continue; }
     let bloque = '';
     if (!estado.hilo || estado.hilo.avisoId !== aviso.id) {
-      bloque += '\n## ' + new Date(aviso.ts - 5 * 3600000).toISOString().slice(0, 10) + ' ' + hhmm(aviso.ts) + ' — aviso del vigilante\n\n' + aviso.texto.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+      bloque += '\n## ' + new Date(aviso.ts - 5 * 3600000).toISOString().slice(0, 10) + ' ' + hhmm(aviso.ts) + ' — aviso del ' + (avisosPorId.has(aviso.id) ? 'vigilante' : 'bot') + '\n\n' + aviso.texto.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
     }
     bloque += '- **Kelvin (' + hhmm(ts) + ', ' + como + '):** ' + texto.replace(/\s*\n\s*/g, ' ') + '\n';
     if (!fs.existsSync(RUTA_NOTAS)) fs.writeFileSync(RUTA_NOTAS, '# Notas del vigilante de abonos\n\nLo que Kelvin explicó al responder los avisos del vigilante en el grupo de avisos. Sirve para ENTRENAR el bot: en la revisión, leer cada nota, ajustar el bot (con su prueba) y marcarla como `[HECHO]`.\n', 'utf8');
     fs.appendFileSync(RUTA_NOTAS, bloque, 'utf8');
-    estado.hilo = { avisoId: aviso.id, ultimo: ts };
+    estado.hilo = { avisoId: aviso.id, ultimo: ts, aviso };
     estado.notasVistas = (estado.notasVistas || []).concat([id]).slice(-500);
     notasNuevas++;
     try { await evo('/message/sendReaction', { key: { remoteJid: GRUPO_AVISOS, fromMe: true, id }, reaction: '✅' }); } catch (er) { console.log('No pude reaccionar: ' + er.message); }
