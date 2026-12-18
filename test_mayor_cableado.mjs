@@ -157,7 +157,7 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
     chk(c[0].map(x => x.node).join() === 'Sin Enviar (Ensayo)' && c[1].map(x => x.node).join() === 'Enviar', '   ...SI es ensayo -> "Sin Enviar (Ensayo)"; si NO -> "Enviar"', '-> ' + JSON.stringify(c));
     const s2 = (mayor.connections['Sin Enviar (Ensayo)'].main[0] || []).map(x => x.node).sort().join();
     const r2 = (mayor.connections['Reenviar sin Cita'].main[0] || []).map(x => x.node).sort().join();
-    chk(s2 === r2 && s2 === 'Actualizar Fila,Armar Mapa,Armar Vigilancia', '   ..."Sin Enviar (Ensayo)" sigue a los mismos nodos que un envio que salio (Redis, fila, vigilancia)', '-> ' + s2);
+    chk(s2 === r2 && s2 === 'Actualizar Fila,Armar Consolidado,Armar Mapa,Armar Vigilancia', '   ..."Sin Enviar (Ensayo)" sigue a los mismos nodos que un envio que salio (Redis, fila, vigilancia, consolidado)', '-> ' + s2);
     const out = new Function('$itemIndex', se.parameters.jsCode)(3);
     chk(se.parameters.mode === 'runOnceForEachItem' && out.json.key && /^ENSAYO-/.test(out.json.key.id) && !out.json.error, '   ...y devuelve un id de mentira (sin error) para que "Armar Mapa" anote el Redis', '-> ' + JSON.stringify(out));
     chk(!JSON.stringify(se.parameters).match(/http|evolution/i), '   ...sin mandar nada a WhatsApp');
@@ -213,7 +213,7 @@ console.log('=== 5) El workflow del mayor ===');
   const sc = nodo(mayor, 'Saldo del Cliente'), gm = nodo(mayor, 'Guardar Movimientos');
   chk(sc.parameters.tableId === 'saldo_mayor' && sc.executeOnce === true && sc.onError === 'continueRegularOutput' && sc.alwaysOutputData === true
       && gm.parameters.tableId === 'movimientos_mayor' && gm.parameters.operation === 'create' && gm.onError === 'continueRegularOutput'
-      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar","Armar Monto Vig","Armar Consolidado"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
+      && JSON.stringify(sale('Decidir Publicacion')) === '["¿Es Solo Ensayo?","Armar Movimientos","Armar Corte","Armar Entrega","Armar Anulacion","Armar No Cobrar","Armar Monto Vig"]' && JSON.stringify(sale('Armar Movimientos')) === '["Guardar Movimientos"]'
       && JSON.stringify(sale('Armar Anulacion')) === '["Anular Movimiento"]' && nodo(mayor, 'Anular Movimiento').parameters.tableId === 'movimientos_mayor' && nodo(mayor, 'Anular Movimiento').onError === 'continueRegularOutput',
       'el saldo: lee saldo_mayor y anota/anula en movimientos_mayor (Decidir Publicacion -> Armar Movimientos/Armar Anulacion)');
   // (12/12) "NO COBRAR": ve si ya cobraron la publicacion vieja y la pasa a 'verificar' en la vigilancia (filtro MANUAL, solo si seguia pendiente)

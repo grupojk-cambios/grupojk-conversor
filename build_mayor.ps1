@@ -3688,7 +3688,11 @@ return out;
 '@
 $armarConsolidadoCode = @'
 // (Kelvin, 16/12) Extrae el corte/cierre de banco para acumularlo en la tanda de COBROS (5 minutos de espera).
-for (const it of $input.all()){
+// Corre DESPUES de Enviar / Sin Enviar (Ensayo) para que el corte del banco salga al instante y el Wait solo espere el resumen a COBROS.
+let items = [];
+try { items = $('Decidir Publicacion').all().filter(it => it && it.json); } catch(e){ items = []; }
+if (!items.length) items = $input.all();
+for (const it of items){
   const c = (it.json || {}).consolidadoCobros;
   if (c && c.cobros_jid && c.banco && c.token) return [{ json: c }];
 }
@@ -4414,45 +4418,45 @@ $nodes = @(
   [ordered]@{
     # (16/12) Consolidado de cortes/cierres de bancos hacia COBROS tras 5 minutos sin nuevos cortes (17/12; antes 1 minuto).
     parameters = @{ jsCode = $armarConsolidadoCode }
-    id = 'c1d2e3f4-0070-4b00-8b00-mayor0000070'; name = 'Armar Consolidado'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-1080)
+    id = 'c1d2e3f4-0070-4b00-8b00-mayor0000070'; name = 'Armar Consolidado'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3960,1100)
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = 'consolidadoCobros:tanda'; keyType = 'string'; propertyName = 'tanda'; options = @{} }
-    id = 'c1d2e3f4-0071-4b00-8b00-mayor0000071'; name = 'Leer Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3652,-1080)
+    id = 'c1d2e3f4-0071-4b00-8b00-mayor0000071'; name = 'Leer Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4180,1100)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ jsCode = $agregarTandaCobrosCode }
-    id = 'c1d2e3f4-0072-4b00-8b00-mayor0000072'; name = 'Agregar a Tanda Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3872,-1080)
+    id = 'c1d2e3f4-0072-4b00-8b00-mayor0000072'; name = 'Agregar a Tanda Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(4400,1100)
   },
   [ordered]@{
     parameters = @{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = 3600 }
-    id = 'c1d2e3f4-0073-4b00-8b00-mayor0000073'; name = 'Guardar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4092,-1080)
+    id = 'c1d2e3f4-0073-4b00-8b00-mayor0000073'; name = 'Guardar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4620,1100)
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ amount = 5; unit = 'minutes' }
-    id = 'c1d2e3f4-0074-4b00-8b00-mayor0000074'; name = 'Esperar 5 Minutos Cobros'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(4312,-1080)
+    id = 'c1d2e3f4-0074-4b00-8b00-mayor0000074'; name = 'Esperar 5 Minutos Cobros'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(4840,1100)
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = 'consolidadoCobros:tanda'; keyType = 'string'; propertyName = 'tanda'; options = @{} }
-    id = 'c1d2e3f4-0075-4b00-8b00-mayor0000075'; name = 'Verificar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4532,-1080)
+    id = 'c1d2e3f4-0075-4b00-8b00-mayor0000075'; name = 'Verificar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5060,1100)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $true; filterType = 'string'
                     filterString = '={{ "grupo_jid=eq." + $("Agregar a Tanda Cobros").first().json.cobros_jid + "&cobro=eq.cobrado&recibido_en=gte." + $("Agregar a Tanda Cobros").first().json.dia + "T05:00:00Z" }}' }
-    id = 'c1d2e3f4-0076-4b00-8b00-mayor0000076'; name = 'Leer Gastos Cobros'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(4752,-1080)
+    id = 'c1d2e3f4-0076-4b00-8b00-mayor0000076'; name = 'Leer Gastos Cobros'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(5280,1100)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = 'consolidadoCobros:ultimo'; keyType = 'string'; propertyName = 'ultimo'; options = @{} }
-    id = 'c1d2e3f4-0077-4b00-8b00-mayor0000077'; name = 'Leer Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4972,-1080)
+    id = 'c1d2e3f4-0077-4b00-8b00-mayor0000077'; name = 'Leer Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5500,1100)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ jsCode = $armarResumenCobrosCode }
-    id = 'c1d2e3f4-0078-4b00-8b00-mayor0000078'; name = 'Armar Resumen Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(5192,-1080)
+    id = 'c1d2e3f4-0078-4b00-8b00-mayor0000078'; name = 'Armar Resumen Cobros'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(5720,1100)
   },
   [ordered]@{
     parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
@@ -4460,17 +4464,17 @@ $nodes = @(
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'
                     options = @{ timeout = 60000 } }
-    id = 'c1d2e3f4-0079-4b00-8b00-mayor0000079'; name = 'Enviar Resumen a Cobros'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(5412,-1080)
+    id = 'c1d2e3f4-0079-4b00-8b00-mayor0000079'; name = 'Enviar Resumen a Cobros'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(5940,1100)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $evoHeaderCred
   },
   [ordered]@{
     parameters = @{ operation = 'set'; key = 'consolidadoCobros:tanda'; value = '{}'; keyType = 'string'; expire = $true; ttl = 60 }
-    id = 'c1d2e3f4-0080-4b00-8b00-mayor0000080'; name = 'Limpiar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5632,-1160)
+    id = 'c1d2e3f4-0080-4b00-8b00-mayor0000080'; name = 'Limpiar Tanda Cobros'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(6160,1020)
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ operation = 'set'; key = 'consolidadoCobros:ultimo'; value = '={{ $("Armar Resumen Cobros").first().json.ultimo_valor }}'; keyType = 'string'; expire = $true; ttl = 86400 }
-    id = 'c1d2e3f4-0081-4b00-8b00-mayor0000081'; name = 'Guardar Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(5632,-980)
+    id = 'c1d2e3f4-0081-4b00-8b00-mayor0000081'; name = 'Guardar Ultimo Consolidado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(6160,1200)
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
@@ -4666,7 +4670,7 @@ $connections = [ordered]@{
   'Descargar Foto'         = @{ main = @( ,@( @{ node='Foto a Binario'; type='main'; index=0 } ) ) }
   'Foto a Binario'         = @{ main = @( ,@( @{ node='Leer Pago'; type='main'; index=0 } ) ) }
   'Leer Pago'              = @{ main = @( ,@( @{ node='Decidir Publicacion'; type='main'; index=0 } ) ) }
-  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 }, @{ node='Armar Monto Vig'; type='main'; index=0 }, @{ node='Armar Consolidado'; type='main'; index=0 } ) ) }
+  'Decidir Publicacion'    = @{ main = @( ,@( @{ node='¿Es Solo Ensayo?'; type='main'; index=0 }, @{ node='Armar Movimientos'; type='main'; index=0 }, @{ node='Armar Corte'; type='main'; index=0 }, @{ node='Armar Entrega'; type='main'; index=0 }, @{ node='Armar Anulacion'; type='main'; index=0 }, @{ node='Armar No Cobrar'; type='main'; index=0 }, @{ node='Armar Monto Vig'; type='main'; index=0 } ) ) }
   'Armar Consolidado'      = @{ main = @( ,@( @{ node='Leer Tanda Cobros'; type='main'; index=0 } ) ) }
   'Leer Tanda Cobros'      = @{ main = @( ,@( @{ node='Agregar a Tanda Cobros'; type='main'; index=0 } ) ) }
   'Agregar a Tanda Cobros' = @{ main = @( ,@( @{ node='Guardar Tanda Cobros'; type='main'; index=0 } ) ) }
@@ -4684,13 +4688,13 @@ $connections = [ordered]@{
   'Armar No Cobrar'        = @{ main = @( ,@( @{ node='Marcar No Cobrar'; type='main'; index=0 } ) ) }
   'Armar Monto Vig'        = @{ main = @( ,@( @{ node='Actualizar Monto Vig'; type='main'; index=0 } ) ) }
   '¿Es Solo Ensayo?'       = @{ main = ( @( ,@( @{ node='Sin Enviar (Ensayo)'; type='main'; index=0 } ) ) + @( ,@( @{ node='Enviar'; type='main'; index=0 } ) ) ) }
-  'Sin Enviar (Ensayo)'    = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 } ) ) }
+  'Sin Enviar (Ensayo)'    = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 }, @{ node='Armar Consolidado'; type='main'; index=0 } ) ) }
   'Enviar'                 = @{ main = @( ,@( @{ node='Fallo la Cita?'; type='main'; index=0 } ) ) }
   'Fallo la Cita?'         = @{ main = (
       @( ,@( @{ node='Reenviar sin Cita'; type='main'; index=0 } ) ) +
-      @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 } ) )
+      @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 }, @{ node='Armar Consolidado'; type='main'; index=0 } ) )
     ) }
-  'Reenviar sin Cita'      = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 } ) ) }
+  'Reenviar sin Cita'      = @{ main = @( ,@( @{ node='Armar Mapa'; type='main'; index=0 }, @{ node='Actualizar Fila'; type='main'; index=0 }, @{ node='Armar Vigilancia'; type='main'; index=0 }, @{ node='Armar Consolidado'; type='main'; index=0 } ) ) }
   'Armar Mapa'             = @{ main = @( ,@( @{ node='Redis Guardar Publicacion'; type='main'; index=0 } ) ) }
 }
 
