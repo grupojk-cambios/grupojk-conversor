@@ -4032,6 +4032,37 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   else if (/[✅✔☑👍💵]/u.test(txt)) Object.assign(filaV, { cobro: 'cobrado', cobro_en: iso(recibido), cobrado_por: fila.autor_numero || null, cobrado_por_nombre: String(((fila.datos || {}).autor_nombre) || '').slice(0, 60) || null });
   return [{ json: filaV }];
 }
+// COBRO ANOTADO A MANO en el grupo de un BANCO, sin numero de RST (Kelvin, 17/12): en BOLIVARES EFECTIVO escribieron
+// "Guayaquil / $500 / Carolina" y "Produbanco / $200 / Be", el cobrador les puso ✅ y el corte dio 0$ (no estaban anotados).
+// Se anotan igual que en COBROS: con un monto en $ y alguna palabra (un banco, un nombre), y SOLO cuentan en el corte con la
+// marca de cobrado (la reaccion del cobrador o el ✅ escrito); con ❌ o sin marca no cuentan. Un "-70$ gasoil" es un gasto (resta).
+// Solo en los grupos de BANCO: en los de paises, Captures, Zelle... un "$500 Juan" es un pedido, no un cobro.
+// No se anota: lo que cita otro mensaje, una pregunta, el corte/cierre/recibido, una entrega, ni la SUMA del cobrador ("700$ 🚛✅").
+const GRUPOS_BANCO_A_MANO = /^(pichincha|guayaquil|pacifico|produbanco|coop jep|jep|bolivares efectivo|bolivariano|solidario|austro|internacional)$/;
+const nomBancoV = gNomV.replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+if (!regs.length && GRUPOS_BANCO_A_MANO.test(nomBancoV)){
+  const txt = String(fila.texto || '').trim();
+  const tn = txt.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const dV = fila.datos || {};
+  if (!txt || txt.length > 200 || dV.cita_id || dV.editado_id || dV.borrado_id || ['rst', 'rct', 'mixto', 'captura'].indexOf(fila.tipo) !== -1) return [];
+  if (/\?/.test(txt) || /\b(corte|reporte|cierre|recibid[oa]s?|entreg\w*)\b/.test(tn)) return [];
+  const mUsdB = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  if (!mUsdB) return [];
+  if (!/\p{L}{2,}/u.test(txt.replace(/\b(usd|dolares?)\b/gi, ''))) return [];
+  const sB = String(mUsdB[1] || mUsdB[2] || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
+  const uB = Math.max(sB.lastIndexOf('.'), sB.lastIndexOf(','));
+  const vB = !sB ? NaN : (uB === -1 || sB.length - uB - 1 === 3) ? parseFloat(sB.replace(/[.,]/g, '')) : parseFloat(sB.slice(0, uB).replace(/[.,]/g, '') + '.' + sB.slice(uB + 1));
+  if (!(vB > 0)) return [];
+  const esGastoB = /(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn);
+  const mFmtB = Math.round(vB * 100) / 100 * (esGastoB ? -1 : 1);
+  const filaB = { banco: bancoDelGrupo(grupo.nombre) || nomBancoV, grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id,
+                  resumen: nomBancoV.toUpperCase() + ' A MANO ' + mFmtB + '$ (' + txt.replace(/\s+/g, ' ').slice(0, 45) + ')',
+                  recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
+                  alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' };
+  if (/[❌✖]/u.test(txt)) Object.assign(filaB, { cobro: 'no_cobrado', cobro_en: iso(recibido) });
+  else if (/[✅✔☑👍💵]/u.test(txt)) Object.assign(filaB, { cobro: 'cobrado', cobro_en: iso(recibido), cobrado_por: fila.autor_numero || null, cobrado_por_nombre: String(dV.autor_nombre || '').slice(0, 60) || null });
+  return [{ json: filaB }];
+}
 if (!regs.length) return [];
 const bancoGrupo = bancoDelGrupo(grupo.nombre);
 // El banco que dice el propio mensaje manda (en COOP JEP a veces se publicaba tambien Bolivariano); si no, el del grupo.

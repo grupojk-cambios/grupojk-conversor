@@ -174,6 +174,27 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   chk(g.length === 1 && /^COBROS 140\$/.test(g[0].resumen), '"23 de Julio / $140 / Glendys": cobro de 140$ (no 23)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
   g = vigilar(COB, ['60', 'Ingreso kelvin'].join(SALTO));
   chk(g.length === 1 && /^COBROS 60\$/.test(g[0].resumen), '"60 / Ingreso kelvin": cobro de 60$ (como antes)');
+  // (Kelvin, 17/12) COBROS ANOTADOS A MANO en el grupo de un BANCO, sin numero de RST: cuentan con ✅, como en COBROS
+  const BOLE = { tipo: 'destino', nombre: 'BOLIVARES EFECTIVO', grupo_jid: '120363000000000991@g.us', operadora_whatsapp: '593990000003' };
+  let m = vigilar(BOLE, ['Guayaquil', '', '$500', 'Persona Prueba'].join(SALTO));
+  chk(m.length === 1 && /^BOLIVARES EFECTIVO A MANO 500\$/.test(m[0].resumen) && !m[0].cobro && m[0].alerta_resultado === 'no_aplica_rct' && m[0].grupo_jid === BOLE.grupo_jid,
+      'BOLIVARES EFECTIVO "Guayaquil / $500 / Persona": se anota 500$ y espera el ✅ del cobrador (sin alerta de vencimiento)', '-> ' + JSON.stringify(m[0]));
+  m = vigilar(BOLE, ['Produbanco', '', '$200', 'Otra'].join(SALTO));
+  chk(m.length === 1 && /A MANO 200\$/.test(m[0].resumen), '   ..."Produbanco / $200 / Otra": 200$');
+  m = vigilar(BOLE, '-70$ gasoil');
+  chk(m.length === 1 && /A MANO -70\$/.test(m[0].resumen), '   ...un gasto "-70$ gasoil": en negativo (resta con su ✅)', '-> ' + JSON.stringify(m[0] && m[0].resumen));
+  m = vigilar(BOLE, ['300$', 'Persona ✅'].join(SALTO));
+  chk(m.length === 1 && m[0].cobro === 'cobrado', '   ...con el ✅ escrito en el mismo mensaje: cobrado ya');
+  m = vigilar(BOLE, ['300$', 'Persona ❌'].join(SALTO));
+  chk(m.length === 1 && m[0].cobro === 'no_cobrado', '   ...con ❌: sin efecto');
+  for (const t of ['700$ 🚛✅', '300$', '290 hago rst', 'Dividir por favor', '¿ya pasaron los 500$?', 'Corte 700$', 'Entregué 500$ a Persona', 'Si si rst por favor'])
+    chk(vigilar(BOLE, t).length === 0, '   ...NO es un cobro a mano: "' + t + '"');
+  const PICHM = DESTINOS.find(d => d.nombre === 'PICHINCHA');
+  m = vigilar(PICHM, ['Pichincha', '$150', 'Persona Prueba'].join(SALTO));
+  chk(m.length === 1 && /^PICHINCHA A MANO 150\$/.test(m[0].resumen) && m[0].banco === 'pichincha' && m[0].alerta_resultado === 'no_aplica_rct',
+      'en PICHINCHA un cobro a mano sin código: también (sin alerta de vencimiento: no hay código que se venza)', '-> ' + JSON.stringify(m[0]));
+  for (const nom of ['COLOMBIA', 'Captures USDT', 'ZELLE', 'COBRAR MAÑANA', 'MONEY Venezuela', 'BANESCO'])
+    chk(vigilar({ tipo: 'destino', nombre: nom, grupo_jid: '120363000000000992@g.us' }, ['$500', 'Persona Prueba'].join(SALTO)).length === 0, '   ...en ' + nom + ' NO (ahí "$500 Persona" es un pedido, no un cobro)');
   chk(vigilar(PICH, ['Corregido', '', 'Banco Pichincha', 'Código 1234', 'Tlf  +593 98 000 0001', 'Monto 500'].join(SALTO)).length === 1, '...pero el RST "Corregido" con sus datos SÍ se vigila');
   r = vigilar(PICH, ['Pichincha', '*Retira con tarjeta*', 'Monto 500$'].join(SALTO));
   chk(r.length === 1 && r[0].banco === 'pichincha' && r[0].resumen === 'PICHINCHA RCT 500$' && r[0].alerta_resultado === 'no_aplica_rct' && !!r[0].alerta_enviada_en, 'un RCT (retiro con tarjeta) entra para sumar en el corte del banco pero con alerta_resultado=no_aplica_rct (sin alerta)', '-> ' + JSON.stringify(r[0]));
