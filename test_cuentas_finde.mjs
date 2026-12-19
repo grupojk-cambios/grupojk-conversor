@@ -140,4 +140,72 @@ chk((r2.avisosCuentas || []).length > 0, 'deja el aviso para diagnosticar', `-> 
 chk(nombreCuenta(r2, 'venezuela') !== '(ninguna)', 'Venezuela sigue dando cuenta normal', `-> ${nombreCuenta(r2, 'venezuela')}`);
 
 console.log('');
+// ===== REPARTO PAREJO (19/12): desde el lunes 21/12 a todas las cuentas MAYOR de Ecuador les llega su turno =====
+// Datos inventados. Lunes a jueves rotan las que NO son de Banco Pichincha ni Banco Guayaquil; viernes y
+// sabado (domingo = sabado) solo Banco Pichincha/Guayaquil. La Mutualista Pichincha no entra el fin de semana.
+console.log('');
+console.log('=== Reparto parejo desde el lunes 21/12 (8 semanas) ===');
+const csvParejo = [
+  'Pais,Metodo,Disponible,Datos,Notas,Tipo',
+  'Ecuador,Pichincha Ahorro,si,"*PICHINCHA Ana*",,MAYOR',
+  'Ecuador,Mutualista Pichincha Ahorro,si,"*MUTUALISTA Beto*",,MAYOR',
+  'Ecuador,Coop JEP Ahorro,si,"*JEP Carla*",,MAYOR',
+  'Ecuador,Guayaquil Ahorro,no,"*GUAYAQUIL Apagada*",,MAYOR',
+  'Ecuador,Guayaquil Ahorro,si,"*GUAYAQUIL Dora*",,MAYOR',
+  'Ecuador,Pichincha Corriente,si,"*PICHINCHA Eli*",,MAYOR',
+  'Ecuador,Coop. 23 de Julio Ahorro,si,"*JULIO Fito*",,MAYOR',
+  'Ecuador,Banco del Austro corriente,si,"*AUSTRO Gabi*",,MAYOR',
+  'Ecuador,Internacional Ahorro,si,"*INTERNACIONAL Hugo*",,MAYOR',
+  'Ecuador,Guayaquil Corriente,si,"*GUAYAQUIL Ines*",,MAYOR',
+  'Ecuador,4 bancos Variadas,si,"*DETAL Varias*",,Detal',
+  'Venezuela,Banesco,si,"*BANESCO Yaylib*",,'
+].join('\n');
+function correrCon(csv, iso) {
+  const real = Date.now;
+  Date.now = () => new Date(iso).getTime();
+  try {
+    const $ = (n) => {
+      const uno = (j) => ({ first: () => ({ json: j }), all: () => [{ json: j }] });
+      if (n === 'Consultar Tasas' || _strip(n) === 'Consultar Tasas')   return uno({ data: tasas });
+      if (n === 'Consultar Cuentas' || _strip(n) === 'Consultar Cuentas') return uno({ data: csv });
+      if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ tarifaCargada: 'mayor', body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
+      if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
+      return { first: () => ({ json: {} }), all: () => [] };
+    };
+    return new Function('$', codigo)($)[0].json;
+  } finally { Date.now = real; }
+}
+const DIAS_P = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const vecesP = {}, porFechaP = {};
+let findeMal = [], semanaMal = [], domMal = [];
+for (let d = 0; d < 56; d++) {
+  const fecha = new Date(Date.UTC(2026, 11, 21 + d, 17));   // mediodia de Ecuador
+  const dow = fecha.getUTCDay();
+  const c = nombreCuenta(correrCon(csvParejo, fecha.toISOString()), 'ecuador');
+  porFechaP[d] = c;
+  vecesP[c] = (vecesP[c] || 0) + 1;
+  const esFinde = dow === 5 || dow === 6 || dow === 0;
+  const bancoFinde = /^(pichincha|guayaquil)/i.test(c);
+  if (esFinde && !bancoFinde) findeMal.push(DIAS_P[dow] + ' ' + c);
+  if (!esFinde && bancoFinde) semanaMal.push(DIAS_P[dow] + ' ' + c);
+  if (dow === 0 && c !== porFechaP[d - 1]) domMal.push(c);
+}
+console.log('  veces en 8 semanas: ' + JSON.stringify(vecesP));
+const entreSemanaP = ['MUTUALISTA Beto', 'JEP Carla', 'JULIO Fito', 'AUSTRO Gabi', 'INTERNACIONAL Hugo'];
+const findeP = ['PICHINCHA Ana', 'GUAYAQUIL Dora', 'PICHINCHA Eli', 'GUAYAQUIL Ines'];
+const vecesDe = n => Object.keys(vecesP).filter(k => k.indexOf(n) !== -1).reduce((a, k) => a + vecesP[k], 0);
+chk(findeMal.length === 0, 'viernes a domingo: solo Banco Pichincha/Guayaquil', '-> ' + (findeMal[0] || 'bien'));
+chk(vecesDe('MUTUALISTA') > 0 && !findeMal.some(x => /MUTUALISTA/.test(x)), 'la Mutualista sale, pero solo de lunes a jueves', '-> ' + vecesDe('MUTUALISTA') + ' dias');
+chk(semanaMal.length === 0, 'lunes a jueves: las otras (Pichincha/Guayaquil ya tienen el finde)', '-> ' + (semanaMal[0] || 'bien'));
+chk(domMal.length === 0, 'el domingo repite la del sabado', '-> ' + (domMal[0] || 'bien'));
+const vEntre = entreSemanaP.map(vecesDe), vFinde = findeP.map(n => {
+  let turnos = 0; for (let d = 0; d < 56; d++) { const dow = new Date(Date.UTC(2026, 11, 21 + d, 17)).getUTCDay(); if ((dow === 5 || dow === 6) && porFechaP[d].indexOf(n) !== -1) turnos++; } return turnos; });
+chk(Math.min(...vEntre) > 0 && Math.max(...vEntre) - Math.min(...vEntre) <= 1, 'lunes a jueves: todas salen casi lo mismo (ninguna se salta)', '-> ' + vEntre.join(','));
+chk(Math.min(...vFinde) > 0 && Math.max(...vFinde) - Math.min(...vFinde) <= 1, 'fin de semana: todas tienen los mismos turnos', '-> ' + vFinde.join(','));
+const dFinde = findeP.map(vecesDe);
+chk(Math.max(...dFinde) - Math.min(...dFinde) <= 1, '...y los mismos DIAS (no siempre la misma en viernes)', '-> ' + dFinde.join(','));
+chk(vecesDe('Apagada') === 0 && vecesDe('DETAL') === 0, 'nunca la apagada ni la del detal', '');
+const antes = nombreCuenta(correrCon(csvParejo, '2026-12-19T17:00:00Z'), 'ecuador');
+chk(antes === nombreCuenta(correrCon(csvParejo, '2026-12-20T17:00:00Z'), 'ecuador') && /^(Pichincha|Guayaquil|Mutualista)/i.test(antes), 'antes del lunes 21/12 sigue la regla vieja (sab = dom)', '-> ' + antes);
+
 console.log(fallos ? `❌ ${fallos} fallaron` : '✅ Todas las pruebas pasaron');

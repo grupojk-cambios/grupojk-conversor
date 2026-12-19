@@ -377,6 +377,21 @@ const diaIndex = Math.floor((Date.now() - 5*3600000) / 86400000);
 const BANCOS_FINDE_EC = ['guayaquil','pichincha'];
 const diaSemanaEc = new Date(Date.now() - 5*3600000).getUTCDay();   // 0=domingo ... 5=viernes, 6=sabado
 const esFindeEc = (diaSemanaEc === 5 || diaSemanaEc === 6 || diaSemanaEc === 0);
+// REPARTO PAREJO (pedido de Kelvin, 19/12). Antes el turno era el numero del dia, y como el fin de semana se
+// filtra, en 8 semanas a unas cuentas les tocaban 8 dias y a otras ninguno. Ahora cada grupo lleva su
+// propio turno seguido, en el orden de la hoja, sin saltarse ninguna:
+//   - lunes a jueves (4 turnos por semana): las cuentas que NO son de Banco Pichincha ni Banco Guayaquil;
+//   - viernes y sabado (2 turnos por semana; el domingo repite el sabado): solo Banco Pichincha y Banco Guayaquil.
+// La MUTUALISTA Pichincha es otra entidad: no entra el fin de semana (va con las de lunes a jueves).
+// Arranca el lunes 21/12 para no cambiar la cuenta a mitad del fin de semana del 19-20/12.
+const REPARTO_PAREJO_DESDE = Math.floor(Date.UTC(2026, 11, 21) / 86400000);
+const repartoParejo = diaIndex >= REPARTO_PAREJO_DESDE;
+const semanaEc = Math.floor((diaIndex + 3) / 7);   // semanas que empiezan el lunes (el dia 0 de 1970 fue jueves)
+const esBancoFindeEc = c => {
+  const m = normTxt(c.Metodo);
+  if (repartoParejo && m.indexOf('mutualista') !== -1) return false;
+  return BANCOS_FINDE_EC.some(b => m.indexOf(b) !== -1);
+};
 
 const cuentas = [];
 const avisosCuentas = [];
@@ -385,9 +400,20 @@ for (const k in porPais) {
   let idxDia = diaIndex;
 
   // La regla de fin de semana (solo Guayaquil/Pichincha) aplica SOLO al MAYOR; en DETAL siempre van las mismas cuentas de Detal.
+  if (k === 'ecuador' && !esFindeEc && modo === 'mayor' && repartoParejo) {
+    const entreSemana = arr.filter(c => !esBancoFindeEc(c));
+    if (entreSemana.length) arr = entreSemana;      // si todas fueran de Pichincha/Guayaquil, rotan todas
+    idxDia = semanaEc * 4 + (diaSemanaEc - 1);       // lunes..jueves = turnos seguidos
+  }
   if (k === 'ecuador' && esFindeEc && modo === 'mayor') {
-    arr = arr.filter(c => BANCOS_FINDE_EC.some(b => normTxt(c.Metodo).indexOf(b) !== -1));
-    if (diaSemanaEc === 0) idxDia = diaIndex - 1;   // domingo = la misma del sabado
+    arr = arr.filter(esBancoFindeEc);
+    if (repartoParejo) {
+      const turno = semanaEc * 2 + (diaSemanaEc === 5 ? 0 : 1);   // viernes = un turno; sabado y domingo = el siguiente
+      // Con un numero PAR de cuentas, las mismas caerian siempre en viernes (1 dia) y las otras en sabado+domingo
+      // (2 dias): cada vuelta completa se corre una posicion para que se alternen.
+      idxDia = (arr.length && arr.length % 2 === 0) ? turno + Math.floor(turno / arr.length) : turno;
+    }
+    else if (diaSemanaEc === 0) idxDia = diaIndex - 1;   // domingo = la misma del sabado
     if (!arr.length) {
       // Sin cuentas de esos bancos NO se entrega ninguna de Ecuador: dar una de otro banco en
       // fin de semana haria que el dinero no llegue. El bot responde que un asesor la pasa.
