@@ -300,7 +300,7 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
     return js.slice(i, f + 3).split('\n').map(l => /^\s*\/\//.test(l) ? l : l.replace(/;\s*\/\/.*$/, ';')).join('\n'); };
   const bot = leer('workflow_ia_atencion.json');
   chk(sacar(code(alertas, 'Armar Alertas')) === sacar(code(bot, 'Revisar Operacion')) && sacar(code(alertas, 'Armar Alertas')).length > 500, 'el horario es el MISMO bloque del bot del detal');
-  const reglas = js => js.slice(js.indexOf('// ===== COMUN: VIGENCIA'), js.indexOf('\nconst ', js.indexOf('function bancoDelGrupo')));
+  const reglas = js => { js = js.replace(/\r\n/g, '\n'); return js.slice(js.indexOf('// ===== COMUN: VIGENCIA'), js.indexOf('\nconst ', js.indexOf('function bancoDelGrupo'))); };   // sin saltos de linea de Windows
   chk(reglas(code(alertas, 'Armar Alertas')).length > 900 && reglas(code(alertas, 'Armar Alertas')) === reglas(code(mayor, 'Vigilar Vencimiento')) && reglas(code(mayor, 'Armar Vigilancia')) === reglas(code(mayor, 'Vigilar Vencimiento')) && reglas(code(noche, 'Armar Vigilancia')) === reglas(code(mayor, 'Vigilar Vencimiento')), 'las reglas de duracion son IDENTICAS en los 4 sitios que las usan (un solo origen)');
   // el workflow del mayor: lo nuevo no puede enviar nada
   // ("Leer Tasas", 27/11, es un GET a la hoja publicada de Google: lee, no envia nada)
