@@ -295,7 +295,9 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   const tipos = [...new Set(alertas.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tipos.every(t => ['stickyNote', 'scheduleTrigger', 'code', 'supabase', 'if', 'httpRequest'].includes(t)), 'y ningun otro tipo de nodo', '-> ' + tipos);
   // el mismo horario y las mismas reglas que el resto
-  const sacar = js => { const i = js.indexOf('// ===== HORARIO DE ATENCION'); const f = js.indexOf('\n}\n', js.indexOf('function horarioDe')); return js.slice(i, f + 3); };
+  // (se comparan las instrucciones: sin los saltos de linea de Windows ni el comentario al final de una linea)
+  const sacar = js => { js = js.replace(/\r\n/g, '\n'); const i = js.indexOf('// ===== HORARIO DE ATENCION'); const f = js.indexOf('\n}\n', js.indexOf('function horarioDe'));
+    return js.slice(i, f + 3).split('\n').map(l => /^\s*\/\//.test(l) ? l : l.replace(/;\s*\/\/.*$/, ';')).join('\n'); };
   const bot = leer('workflow_ia_atencion.json');
   chk(sacar(code(alertas, 'Armar Alertas')) === sacar(code(bot, 'Revisar Operacion')) && sacar(code(alertas, 'Armar Alertas')).length > 500, 'el horario es el MISMO bloque del bot del detal');
   const reglas = js => js.slice(js.indexOf('// ===== COMUN: VIGENCIA'), js.indexOf('\nconst ', js.indexOf('function bancoDelGrupo')));
@@ -307,7 +309,8 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   const soloLee = n => (n.parameters.method === 'GET' && /^(={{\s*")?https:\/\/docs\.google\.com\/spreadsheets\//.test(String(n.parameters.url || '')))
     || /\/chat\/getBase64FromMediaMessage\//.test(String(n.parameters.url || ''));
   const mayorEnvia = mayor.nodes.filter(n => /httpRequest/.test(n.type) && !soloLee(n)).map(n => n.name).sort();
-  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "Enviar", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
+  // ("Enviar Resumen a Cobros", 16/12: el consolidado de cortes/cierres al grupo COBROS)
+  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "Enviar", "Enviar Resumen a Cobros", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
   // ("Descargar Audio", 08/12, baja la nota de voz para pasarla a texto: tampoco envia nada)
   chk(JSON.stringify(mayor.nodes.filter(n => /httpRequest/.test(n.type) && soloLee(n)).map(n => n.name).sort()) === '["Descargar Audio","Descargar Foto","Leer Tasas"]', 'los otros pedidos HTTP del mayor solo LEEN: "Leer Tasas" (la hoja), "Descargar Foto" y "Descargar Audio"');
   const cobro = nodo(mayor, 'Marcar Cobro').parameters;

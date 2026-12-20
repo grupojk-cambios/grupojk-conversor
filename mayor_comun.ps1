@@ -33,7 +33,7 @@ $evoHeaderCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evoluti
 # ---------- horario: se lee de build_v12.ps1 ----------
 $v12 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build_v12.ps1'), [System.Text.Encoding]::UTF8)
 function Get-ConstV12($nombre) {
-  $m = [regex]::Match($v12, '(?m)^\$' + $nombre + '\s*=\s*(\d+)')
+  $m = [regex]::Match($v12, '(?m)^\$' + $nombre + '\s*=\s*(\d+(?:\.\d+)?)')
   if (-not $m.Success) { throw ('No encontre $' + $nombre + ' en build_v12.ps1') }
   return $m.Groups[1].Value
 }

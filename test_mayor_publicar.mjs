@@ -272,8 +272,11 @@ console.log('=== 5) FUERA DE HORARIO: COBRAR MAÑANA (y "cobrar hoy" para los qu
     const b = bancos(real(una(banco), { hora: h }))[0];
     chk(b && DEST_DE(b.jid) === esperado && (esperado !== 'COBRAR MAÑANA' ? !/COBRAR HOY/.test(b.texto) : true), txt + ': un RST de ' + banco + ' va a ' + esperado, '-> ' + (b && DEST_DE(b.jid)));
   }
-  const domExtra = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:15:00Z' }))[0];   // domingo 2:15 pm: el domingo no se alarga
-  chk(domExtra && DEST_DE(domExtra.jid) === 'COBRAR MAÑANA', 'el domingo NO se alarga (2:15 pm -> COBRAR MAÑANA)', '-> ' + (domExtra && DEST_DE(domExtra.jid)));
+  // Kelvin, 20/12: el horario del mayor es el mismo del detal; el domingo tambien va al banco hasta las 2:30 pm
+  const domExtra = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:15:00Z' }))[0];   // domingo 2:15 pm
+  chk(domExtra && DEST_DE(domExtra.jid) === 'PICHINCHA', 'el domingo 2:15 pm va a su banco (cierra 2:30 pm, igual que el detal)', '-> ' + (domExtra && DEST_DE(domExtra.jid)));
+  const domTarde = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:31:00Z' }))[0];   // domingo 2:31 pm
+  chk(domTarde && DEST_DE(domTarde.jid) === 'COBRAR MAÑANA', 'el domingo 2:31 pm -> COBRAR MAÑANA', '-> ' + (domTarde && DEST_DE(domTarde.jid)));
   const sinCobrar = real(una('Pichincha'), { hora: CERRADO, destinos: DESTINOS.filter(d => d.nombre !== 'COBRAR MAÑANA') });
   chk(bancos(sinCobrar).length === 0 && sinCobrar.envios.some(e => e.jid === AVISOS && /NO se publicó \(no encuentro el grupo COBRAR MAÑANA\)/.test(e.texto)), 'si COBRAR MAÑANA no esta en la tabla: NO publica y avisa en avisos', '-> ' + sinCobrar.envios.map(e => e.etapa));
   const mezcla = real(['Pichincha Tlf 0990000004 clave 5478 Monto 200$', 'Guayaquil Tlf 0990000005 C1: 2403 C2: 2790 Monto 500$'].join(SALTO), { hora: CERRADO });
@@ -373,7 +376,9 @@ console.log('=== 9) LISTA BLANCA: SOLO SE ESCRIBE A DONDE DEBE ===');
 console.log('');
 console.log('=== 10) EL HORARIO ES EL MISMO DEL BOT DEL DETAL ===');
 {
-  const sacar = js => { const i = js.indexOf('// ===== HORARIO DE ATENCION'); const f = js.indexOf('\n}\n', js.indexOf('function horarioDe')); return js.slice(i, f + 3); };
+  // (se comparan las instrucciones: sin los saltos de linea de Windows ni el comentario al final de una linea)
+  const sacar = js => { js = js.replace(/\r\n/g, '\n'); const i = js.indexOf('// ===== HORARIO DE ATENCION'); const f = js.indexOf('\n}\n', js.indexOf('function horarioDe'));
+    return js.slice(i, f + 3).split('\n').map(l => /^\s*\/\//.test(l) ? l : l.replace(/;\s*\/\/.*$/, ';')).join('\n'); };
   const botIa = JSON.parse(readFileSync('workflow_ia_atencion.json', 'utf8').replace(/^﻿/, ''));
   const delBot = sacar(nodo(botIa, 'Revisar Operacion').parameters.jsCode), delMayor = sacar(code('Decidir Publicacion'));
   chk(delBot.length > 500 && delBot === delMayor, 'el bloque de horario es identico al de "Revisar Operacion" del bot', '-> ' + delBot.length + ' / ' + delMayor.length);
