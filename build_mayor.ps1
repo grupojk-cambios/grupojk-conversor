@@ -1153,7 +1153,11 @@ if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabece
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 // Anular un pago que reboto/no cayo o un pedido cancelado citandolo (Kelvin/operadora, 01/12):
 if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimiento', cabecera: cabeceraCliente } }];
-if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
+// Un DATO SUELTO corto (un celular, un codigo, un monto, solo el banco): puede venir despues de la FOTO de un RST (Kelvin, 20/12).
+// Pasa para que "Decidir Publicacion" mire si hubo esa foto hace poco; si no la hubo, no hace nada.
+const datoSuelto = fila.tipo !== 'captura' && t.length > 0 && t.length <= 80 && !/[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}/.test(t.replace(/\b(banco|codigo|codigos|cedula|celular|telefono|monto|c1|c2|ci|tlf)\b/g, ''))
+  && (/\d{3,}/.test(t) || /^\W*(banco\s+)?(del\s+)?(pichincha|guayaquil|produbanco|pacifico|bolivariano|solidario|jep|austro|internacional)\W*$/.test(t));
+if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || datoSuelto || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
@@ -1221,7 +1225,8 @@ __PUBLICAR_COMUN__
 __SI_NO__
 // (Kelvin, 04/12: al cliente que manda el RST sin banco, o en una foto, se le pide SOLO en texto, en orden y con el nombre del banco)
 const TEXTO_RST_EN_TEXTO = 'Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y/o cédula:\nMonto: $';
-const TEXTO_FOTO = TEXTO_RST_EN_TEXTO;
+// (Kelvin, 20/12) Un RST en FOTO sin el texto escrito (o la foto y despues los datos sueltos): corto y claro.
+const TEXTO_FOTO = 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
 const TEXTO_BANCO_VERIFICAR = 'ok, procedo a mandar a verificar y corregir';
 const TEXTO_CLIENTE_VERIFICAR = 'Por favor verifique, corrija y envíe nuevamente todos los datos en un solo texto.';
 const TEXTO_CLIENTE_DANADO = 'Estimado cliente, su código se dañó / no pudo ser cobrado. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente.';
@@ -1345,7 +1350,10 @@ let pendiente = null;
 if (respuesta){
   try {
     const delCliente = r => r.autor_rol === 'cliente' || r.autor_rol === 'operador_extra';
-    const ult = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && ['rst', 'rct', 'mixto'].indexOf(r.tipo) !== -1 && delCliente(r) && dentroDe30(r))
+    // (Kelvin, 20/12, Luis Carrillo: el RCT vino en FOTO con el texto en el pie; esa fila es 'captura' y el "si" no la encontraba,
+    //  asi que el retiro nunca se publico. Una 'captura' que quedo esperando el "si" tambien cuenta.)
+    const esRetiro = r => ['rst', 'rct', 'mixto'].indexOf(r.tipo) !== -1 || (r.tipo === 'captura' && r.estado === 'confirmar_banco');
+    const ult = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && esRetiro(r) && delCliente(r) && dentroDe30(r))
       .sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0))[0];
     if (ult && ult.estado === 'confirmar_banco'){
       let d = ult.datos;
@@ -2705,6 +2713,32 @@ else if (grupo.tipo === 'cliente'){
   if (!regs.length && !esTemporal && datos.pide_texto){
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO, citar: fila.mensaje_id, vista: '➡️ al cliente (citando su mensaje): "' + TEXTO_FOTO + '"' });
     estadoFila = 'pide_texto';
+  }
+  // ---------- RST EN FOTO, SIN EL TEXTO ESCRITO (Kelvin, 20/12) ----------
+  // La IA de "Leer Pago" dice que la foto es un RST (y el pie no trae el retiro escrito): no se adivina nada de la foto, se le pide
+  // que lo mande escrito. La fila queda en 'pide_texto' (asi se reconoce si despues manda los datos sueltos).
+  const delClienteF = fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra';
+  if (fila.tipo === 'captura' && !regs.length && !esTemporal && !datos.pide_texto && grupo.tipo === 'cliente' && !PROVEEDOR && delClienteF
+      && FOTO && String(FOTO.tipo || '').toLowerCase() === 'rst' && !envios.some(e => e.etapa === 'cliente')){
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO, citar: fila.mensaje_id,
+                  vista: '➡️ al cliente (la foto es un RST sin el texto escrito; citando su foto): "' + TEXTO_FOTO + '"' });
+    estadoFila = 'pide_texto';
+  }
+  // ---------- LA FOTO DEL RST Y DESPUES LOS DATOS SUELTOS (Kelvin, 20/12) ----------
+  // "manda solo la foto y despues el numero de telefono": si en los ultimos 10 minutos este cliente mando una foto que quedo en
+  // 'pide_texto' y ahora manda un dato suelto (que no es un RST completo), se le repite que lo mande todo escrito. Una sola vez por
+  // foto: si otro mensaje suyo despues de la foto ya recibio esa respuesta, no se repite.
+  if (fila.tipo !== 'captura' && !regs.length && !esTemporal && !datos.pide_texto && grupo.tipo === 'cliente' && !PROVEEDOR && delClienteF
+      && !respuesta && !(Array.isArray(datos.registros) && datos.registros.length) && !envios.length){
+    const recientes = recientesDelCliente(10).sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0));
+    const iFoto = recientes.findIndex(r => r.tipo === 'captura' && r.estado === 'pide_texto');
+    const yaDicho = iFoto > 0 && recientes.slice(0, iFoto).some(r => r.estado === 'pide_texto');
+    const suelto = /\d{3,}/.test(String(fila.texto || '')) || /\b(pichincha|guayaquil|produbanco|pac[ií]fico|bolivariano|solidario|jep|austro|internacional)\b/i.test(String(fila.texto || ''));
+    if (iFoto !== -1 && !yaDicho && suelto){
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO, citar: fila.mensaje_id,
+                    vista: '➡️ al cliente (datos sueltos después de la foto de un RST de las ' + horaEcu(recientes[iFoto].fecha_mensaje) + '; citando su mensaje): "' + TEXTO_FOTO + '"' });
+      estadoFila = 'pide_texto';
+    }
   }
   for (const s of sinGrupo){
     const aviso = '⚠️ ' + nombre + ': el ' + (s.reg.tipo === 'rct' ? 'retiro con tarjeta' : 'RST') + ' de ' + s.reg.banco + ' NO se publicó (' + s.donde + '). Revisa su mensaje en ' + (grupo.nombre || 'su grupo') + '.';
