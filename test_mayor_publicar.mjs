@@ -293,7 +293,7 @@ console.log('=== 6) BANCO SIN GRUPO, FOTOS Y LO QUE NO DEBE HACER NADA ===');
   const fotoRst = real(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { extra: { imagen: true } });
   chk(fotoRst.fila.tipo === 'captura' && fotoRst.fila.datos.es_foto === true && bancos(fotoRst).length === 1, 'foto con el RST COMPLETO escrito en el pie: se publica el texto del pie', '-> ' + fotoRst.fila.tipo + ' ' + bancos(fotoRst).length);
   const fotoIncompleta = real('retiro sin tarjeta Pichincha', { extra: { imagen: true } });
-  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && /^Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y\/o cédula:\nMonto: \$$/.test(clienteTxt(fotoIncompleta)[0].texto) && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el RST solo en texto, con el banco (Kelvin, 04/12)', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
+  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && clienteTxt(fotoIncompleta)[0].texto === 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.' && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el RST todo escrito (Kelvin, 04/12 y 20/12)', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
   // (desde el 27/11 la foto SI pasa el filtro: se lee con IA para el saldo; pero nunca publica nada ni le escribe al cliente)
   chk(!correr('', { modo: 'real', extra: { imagen: true } }).envios.length, 'una foto sin pie (captura de un pago): no publica ni contesta nada');
   chk(!correr('Pago de la cuenta 01020000000000012345 $50', { modo: 'real', extra: { imagen: true } }).envios.length, 'una captura de pago con pie normal: no publica ni contesta nada');
@@ -2669,6 +2669,66 @@ console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera
   const rEnt = correr('Entrega a mauricio 11770', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
   chk(rEnt.envios.some(e => Array.isArray(e.entregas) && e.entregas[0].cobrador === 'entrega_jk' && e.entregas[0].monto_usd === 11770),
       '"Entrega a mauricio 11770" en COBROS tambien se guarda en entregas_cobradores (entrega_jk)', '-> ' + JSON.stringify(rEnt.envios.map(e => e.entregas)));
+}
+
+console.log('');
+console.log('=== 47) RST EN FOTO (Kelvin, 20/12, caso Luis Carrillo): foto + texto se procesa; foto sola o foto + datos sueltos -> "todo escrito" ===');
+{
+  const TXT_FOTO = 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
+  const RCT_GYE = ['Primer Código: 2403', 'Segundo Código: 2790', 'Celular: 0990000005', '$320'].join(SALTO);
+  // 1) foto con el RCT bien escrito en el pie, sin banco: se pregunta "¿es de Guayaquil?"
+  let p = real(RCT_GYE, { extra: { imagen: true } });
+  chk(p.fila.tipo === 'captura' && bancos(p).length === 0 && clienteTxt(p).length === 1 && /^¿Su retiro de 320\$ es de Guayaquil\?/.test(clienteTxt(p)[0].texto)
+      && p.envios.every(e => e.estado_fila === 'confirmar_banco'), 'foto + RCT escrito sin banco: pregunta "¿Su retiro de 320$ es de Guayaquil?" y queda en confirmar_banco',
+      '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.estado_fila, e.texto])));
+  // 2) el "Sí" del cliente: antes no encontraba la fila (era 'captura') y no hacia nada; ahora se publica en GUAYAQUIL
+  const fechaDe = desdeMin => new Date((1795000000 + n + 1) * 1000 - desdeMin * 60000).toISOString();
+  const PEND_FOTO = () => ({ id: 801, mensaje_id: 'FOTOGYE', tipo: 'captura', banco: null, autor_rol: 'cliente', autor_numero: '593990000001', estado: 'confirmar_banco',
+                             fecha_mensaje: new Date(new Date(ABIERTO).getTime() - 4 * 60000).toISOString(), datos: entender(RCT_GYE, { imagen: true }).datos });   // (el "si" mira los ultimos 30 min del reloj)
+  p = real('Si', { recientes: [PEND_FOTO()] });
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'GUAYAQUIL' && /2403/.test(bancos(p)[0].texto) && p.envios.some(e => e.fila_id === 801),
+      'con el "Si" el retiro que vino en FOTO se publica en GUAYAQUIL (y se anota en esa fila)', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, DEST_DE(e.jid), e.fila_id])));
+  p = real('Si', { recientes: [PEND_FOTO()], extra: { cita: 'PREGUNTA1' } });
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'GUAYAQUIL', '...tambien si el "Si" cita la pregunta del bot', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, DEST_DE(e.jid)])));
+  p = real('no', { recientes: [PEND_FOTO()] });
+  chk(bancos(p).length === 0 && clienteTxt(p).length === 1 && /verifique, corrija/.test(clienteTxt(p)[0].texto), '...con un "no" se le pide que lo mande de nuevo');
+  p = real('Si', { recientes: [Object.assign(PEND_FOTO(), { estado: 'publicado' })] });
+  chk(bancos(p).length === 0, 'una foto que NO estaba esperando el "sí" no se publica con un "Si"');
+  p = real('Si', { recientes: [Object.assign(PEND_FOTO(), { estado: '' , datos: {} })] });
+  chk(bancos(p).length === 0 && !p.envios.some(e => e.etapa === 'cliente'), 'la foto de un pago (sin RST) no se toca con un "Si"');
+  // 3) foto con el RST completo escrito y con el banco: se publica directo (como antes)
+  p = real(['Guayaquil', 'C1: 2403', 'C2: 2790', 'Celular: 0990000005', 'Monto: 320'].join(SALTO), { extra: { imagen: true } });
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'GUAYAQUIL' && !clienteTxt(p).some(e => e.texto === TXT_FOTO), 'foto + RST completo escrito con el banco: se publica directo, sin pedir texto');
+  // 4) SOLO la foto (la IA dice que es un RST): "todo escrito, no se aceptan fotos"
+  p = correr('', { modo: 'real', extra: { imagen: true }, foto: { tipo: 'rst', monto: 320, moneda: 'USD', banco: 'Guayaquil', codigo: 'no visible' } });
+  chk(bancos(p).length === 0 && clienteTxt(p).length === 1 && clienteTxt(p)[0].texto === TXT_FOTO && clienteTxt(p)[0].citar && p.envios.every(e => e.estado_fila === 'pide_texto'),
+      'solo la FOTO de un RST: "' + TXT_FOTO.slice(0, 40) + '..." citando la foto, fila en pide_texto', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.estado_fila, e.texto])));
+  p = correr('', { modo: 'real', extra: { imagen: true }, foto: { tipo: 'otra' } });
+  chk(!clienteTxt(p).length, 'una foto cualquiera (no es RST) no recibe ese mensaje');
+  p = correr('', { modo: 'real', extra: { imagen: true, numero: '593990000003' }, foto: { tipo: 'rst', monto: 320 } });
+  chk(!clienteTxt(p).length, 'la foto de un RST que manda la OPERADORA no recibe ese mensaje');
+  p = correr('', { extra: { imagen: true }, foto: { tipo: 'rst', monto: 320 } });
+  chk(p.envios.length === 1 && p.envios[0].jid === AVISOS && p.envios[0].texto.includes(TXT_FOTO), 'en ENSAYO la respuesta sale como vista previa en avisos', '-> ' + JSON.stringify(p.envios.map(e => [e.jid, e.texto])));
+  // 5) la foto y DESPUES los datos sueltos: se le repite "todo escrito" (una sola vez por foto)
+  const FOTO_SOLA = (min, extra) => Object.assign({ id: 802, mensaje_id: 'FOTOSOLA', tipo: 'captura', autor_rol: 'cliente', autor_numero: '593990000001', estado: 'pide_texto', fecha_mensaje: fechaDe(min), datos: {} }, extra || {});
+  for (const suelto of ['0990000005', 'Código 2403', '320$', 'C1 2403 C2 2790', 'Guayaquil', 'cedula 0900000010']){
+    p = real(suelto, { recientes: [FOTO_SOLA(2)] });
+    chk(bancos(p).length === 0 && clienteTxt(p).length === 1 && clienteTxt(p)[0].texto === TXT_FOTO && p.envios.every(e => e.estado_fila === 'pide_texto'),
+        'foto del RST y después "' + suelto + '": se le repite que lo mande todo escrito', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.texto])));
+  }
+  const YA = { id: 803, mensaje_id: 'SUELTO1', tipo: 'otro', autor_rol: 'cliente', autor_numero: '593990000001', estado: 'pide_texto', fecha_mensaje: fechaDe(1), datos: {} };
+  p = real('Código 2403', { recientes: [YA, FOTO_SOLA(3)] });
+  chk(!p.envios.length, '...pero una sola vez: si ya se le dijo después de esa foto, el siguiente dato suelto no se contesta', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  p = real('0990000005', { recientes: [FOTO_SOLA(15)] });
+  chk(!p.envios.length, 'si la foto fue hace más de 10 minutos, el dato suelto no se contesta');
+  p = real('0990000005', {});
+  chk(!p.envios.length, 'un dato suelto sin foto antes no se contesta (como antes)');
+  p = real('gracias', { recientes: [FOTO_SOLA(2)] });
+  chk(!p.envios.length, 'un "gracias" después de la foto no se contesta');
+  p = real('0990000005', { recientes: [FOTO_SOLA(2, { autor_numero: '593990000099' })] });
+  chk(!p.envios.length, 'la foto de OTRA persona del grupo no cuenta');
+  p = real(['Guayaquil', 'C1: 2403', 'C2: 2790', 'Celular: 0990000005', 'Monto: 320'].join(SALTO), { recientes: [FOTO_SOLA(2)] });
+  chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'GUAYAQUIL' && !clienteTxt(p).some(e => e.texto === TXT_FOTO), 'después de la foto manda el RST completo escrito: se publica normal');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
