@@ -373,10 +373,16 @@ console.log('=== 9) LISTA BLANCA: SOLO SE ESCRIBE A DONDE DEBE ===');
 console.log('');
 console.log('=== 10) EL HORARIO ES EL MISMO DEL BOT DEL DETAL ===');
 {
-  const sacar = js => { const i = js.indexOf('// ===== HORARIO DE ATENCION'); const f = js.indexOf('\n}\n', js.indexOf('function horarioDe')); return js.slice(i, f + 3); };
+  // La FUNCION horarioDe (como se calcula abierto/cerrado y cuando abre) es identica en los dos bots.
+  // Lo unico distinto son las HORAS, y es a proposito: el detal tiene 30 min de gracia (6:30 pm / 2:30 pm,
+  // commit d162ae4) y el mayor cierra a las 6:00 pm / 2:00 pm (lo de despues va a COBRAR MAÑANA).
+  const funcion = js => { const h = js.indexOf('function horarioDe'); return js.slice(h, js.indexOf('\n}', h) + 2).replace(/\r/g, ''); };
+  const horas = js => (js.match(/const HORARIO_JK = \{[^}]*\}/) || [''])[0];
   const botIa = JSON.parse(readFileSync('workflow_ia_atencion.json', 'utf8').replace(/^﻿/, ''));
-  const delBot = sacar(nodo(botIa, 'Revisar Operacion').parameters.jsCode), delMayor = sacar(code('Decidir Publicacion'));
-  chk(delBot.length > 500 && delBot === delMayor, 'el bloque de horario es identico al de "Revisar Operacion" del bot', '-> ' + delBot.length + ' / ' + delMayor.length);
+  const jsBot = nodo(botIa, 'Revisar Operacion').parameters.jsCode, jsMayor = code('Decidir Publicacion');
+  chk(funcion(jsBot).length > 500 && funcion(jsBot) === funcion(jsMayor), 'la funcion horarioDe es identica a la de "Revisar Operacion" del bot', '-> ' + funcion(jsBot).length + ' / ' + funcion(jsMayor).length);
+  chk(horas(jsMayor) === 'const HORARIO_JK = { semana: [9, 18], domingo: [10, 14] }', 'el mayor: 9 am a 6 pm (domingo 10 am a 2 pm)', '-> ' + horas(jsMayor));
+  chk(horas(jsBot) === 'const HORARIO_JK = { semana: [9, 18.5], domingo: [10, 14.5] }', 'el detal: hasta 6:30 pm (domingo 2:30 pm) con la gracia', '-> ' + horas(jsBot));
 }
 
 console.log('');

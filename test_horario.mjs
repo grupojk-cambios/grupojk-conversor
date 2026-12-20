@@ -67,14 +67,18 @@ for (const [fecha, hora, abierto, cuando] of [
   ['2026-11-20', '08:59', false, 'hoy a partir de las 9:00 am'],
   ['2026-11-20', '09:00', true, 'mañana a partir de las 9:00 am'],
   ['2026-11-20', '17:59', true, 'mañana a partir de las 9:00 am'],
-  ['2026-11-20', '18:00', false, 'mañana a partir de las 9:00 am'],
+  ['2026-11-20', '18:00', true, 'mañana a partir de las 9:00 am'],     // 30 min de gracia del detal (hasta 6:30 pm)
+  ['2026-11-20', '18:29', true, 'mañana a partir de las 9:00 am'],
+  ['2026-11-20', '18:30', false, 'mañana a partir de las 9:00 am'],
   ['2026-11-20', '23:30', false, 'mañana a partir de las 9:00 am'],
   ['2026-11-21', '02:00', false, 'hoy a partir de las 9:00 am'],
   ['2026-11-21', '19:00', false, 'mañana domingo a partir de las 10:00 am'],
   ['2026-11-22', '09:30', false, 'hoy domingo a partir de las 10:00 am'],
   ['2026-11-22', '10:00', true, 'mañana lunes a partir de las 9:00 am'],
   ['2026-11-22', '13:59', true, 'mañana lunes a partir de las 9:00 am'],
-  ['2026-11-22', '14:00', false, 'mañana lunes a partir de las 9:00 am'],
+  ['2026-11-22', '14:00', true, 'mañana lunes a partir de las 9:00 am'],     // 30 min de gracia del domingo (hasta 2:30 pm)
+  ['2026-11-22', '14:29', true, 'mañana lunes a partir de las 9:00 am'],
+  ['2026-11-22', '14:30', false, 'mañana lunes a partir de las 9:00 am'],
   ['2026-11-23', '01:00', false, 'hoy a partir de las 9:00 am']]) {
   reloj = ec(fecha, hora);
   const r = revisar(['hola']);
@@ -155,7 +159,7 @@ console.log('=== 5) Lo que el agente sabe cuando esta cerrado ===');
   reloj = ec('2026-11-21', '20:00');
   const r = revisar(['cuanto esta la tasa a colombia']);
   chk(/CERRADOS/.test(r.horarioTexto) && /mañana domingo a partir de las 10:00 am/.test(r.horarioTexto), 'sabado de noche: cerrados, abrimos el domingo a las 10', '-> ' + r.horarioTexto.slice(0, 90));
-  chk(/Estamos cerrados, abrimos/.test(r.horarioTexto), 'si cotiza: agrega que estamos cerrados');
+  chk(/si pide una cotizacion[^;]*Ya por hoy cerramos[^;]*el envío sale/.test(r.horarioTexto), 'si cotiza: agrega que ya cerramos y cuando sale el envio');
   chk(/El depósito se procesa/.test(r.horarioTexto) && /dasela igual/.test(r.horarioTexto), 'si pide la cuenta: se la da y avisa cuando se procesa');
   chk(/Un asesor te contacta/.test(r.horarioTexto), 'si es una queja: un asesor lo contacta al abrir');
   const sm = nodo('AI Agent').parameters.options.systemMessage;
