@@ -246,12 +246,17 @@ function numerosLargos(b){
   const out = [];
   // Una cuenta de Venezuela sola en su renglon con espacios o guiones donde caigan ("0102 05182300 0007 2054", protocolo de
   // pedidos 27/11): si el renglon es solo numeros y al quitar los separadores quedan 20 digitos que empiezan por 01, es UNA cuenta.
+  const entero = String(b).toLowerCase();
   b = String(b).split('\n').map(l => {
     const t = l.trim(), d = l.replace(/[\s.\-]/g, '');
     if (/^[\d\s.\-]+$/.test(t) && /^01\d{18}$/.test(d)) return d;
     // Una cuenta de 10 a 13 digitos SOLA en su renglon, en bloques de 3 o 4 con espacios ("744 5011 8731", Bancolombia de Oriana,
     // 01/12): es UN numero. (Hasta 13: "9650 098 000 0456" son 14 = una clave y un telefono, y esos no se juntan.)
     if (/^\d{3,4}(?: \d{3,4}){1,3}$/.test(t) && d.length >= 10 && d.length <= 13) return d;
+    // Con pedazos de 2 ("123 4567 89 01", Bancolombia de Carlota, 18/12; Kelvin: "sí", 21/12): solo si el mensaje habla de una CUENTA y
+    // no de un retiro, y si no es un telefono. Asi "1234 5678 50" (los 2 codigos de un Guayaquil y su monto) nunca se junta.
+    if (/^\d{2,4}(?: \d{2,4}){2,5}$/.test(t) && d.length >= 10 && d.length <= 13 && !/^(?:0?9\d{8}$|04(?:12|14|16|22|24|26)|593|58)/.test(d)
+        && (esBancolombia(entero) || /\b(?:cuenta|cta|ahorros?|corriente|davivienda)\b/.test(entero)) && !/\b(?:c[oó]d[a-z]*|clave|retir[a-z]*|rst|rct)\b/.test(entero)) return d;
     return l;
   }).join('\n');
   for (const m of b.matchAll(/(?<![\d.,])(\d{4}(?: \d{4}){3,})(?!\d)/g)) out.push(m[1].replace(/ /g, ''));
@@ -335,8 +340,10 @@ const billeteraDe = b => (b.match(/\b(?:t[1-9a-hj-np-za-km-z]{33}|0x[a-f0-9]{40}
 
 // ---------- bancos ----------
 const BANCOS_EC = { pichincha: 'Pichincha', guayaquil: 'Guayaquil', produbanco: 'Produbanco', pacifico: 'Pacífico', jep: 'JEP',
-                    bolivariano: 'Bolivariano', solidario: 'Solidario', austro: 'Austro', internacional: 'Internacional', machala: 'Machala' };
-const bancoEcuadorDe = b => { const m = b.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|machala)\b/); return m ? m[1] : ''; };
+                    bolivariano: 'Bolivariano', solidario: 'Solidario', austro: 'Austro', internacional: 'Internacional', machala: 'Machala', loja: 'Banco de Loja' };
+const bancoEcuadorDe = b => { const m = b.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|machala)\b/);
+  // "Banco de Loja" (Yexy, 16/12): solo con "banco" delante, porque Loja tambien es una ciudad.
+  return m ? m[1] : /\bbanco (?:de )?loja\b/.test(b) ? 'loja' : ''; };
 // ---------- el banco escrito con UNA letra de menos, de mas o cambiada (26/11) ----------
 // "produbaco", "pichinca", "guayaqil": el cliente se come una letra (en los nombres largos, de 9 letras o mas, hasta dos).
 // Julio E mando "*produbaco*" con todo lo demas bien y el RST se perdio entero. Ahora se reconoce el banco, PERO el
@@ -356,6 +363,8 @@ function distancia(a, c){
   }
   return d[a.length][c.length];
 }
+// "Bancalombia", "bancolonbia"... = Bancolombia (Yurley, 18/12): hasta dos letras mal. Con las cuentas no se le pregunta nada al cliente.
+function esBancolombia(b){ return (String(b).match(/\bban[a-z]{5,10}\b/g) || []).some(w => distancia(w, 'bancolombia') <= 2); }
 function bancosParecidos(b){
   const out = new Map();
   for (const w of (b.match(/[a-z]{5,}/g) || [])){
@@ -379,6 +388,7 @@ const NOMBRES_BANCO = [['banesco', 'Banesco'], ['mercantil', 'Mercantil'], ['pro
 function bancoDe(b, cuentaVE){
   if (cuentaVE && BANCOS_VE[cuentaVE.slice(0, 4)]) return BANCOS_VE[cuentaVE.slice(0, 4)];
   for (const [rx, nombre] of NOMBRES_BANCO) if (new RegExp(rx).test(b)) return nombre;
+  if (esBancolombia(b)) return 'Bancolombia';
   const ec = bancoEcuadorDe(b);
   return ec ? BANCOS_EC[ec] : '';
 }
@@ -410,7 +420,7 @@ function paisDe(b, ctx){
   const senales = [];
   if (ctx.cuentaVE || ctx.pagoMovil || ctx.cuentaVEmala || /banesco|bicentenario|bancamiga|\bbnc\b|banco de venezuela|\bbdv\b|provincial/.test(b)) senales.push('Venezuela');
   // (04/12: "neki", "nequii", "nequy"... la gente escribe mal; y un celular de Colombia con +57: "+57 318 ...")
-  if (/nequi|\bne(?:k|qu?)i+\b|\bnequy\b|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos|\+\s?57[ \-]?3\d{2}/.test(b)) senales.push('Colombia');
+  if (/nequi|\bne(?:k|qu?)i+\b|\bnequy\b|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos|\+\s?57[ \-]?3\d{2}/.test(b) || esBancolombia(b)) senales.push('Colombia');
   // "CC" (cedula de ciudadania, el documento de Colombia) + el monto en "pesos" = Colombia (Oriana, 01/12: "CC ... / PESOS: 79.290,62")
   else if (/(?:^|\n|\s)c\.?\s?c\.?\s*[:.]?\s*\d/.test(b) && /\bpesos\b/.test(b)) senales.push('Colombia');
   if (/\bpix\b|\bbrl\b|reais|\bcpf\b/.test(b)) senales.push('Brasil');
@@ -976,6 +986,27 @@ function esCerrarTasa(grupo, fila){
   return /\b(cierrame|cerrame|mantenme|congelame|apartame|te\s+cierro)\b/.test(t)
     || /\b(cerrar|mantener|congelar|fijar)\s+(la\s+|esa\s+)?tasa\b/.test(t);
 }
+// SALUDO del cliente (Kelvin, 21/12: "el bot debe ser amable y educado, igual que el del detal"). Devuelve '' si no saluda;
+// 'dias' / 'tardes' / 'noches' si dijo "buenos dias / buenas tardes / buenas noches" (se le contesta igual: puede escribir
+// desde otro pais, con otra hora); 'hola' si solo dijo "hola", "buenas", "saludos"... (se contesta con el de la hora de Ecuador).
+// Solo cuenta un saludo al PRINCIPIO del mensaje (las 4 primeras palabras): "buenas noticias, ya pague" no es un saludo.
+function saludoDelCliente(texto){
+  const w = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const ini = w.slice(0, 4);
+  for (let i = 0; i < ini.length - 1; i++){
+    if (!/^buen[oa]?s?$/.test(ini[i])) continue;
+    if (/^(dia|dias|dis|diad)$/.test(ini[i + 1])) return 'dias';
+    if (/^(tarde|tardes)$/.test(ini[i + 1])) return 'tardes';
+    if (/^(noche|noches)$/.test(ini[i + 1])) return 'noches';
+  }
+  if (/^(hola|holi|holaa+|ola|buenas|saludos|epa|epale|bendiciones)$/.test(ini[0] || '') && !/^noticias?$/.test(ini[1] || '')) return 'hola';
+  return '';
+}
+// "¿como esta?", "como le va", "que tal" junto al saludo: se contesta "Bien, gracias 🙏" (como el detal).
+function preguntaComoEsta(texto){
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /\b(como\s+(esta|estas|esta\s+usted|estan|le\s+va|te\s+va|amanecio|amaneciste|amanecieron)|que\s+tal)\b/.test(t);
+}
 // Consulta de tasa del cliente mayorista (30/11): "Tasa del dia", "Buenas tardes la tasa para Colombia?", "A como tienen los bolivares?"
 const RX_PAIS_TASA = /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco|colombia|cop|nequi|bancolombia|pesos\s+col|peru|soles|pen|yape|plin|bcp|chile|clp|pesos\s+chil|argentina|ars|pesos\s+arg|cbu|cvu|brasil|brl|reales|pix|bolivia|bob|uruguay|uyu|paraguay|pyg|guaranies|mexico|mxn|ecuador|europa|euro|euros|eur|espana|iban|binance|usdt|tether|bep20|trc20|zelle)\b/i;
 function esConsultaTasa(grupo, fila){
@@ -1113,6 +1144,12 @@ function respuestaSiNo(texto){
   if (/^[^a-z0-9]*(?:no+|nop|nope|negativo)\b/.test(t)) return 'no';
   return '';
 }
+// "ya está cobrado", "ese ya lo cobraron" (respuesta a "¿Ese es el retiro corregido?", Kelvin 21/12). "ya no lo cobraron" o una pregunta, no.
+function diceYaCobrado(texto){
+  const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  if (!t || t.length > 80 || /[?¿]/.test(t)) return false;
+  return /\bya\s+(?:(?:lo|la|me|se|fue|esta|estaba|ha|han|habia|habian|sido|ese|este|el|retiro)\s+)*(?:cobrad[oa]|cobraron|cobro|cobre|retirad[oa]|retiraron)\b/.test(t);
+}
 // Respuestas a "¿Lo anulamos?" que significan SI ANULALO aunque empiecen por "no" (caso Angel Herrera, 16/12: "no, ese no era para ustedes"):
 function quiereAnularBorrado(texto){
   const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -1162,7 +1199,7 @@ if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimient
 // Pasa para que "Decidir Publicacion" mire si hubo esa foto hace poco; si no la hubo, no hace nada.
 const datoSuelto = fila.tipo !== 'captura' && t.length > 0 && t.length <= 80 && !/[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}/.test(t.replace(/\b(banco|codigo|codigos|cedula|celular|telefono|monto|c1|c2|ci|tlf)\b/g, ''))
   && (/\d{3,}/.test(t) || /^\W*(banco\s+)?(del\s+)?(pichincha|guayaquil|produbanco|pacifico|bolivariano|solidario|jep|austro|internacional)\W*$/.test(t));
-if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || datoSuelto || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
+if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || datoSuelto || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || diceYaCobrado(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
 // Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
 if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
@@ -1201,6 +1238,9 @@ if (grupo.tipo === 'destino' && regs.some(r => r.tipo === 'rst' && r.datos && r.
 if (grupo.tipo === 'destino' && d.cita_id && /verific|verifiq|correg|corrij|\bdan(o|ado)\b|salio dan|se dano/.test(t)) return [{ json: { motivo: 'banco' } }];
 if (grupo.tipo === 'destino' && d.cita_id && /\bjep\b/.test(quitar(grupo.nombre)) && cobradorListo(fila.texto)) return [{ json: { motivo: 'jep' } }];
 if (grupo.tipo === 'destino' && d.cita_id && pideTemporal(fila.texto)) return [{ json: { motivo: 'temporal' } }];
+// Un SALUDO del cliente (21/12, Kelvin): "Decidir Publicacion" se lo devuelve, como el detal. Un mensaje largo no (no es solo un saludo).
+if (grupo.tipo === 'cliente' && delCliente && grupo.proveedor !== true && String(fila.texto || '').length <= 160 && saludoDelCliente(fila.texto))
+  return [{ json: { motivo: 'saludo', cabecera: cabeceraCliente } }];
 return [];
 '@
 $hacePublicarCode = $hacePublicarCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -1231,7 +1271,7 @@ __SI_NO__
 // (Kelvin, 04/12: al cliente que manda el RST sin banco, o en una foto, se le pide SOLO en texto, en orden y con el nombre del banco)
 const TEXTO_RST_EN_TEXTO = 'Por favor, envíe su RST solo en texto, en un solo mensaje y con el nombre del banco, así:\nBanco:\nCódigos:\nTeléfono Y/o cédula:\nMonto: $';
 // (Kelvin, 20/12) Un RST en FOTO sin el texto escrito (o la foto y despues los datos sueltos): corto y claro.
-const TEXTO_FOTO = 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
+const TEXTO_FOTO = 'Para procesar su RST, por favor envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
 const TEXTO_BANCO_VERIFICAR = 'ok, procedo a mandar a verificar y corregir';
 const TEXTO_CLIENTE_VERIFICAR = 'Por favor verifique, corrija y envíe nuevamente todos los datos en un solo texto.';
 const TEXTO_CLIENTE_DANADO = 'Estimado cliente, su código se dañó / no pudo ser cobrado. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente.';
@@ -1254,6 +1294,11 @@ const NO_COBRAR_EDITO = 'El cliente lo editó: se le pidió que lo mande de nuev
 const NO_COBRAR_ANULO = 'El cliente lo anuló.';
 // (Kelvin, 16/12) el mismo RST (mismo codigo) mandado otra vez con OTRO monto es una CORRECCION, no un repetido
 const NO_COBRAR_CORREGIDO = 'El cliente lo mandó corregido con otro monto: cobren solo el nuevo.';
+// (Kelvin, 21/12) la foto de un retiro que ya mando escrito: se le pregunta si es el corregido
+const TEXTO_FOTO_CORREGIDO = '¿Ese es el retiro corregido?';
+const TEXTO_ASESOR_REVISA = 'Un asesor lo revisa en un momento 👍';
+const TEXTO_VIEJO_ANULADO = 'Listo ✅ Este retiro quedó anulado. Tomamos como nuevo el que acaba de enviar.';
+const NO_COBRAR_REENVIO = 'El cliente lo mandó corregido: cobren solo el nuevo.';
 const TEXTO_CLIENTE_CORREGIDO = 'Listo ✅ Anulamos el de {viejo} y pasamos el corregido de {nuevo}.';
 const STICKER_PAGADO = '__STICKER_BASE__sticker-pedido-pagado.webp';
 // Kelvin, 10/12: al PUBLICAR un pedido en el grupo del pais va "Pedido aprobado" (como en el detal); "Pedido pagado" es para
@@ -1818,6 +1863,11 @@ function recientesDelCliente(min){
   try { return $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id && mismo(r))
           .filter(r => { const t = Date.parse(r.fecha_mensaje) || 0; return t <= ahora + 1000 && ahora - t <= min * 60000; }); } catch(e){ return []; }
 }
+// El banco de Ecuador que nombra un texto, y los retiros (RST/RCT) de una fila: para comparar una foto con un retiro escrito (21/12)
+const bancoEc = b => (quitar(b || '').match(/pichincha|guayaquil|produbanco|pacifico|bolivariano|solidario|\bjep\b|austro|internacional/) || [])[0] || '';
+const retirosDeFila = r => { let d = r && r.datos; if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } } return ((d && Array.isArray(d.registros)) ? d.registros : []).filter(x => x && (x.tipo === 'rst' || x.tipo === 'rct')); };
+const mismoRetiro = (x, banco, monto) => !!bancoEc(banco) && bancoEc(x.banco) === bancoEc(banco) && Number(monto) > 0 && Math.abs(Number(x.monto_usd) - Number(monto)) < 0.01;
+const masNueva = (a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0);
 // Los paises con grupo propio (para el pais por la tasa, 04/12) y su moneda
 const GRUPO_PAIS_D = { 'Venezuela': 'VENEZUELA', 'Colombia': 'COLOMBIA', 'Brasil': 'BRASIL', 'Perú': 'PERÚ', 'Chile': 'CHILE', 'Argentina': 'ARGENTINA', 'México': 'MÉXICO' };
 const MONEDA_PAIS_D = { 'Venezuela': 'VES', 'Colombia': 'COP', 'Brasil': 'BRL', 'Perú': 'PEN', 'Chile': 'CLP', 'Argentina': 'ARS', 'México': 'MXN' };
@@ -2123,6 +2173,11 @@ function avisarNoCobrar(o, ps, porque){
   }
 }
 const respBorrado = (grupo.tipo === 'cliente' && !(Array.isArray(datos.registros) && datos.registros.length) && quiereAnularBorrado(fila.texto)) ? 'si' : respuesta;
+// (21/12) ¿Este mensaje corto contesta "¿Ese es el retiro corregido?"? Solo si la ULTIMA pregunta del bot fue esa (la del banco mal
+// escrito y la de "¿Lo anulamos?" van primero).
+const dijoCobrado = grupo.tipo === 'cliente' && !(Array.isArray(datos.registros) && datos.registros.length) && diceYaCobrado(fila.texto);
+const fotoPreg = (grupo.tipo === 'cliente' && fila.tipo !== 'captura' && !pendiente && !(RB.caso === 'respuesta' && RB.relevante))
+  ? (recientesDelCliente(30).filter(r => r.tipo === 'captura' && r.estado === 'foto_corregida').sort(masNueva)[0] || null) : null;
 if (motivoHF === 'borrado'){
   // ---------- EL CLIENTE BORRO UN PEDIDO O UN RST: se le pregunta si lo anulamos ----------
   if (!RB.relevante || !RB.orig) return [];          // borro un saludo, una foto, algo del equipo o algo viejo: nada
@@ -2167,6 +2222,25 @@ if (motivoHF === 'borrado'){
   envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   const f = fotoComprobante();
   if (f) envios.push({ etapa: 'cliente', tipo: 'imagen', jid: grupo.grupo_jid, base64: f.data, mimetype: f.mimetype, caption: '', soloEnsayo: true, vista: '' });
+  }
+}
+else if (fotoPreg && (dijoCobrado || respuesta)){
+  // ---------- EL CLIENTE CONTESTA "¿Ese es el retiro corregido?" (Kelvin, 21/12) ----------
+  real = (MODO === 'real') && grupo.publicar === true;
+  filaPendiente = fotoPreg.id;
+  const deLas = 'la foto de las ' + horaEcu(fotoPreg.fecha_mensaje);
+  if (dijoCobrado){
+    estadoFila = 'foto_revisar';
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_ASESOR_REVISA, citar: fila.mensaje_id, vista: '➡️ al cliente: "' + TEXTO_ASESOR_REVISA + '"' });
+    const aviso = '👀 ' + nombre + ' dice que ese retiro YA ESTÁ COBRADO (' + deLas + '). Revísenlo: le dije que un asesor lo ve en un momento.';
+    envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+  } else if (respuesta === 'si'){
+    estadoFila = 'foto_si';
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO, citar: fila.mensaje_id, vista: '➡️ al cliente: "' + TEXTO_FOTO + '"' });
+  } else {
+    estadoFila = 'foto_no';
+    const aviso = '📷 ' + nombre + ' dice que ' + deLas + ' NO es un retiro corregido. No la sumé ni la pasé a Captures: si es OTRO pago, pásala tú.';
+    envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   }
 }
 else if (!pendiente && respBorrado && RB.caso === 'respuesta' && RB.relevante && RB.orig){
@@ -2489,8 +2563,28 @@ else if (grupo.tipo === 'cliente'){
     estadoFila = publicados.map(p => p.estado).sort((a, b) => PESO[b] - PESO[a])[0];
     grupoDestinoFila = [...new Set(publicados.map(p => NOMBRE_GRUPO(p.destinoClave)))].join(', ');
   }
+  // (21/12) cuantos retiros trae ese mensaje: si el banco pide corregirlo, su abono solo se saca del saldo cuando es UNO (la anulacion
+  // es por mensaje: con dos retiros sacaria tambien el bueno)
+  for (const e of envios) if (e.mapa) e.mapa.n_retiros = publicados.length;
   // ---------- el RST/RCT que se publica es un PAGO del cliente: cuenta apenas llega (Kelvin, 27/11) ----------
   for (const p of publicados) anotar('pago', 'rst', p.reg.monto_usd, (p.reg.tipo === 'rct' ? 'RCT ' : 'RST ') + (p.reg.banco || ''), msgRef);
+  // ---------- LA FOTO LLEGO ANTES QUE EL RETIRO ESCRITO (Kelvin, 21/12) ----------
+  // Si la IA la tomo por un pago (ya sumo y ya fue a Captures), al llegar el retiro escrito del mismo banco y monto se saca ese abono:
+  // queda solo el del retiro.
+  const quitarDelSaldo = m => {
+    anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: String(m.mensaje_id) });
+    SALDO = Object.assign({}, SALDO, { corrido: SALDO.corrido - (Number(m.monto_usd) || 0), hoy: SALDO.hoy.filter(x => x !== m) });
+  };
+  const fotosAntes = publicados.length ? recientesDelCliente(120).filter(r => r.tipo === 'captura') : [];
+  for (const p of publicados){
+    const foto = fotosAntes.find(f => SALDO.hoy.some(m => m && m.tipo === 'pago' && /^foto de pago/.test(String(m.detalle || '')) && String(m.mensaje_id) === String(f.mensaje_id)
+      && mismoRetiro(p.reg, m.detalle, m.monto_usd)));
+    if (!foto) continue;
+    quitarDelSaldo(SALDO.hoy.find(m => m.tipo === 'pago' && String(m.mensaje_id) === String(foto.mensaje_id)));
+    const aviso = '📷 ' + nombre + ': la foto de las ' + horaEcu(foto.fecha_mensaje) + ' era de este retiro (' + p.reg.banco + ' ' + fmtMonto(p.reg.monto_usd) + '$). Saqué ese abono del saldo y dejé solo el retiro. '
+      + 'Ignoren esa foto en Captures. Si era OTRO pago, avisen: hay que volver a sumarlo.';
+    envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso, fila_id: foto.id, estado_fila: 'foto_retiro' });
+  }
   // ---------- RST CORREGIDO (Kelvin, 16/12): se publico el nuevo; el viejo ya no se cobra ----------
   // Si el viejo lo habia publicado el bot: "NO COBRAR" en ese banco (sin poder citarlo: dice cual es), sale del saldo y su fila
   // pasa a 'anulado'. Si el cliente lo habia BORRADO y el bot le pregunto "¿Lo anulamos?", la correccion es la respuesta.
@@ -2526,12 +2620,69 @@ else if (grupo.tipo === 'cliente'){
     }
     envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   }
+  // ---------- EL RETIRO CORREGIDO, CON OTRO CODIGO (Kelvin, 21/12) ----------
+  // Mismo banco y monto que uno suyo de las ultimas 2 horas, y ADEMAS: el banco pidio corregir aquel ("verificar"), o el cliente mando
+  // despues la foto y el bot le pregunto "¿Ese es el retiro corregido?" (y no dijo que no). Sin una de esas dos señales son dos retiros
+  // distintos y no se toca nada. El viejo queda anulado (se le cita al cliente) y el que llego es uno nuevo.
+  for (const p of publicados){
+    if (correcciones.some(c => c.reg === p.reg)) continue;
+    const suyos = recientesDelCliente(120).filter(r => String(r.mensaje_id) !== String(msgRef) && retirosDeFila(r).some(x => mismoRetiro(x, p.reg.banco, p.reg.monto_usd)));
+    const devueltos = suyos.filter(r => r.estado === 'verificar');
+    const vivos = suyos.filter(r => ['publicado', 'cobrar_hoy', 'en_cobrar_manana'].includes(String(r.estado || '')));
+    const foto = recientesDelCliente(120).filter(r => r.tipo === 'captura' && (r.estado === 'foto_corregida' || r.estado === 'foto_si')).sort(masNueva)[0] || null;
+    const antesDeLaFoto = foto ? vivos.filter(r => (Date.parse(r.fecha_mensaje) || 0) <= (Date.parse(foto.fecha_mensaje) || 0)) : [];
+    const candidatos = devueltos.length ? devueltos : antesDeLaFoto;
+    if (!candidatos.length) continue;
+    const v = candidatos.slice().sort(masNueva)[0], cual = p.reg.banco + ' ' + fmtMonto(p.reg.monto_usd) + '$';
+    const usada = (foto && !devueltos.length) ? { fila_id: foto.id, estado_fila: 'foto_usada' } : {};
+    const avisar = t => envios.push(Object.assign({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: t, vista: t }, usada));
+    const vigV = VIG_PUB.filter(x => (Date.parse(x.recibido_en) || 0) === (Date.parse(v.fecha_mensaje) || -1) && String(x.resumen || '').indexOf(nombre + ' ') === 0);
+    if (!devueltos.length && (candidatos.length > 1 || retirosDeFila(v).length > 1 || vigV.some(x => x.cobro === 'cobrado'))){
+      // no se adivina: hay varios iguales, el mensaje viejo traia otros retiros, o el viejo ya lo cobraron
+      const porQue = vigV.some(x => x.cobro === 'cobrado') ? 'el anterior (' + horaEcu(v.fecha_mensaje) + ') YA LO COBRARON' : 'no sé cuál es el anterior';
+      avisar('⚠️ ' + nombre + ' mandó otro ' + cual + ' que parece una corrección, pero ' + porQue + '. Publiqué el nuevo y no anulé nada: quedan los dos en su saldo. Revísenlo.');
+      continue;
+    }
+    if (!devueltos.length && real){
+      const nomG = jid => String(Object.keys(destinos).find(k => destinos[k] === jid) || 'el banco').toUpperCase();
+      const ps = vigV.length ? vigV.map(x => ({ grupo_jid: x.grupo_jid, mensaje_id: String(x.mensaje_id), destino: nomG(x.grupo_jid) }))
+        : String(v.grupo_destino || '').split(',').map(x => x.trim()).filter(Boolean).map(nom => ({ grupo_jid: destinos[quitar(nom)] || '', mensaje_id: '', destino: nom })).filter(x => x.grupo_jid);
+      const antes = envios.length;
+      avisarNoCobrar(v, ps, NO_COBRAR_REENVIO);
+      for (const e of envios.slice(antes)) Object.assign(e, { fila_id: v.id, estado_fila: 'anulado', grupo_destino: String(v.grupo_destino || '') });
+    }
+    if (retirosDeFila(v).length === 1) for (const m of movsDe(v.mensaje_id)) if (m.tipo === 'pago') quitarDelSaldo(m);
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_VIEJO_ANULADO, citar: v.mensaje_id, fila_id: v.id, estado_fila: 'anulado', grupo_destino: String(v.grupo_destino || ''),
+                  vista: '➡️ al cliente (citando el de las ' + horaEcu(v.fecha_mensaje) + '): "' + TEXTO_VIEJO_ANULADO + '"' });
+    if (!devueltos.length) avisar('✏️ ' + nombre + ' mandó CORREGIDO su ' + cual + ' de las ' + horaEcu(v.fecha_mensaje) + ' (otro código). Anulé el viejo, avisé que NO lo cobren y publiqué el nuevo. Si eran DOS retiros, avisen.');
+  }
   // ---------- la FOTO del cliente, leida con IA ("Leer Pago"): si es el comprobante de su pago en dolares, es un PAGO por cuenta ----------
   var fotoNota = '';
   // La MISMA foto mandada otra vez (misma huella en las ultimas 2 horas del grupo): no se suma doble ni se pasa dos veces a Captures (08/12).
   const fotoRepetida = (fila.tipo === 'captura' && datos.foto_sha) ? (() => { try { return $('Retiros Recientes').all().map(i => i.json)
     .find(r => r && r.id && r.mensaje_id !== fila.mensaje_id && r.tipo === 'captura' && r.datos && r.datos.foto_sha === datos.foto_sha) || null; } catch(e){ return null; } })() : null;
-  if (fila.tipo === 'captura' && !regs.length && FOTO && fotoRepetida){
+  // LA FOTO DE UN RETIRO QUE YA MANDO ESCRITO NO ES UN ABONO (Kelvin, 21/12): mismo banco y mismo monto que un RST/RCT suyo de las
+  // ultimas 2 horas. Ese retiro ya sumo al saldo: no se suma otra vez, no va a Captures y no se le pide escrito de nuevo.
+  const fotoRetiro = (() => {
+    if (fila.tipo !== 'captura' || regs.length || !FOTO || fotoRepetida || (FOTO.tipo !== 'comprobante' && FOTO.tipo !== 'rst')) return null;
+    const b = bancoEc(FOTO.banco), monto = typeof FOTO.monto === 'number' ? FOTO.monto : parseFloat(String(FOTO.monto || '').replace(/[^0-9.,]/g, '').replace(/[.,](?=\d{3}(\D|$))/g, '').replace(',', '.'));
+    if (!b || !(monto > 0)) return null;
+    // (si el retiro escrito quedo incompleto, la foto de un RST se sigue contestando: hacen falta los datos escritos)
+    const noVale = FOTO.tipo === 'rst' ? ['anulado', 'falta_datos', 'pide_texto'] : ['anulado'];
+    return recientesDelCliente(120).find(r => noVale.indexOf(r.estado) === -1 && ((r.datos || {}).registros || [])
+      .some(x => (x.tipo === 'rst' || x.tipo === 'rct') && bancoEc(x.banco) === b && Math.abs(Number(x.monto_usd) - monto) < 0.01)) || null;
+  })();
+  if (fotoRetiro){
+    // (Kelvin, 21/12) se le pregunta, citando la foto: si dice que si, se le pide escrito; el escrito nuevo anula el viejo.
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO_CORREGIDO, citar: fila.mensaje_id, vista: '➡️ al cliente (citando su foto): "' + TEXTO_FOTO_CORREGIDO + '"' });
+    estadoFila = 'foto_corregida';
+    // Si la IA la leyo como un pago, se avisa: podria ser OTRO pago del mismo banco y monto, y el equipo tiene que poder verlo.
+    if (FOTO.tipo === 'comprobante'){
+      const aviso = '📷 ' + nombre + ' (' + horaEcu(fila.fecha_mensaje) + '): la foto es del mismo banco y monto (' + FOTO.banco + ' ' + FOTO.monto + '$) que su retiro de las ' + horaEcu(fotoRetiro.fecha_mensaje)
+        + '. La tomé como la foto del retiro: no sumé otro abono ni la pasé a Captures. Si es OTRO pago, pásala tú.';
+      envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
+    }
+  } else if (fila.tipo === 'captura' && !regs.length && FOTO && fotoRepetida){
     fotoNota = '📷 Esta foto ya la había mandado a las ' + horaEcu(fotoRepetida.fecha_mensaje) + ': no se suma otra vez ni se pasa de nuevo a Captures.';
   } else if (fila.tipo === 'captura' && !regs.length && FOTO){
     const numero = x => { if (typeof x === 'number') return x; const s = String(x || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, ''); const u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
@@ -2724,7 +2875,7 @@ else if (grupo.tipo === 'cliente'){
   // que lo mande escrito. La fila queda en 'pide_texto' (asi se reconoce si despues manda los datos sueltos).
   const delClienteF = fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra';
   if (fila.tipo === 'captura' && !regs.length && !esTemporal && !datos.pide_texto && grupo.tipo === 'cliente' && !PROVEEDOR && delClienteF
-      && FOTO && String(FOTO.tipo || '').toLowerCase() === 'rst' && !envios.some(e => e.etapa === 'cliente')){
+      && FOTO && String(FOTO.tipo || '').toLowerCase() === 'rst' && !fotoRetiro && !envios.some(e => e.etapa === 'cliente')){
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_FOTO, citar: fila.mensaje_id,
                   vista: '➡️ al cliente (la foto es un RST sin el texto escrito; citando su foto): "' + TEXTO_FOTO + '"' });
     estadoFila = 'pide_texto';
@@ -2736,7 +2887,7 @@ else if (grupo.tipo === 'cliente'){
   if (fila.tipo !== 'captura' && !regs.length && !esTemporal && !datos.pide_texto && grupo.tipo === 'cliente' && !PROVEEDOR && delClienteF
       && !respuesta && !(Array.isArray(datos.registros) && datos.registros.length) && !envios.length){
     const recientes = recientesDelCliente(10).sort((a, b) => (Date.parse(b.fecha_mensaje) || 0) - (Date.parse(a.fecha_mensaje) || 0));
-    const iFoto = recientes.findIndex(r => r.tipo === 'captura' && r.estado === 'pide_texto');
+    const iFoto = recientes.findIndex(r => r.tipo === 'captura' && ['pide_texto', 'foto_si', 'foto_corregida'].includes(r.estado));
     const yaDicho = iFoto > 0 && recientes.slice(0, iFoto).some(r => r.estado === 'pide_texto');
     const suelto = /\d{3,}/.test(String(fila.texto || '')) || /\b(pichincha|guayaquil|produbanco|pac[ií]fico|bolivariano|solidario|jep|austro|internacional)\b/i.test(String(fila.texto || ''));
     if (iFoto !== -1 && !yaDicho && suelto){
@@ -3416,10 +3567,46 @@ else if (grupo.tipo === 'cliente'){
     if (verificar) envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BANCO_VERIFICAR, citar: fila.mensaje_id, vista: '' });
     const textoCliente = verificar ? TEXTO_CLIENTE_VERIFICAR : TEXTO_CLIENTE_DANADO;
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: pub.cliente_jid, texto: textoCliente, citar: pub.id_msg_cliente, vista: '' });
+    // (Kelvin, 21/12) desde que el cobrador pide corregirlo, ese retiro queda anulado: su abono sale del saldo y cuenta solo el que mande
+    // corregido (antes sumaban los dos). Solo si el mensaje traia UN retiro: la anulacion es por mensaje.
+    // Con "se dañó" igual (Kelvin: "sí, sácalo"): ese codigo no se cobro y el cliente tiene que generar otro.
+    if (pub.n_retiros === 1 && pub.id_msg_cliente) anulaciones.push({ grupo_jid: pub.cliente_jid, mensaje_id: String(pub.id_msg_cliente) });
     estadoFila = verificar ? 'verificar' : 'danado';
   }
 }
 
+// ---------- SALUDO (Kelvin, 21/12: "el bot debe ser amable y educado, igual que el del detal") ----------
+// Si el cliente saluda, el bot le devuelve el saludo UNA vez:
+//   - si en este mismo mensaje el bot tambien le contesta algo, el saludo va delante: "Buenas tardes 👋 Para procesar su RST...";
+//   - si no, va solo: "Buenas tardes 👋" (y "¿En que puedo ayudarle hoy?" si solo saludo y no hay nada en curso con el).
+// Si saluda DESPUES de que el bot le contesto (manda la foto y luego "Buenas tardes"), el saludo sale despues ("o viceversa").
+// Si ya habia saludado en las ultimas 2 horas no se repite. Nunca a Kelvin ni a la operadora, ni a los proveedores.
+{
+  const delClienteS = fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra';
+  const tipoSaludo = (grupo.tipo === 'cliente' && delClienteS && grupo.proveedor !== true) ? saludoDelCliente(fila.texto) : '';
+  if (tipoSaludo && !recientesDelCliente(120).some(r => saludoDelCliente(r.texto))){
+    const hEc = new Date(Date.now() - 5 * 3600000).getUTCHours();   // hora de Ecuador
+    const kS = tipoSaludo !== 'hola' ? tipoSaludo : (hEc < 5 ? 'noches' : hEc < 12 ? 'dias' : hEc < 19 ? 'tardes' : 'noches');
+    const saludoS = { dias: 'Buenos días', tardes: 'Buenas tardes', noches: 'Buenas noches' }[kS] + ' 👋' + (preguntaComoEsta(fila.texto) ? ' Bien, gracias 🙏' : '');
+    const primeroS = envios.find(e => e.etapa === 'cliente' && e.tipo === 'texto' && e.jid === grupo.grupo_jid && !e.soloEnsayo && e.texto);
+    if (primeroS){
+      const antes = String(primeroS.texto);
+      primeroS.texto = saludoS + ' ' + antes;
+      if (primeroS.vista) primeroS.vista = String(primeroS.vista).split(antes).join(primeroS.texto);
+    } else {
+      const txtS = String(fila.texto || '');
+      const soloSaluda = txtS.length <= 60 && !/\d/.test(txtS) && !/[?¿]/.test(txtS.replace(/c[oó]mo\s+(est[aá]n?s?|le\s+va|te\s+va)\s*\??|qu[eé]\s+tal\s*\??/gi, ''));
+      const textoS = saludoS + ((soloSaluda && !recientesDelCliente(30).length) ? ' ¿En qué puedo ayudarle hoy?' : '');
+      // "Actualizar Fila" corre por cada envio y gana el ultimo: el saludo va al final y hereda la fila y el estado del envio
+      // de antes (foto_si, foto_no, anulado...), asi no los cambia. Si el saludo es lo unico, la fila queda 'saludado'.
+      const ultimoS = envios.filter(e => !e.soloEnsayo).slice(-1)[0];
+      const heredaS = {};
+      if (ultimoS){ for (const c of ['fila_id', 'estado_fila', 'grupo_destino']) if (ultimoS[c] !== undefined) heredaS[c] = ultimoS[c]; }
+      else heredaS.estado_fila = estadoFila || 'saludado';
+      envios.push(Object.assign({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoS, vista: '➡️ al cliente (saludo): "' + textoS + '"' }, heredaS));
+    }
+  }
+}
 if (!envios.length) return [];
 // La fila a la que se le anota el estado: la del cliente (en una respuesta del banco, la del RST original;
 // en una edicion, la del mensaje que edito, no la de la edicion en si).
@@ -4320,7 +4507,7 @@ $nodes = @(
     # (12/12) Si el bot YA publico el retiro que el cliente edito o borro: ¿ya lo cobraron? (su fila en vigilancia_rst_mayor).
     # Solo consulta cuando "Revisar Borrado" trae publicaciones (pubs); si no, una consulta que no trae nada.
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $false; limit = 20; filterType = 'string'
-                    filterString = '={{ (() => { const rb = $("Revisar Borrado").first().json || {}; const ps = (rb.pubs || (rb.orig || {}).pubs || []).filter(p => p && p.grupo_jid && p.mensaje_id); if (!ps.length) return "id=eq.-1"; const q = x => String.fromCharCode(34) + x + String.fromCharCode(34); return "grupo_jid=in.(" + [...new Set(ps.map(p => q(p.grupo_jid)))].join(",") + ")&mensaje_id=in.(" + ps.map(p => q(p.mensaje_id)).join(",") + ")"; })() }}' }
+                    filterString = '={{ (() => { const rb = $("Revisar Borrado").first().json || {}; const ps = (rb.pubs || (rb.orig || {}).pubs || []).filter(p => p && p.grupo_jid && p.mensaje_id); if (!ps.length) { const G = $("Cuando lo Llama el Bot").first().json.grupo || {}; const esR = d => ((d || {}).registros || []).some(r => r && (r.tipo === "rst" || r.tipo === "rct")); if (G.tipo !== "cliente" || !esR($("Decidir").first().json.datos)) return "id=eq.-1"; const rec = $("Retiros Recientes").all().map(i => i.json).filter(r => r && r.id); if (!rec.some(r => r.estado === "foto_corregida" || r.estado === "foto_si")) return "id=eq.-1"; const fs = [...new Set(rec.filter(r => esR(r.datos) && Date.parse(r.fecha_mensaje)).map(r => new Date(r.fecha_mensaje).toISOString()))]; return fs.length ? "recibido_en=in.(" + fs.join(",") + ")" : "id=eq.-1"; } const q = x => String.fromCharCode(34) + x + String.fromCharCode(34); return "grupo_jid=in.(" + [...new Set(ps.map(p => q(p.grupo_jid)))].join(",") + ")&mensaje_id=in.(" + ps.map(p => q(p.mensaje_id)).join(",") + ")"; })() }}' }
     id = 'c1d2e3f4-0059-4b00-8b00-mayor0000059'; name = 'Cobro de lo Publicado'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2288,660)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
@@ -4436,8 +4623,12 @@ $nodes = @(
   },
   [ordered]@{
     # Marca estado='anulado' en movimientos_mayor por grupo_jid + mensaje_id citado.
-    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'movimientos_mayor'; filterType = 'string'
-                    filterString = '={{ "grupo_jid=eq." + $json.grupo_jid + "&mensaje_id=eq." + $json.mensaje_id + "&estado=eq.ok" }}'; dataToSend = 'defineBelow'
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'movimientos_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    # (21/12) filtro MANUAL: con el de texto solo se anulaba el primero cuando venian varios
+                    filters = @{ conditions = @( @{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $json.grupo_jid }}' },
+                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $json.mensaje_id }}' },
+                                                 @{ keyName = 'estado'; condition = 'eq'; keyValue = 'ok' } ) }
+                    dataToSend = 'defineBelow'
                     fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = 'anulado' } ) } }
     id = 'c1d2e3f4-0044-4b00-8b00-mayor0000044'; name = 'Anular Movimiento'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-580)
     onError = 'continueRegularOutput'; credentials = $supaCred

@@ -176,7 +176,9 @@ console.log('=== 2) QUE LE FALTA A CADA RST (se le pide al cliente) ===');
   for (const charla of ['rey que tanto demora en retirar los rst de guayaquil ?', 'El Pichincha está fallando la opción de RST intento nuevamente en un ratico.',
                         'ya se puede retirar con tarjeta en Pichincha?', 'Buenas, el rst de Pichincha sigue sin salir, ¿qué pasó?']) {
     const x = real(charla);
-    chk(x.envios.length === 0, 'charla: "' + charla.slice(0, 58) + '" -> no se contesta', '-> ' + JSON.stringify(x.envios.map(e => String(e.texto).slice(0, 50))));
+    const conSaludo = /^buenas/i.test(charla);      // (21/12) si saluda, solo se le devuelve el saludo
+    chk(conSaludo ? (x.envios.length === 1 && x.envios[0].texto === 'Buenos días 👋') : x.envios.length === 0,
+        'charla: "' + charla.slice(0, 58) + '" -> ' + (conSaludo ? 'solo el saludo' : 'no se contesta'), '-> ' + JSON.stringify(x.envios.map(e => String(e.texto).slice(0, 50))));
   }
   const plantilla = f(['Banco: Pichincha.', 'Tlf: 0990000004', 'Monto: 100 $.', 'Código:']);
   chk(/el código\./.test(plantilla.txt), 'la plantilla con un campo vacio ("Código:") si es un pedido: pide el codigo', '-> ' + plantilla.txt);
@@ -296,7 +298,7 @@ console.log('=== 6) BANCO SIN GRUPO, FOTOS Y LO QUE NO DEBE HACER NADA ===');
   const fotoRst = real(['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { extra: { imagen: true } });
   chk(fotoRst.fila.tipo === 'captura' && fotoRst.fila.datos.es_foto === true && bancos(fotoRst).length === 1, 'foto con el RST COMPLETO escrito en el pie: se publica el texto del pie', '-> ' + fotoRst.fila.tipo + ' ' + bancos(fotoRst).length);
   const fotoIncompleta = real('retiro sin tarjeta Pichincha', { extra: { imagen: true } });
-  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && clienteTxt(fotoIncompleta)[0].texto === 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.' && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el RST todo escrito (Kelvin, 04/12 y 20/12)', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
+  chk(fotoIncompleta.fila.datos.pide_texto === true && clienteTxt(fotoIncompleta)[0] && clienteTxt(fotoIncompleta)[0].texto === 'Para procesar su RST, por favor envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.' && bancos(fotoIncompleta).length === 0, 'foto con un pie que habla de un retiro pero sin datos: se le pide el RST todo escrito (Kelvin, 04/12 y 20/12)', '-> ' + JSON.stringify((clienteTxt(fotoIncompleta)[0] || {}).texto));
   // (desde el 27/11 la foto SI pasa el filtro: se lee con IA para el saldo; pero nunca publica nada ni le escribe al cliente)
   chk(!correr('', { modo: 'real', extra: { imagen: true } }).envios.length, 'una foto sin pie (captura de un pago): no publica ni contesta nada');
   chk(!correr('Pago de la cuenta 01020000000000012345 $50', { modo: 'real', extra: { imagen: true } }).envios.length, 'una captura de pago con pie normal: no publica ni contesta nada');
@@ -304,7 +306,8 @@ console.log('=== 6) BANCO SIN GRUPO, FOTOS Y LO QUE NO DEBE HACER NADA ===');
   chk(!correr('Pichincha Código: 5478 Teléfono: 0990000004 Monto: $200', { modo: 'real', extra: { numero: '593990000003' } }).pasa, 'ni lo que escribe la OPERADORA');
   chk(!correr('Pichincha Código: 5478 Teléfono: 0990000004 Monto: $200', { modo: 'real', extra: { numero: '593990000077' } }).pasa, 'ni un desconocido del grupo');
   chk(correr('Pichincha Código: 5478 Teléfono: 0990000004 Monto: $200', { modo: 'real', extra: { numero: '593990000002' } }).pasa, 'el operador extra del cliente SI cuenta como el cliente');
-  chk(!correr('Hola buenos dias, hay Bs hoy?', { modo: 'real' }).pasa, 'una pregunta cualquiera: nada');
+  { const q = correr('Hola buenos dias, hay Bs hoy?', { modo: 'real' });
+    chk(q.envios.length === 1 && q.envios[0].texto === 'Buenos días 👋' && bancos(q).length === 0, 'una pregunta cualquiera: nada (solo se le devuelve el saludo, 21/12)', '-> ' + JSON.stringify(q.envios.map(e => e.texto))); }
   // Un beneficiario (pedido a un pais) SI pasa desde el 26/11, pero SOLO como vista previa en avisos (seccion 18).
   const ben = correr('Banco Venezuela 01020518230000072054 Ana Prueba 11111111 $40', { modo: 'real' });
   chk(ben.pasa && ben.envios.every(e => e.jid === AVISOS), 'un beneficiario (no es retiro): solo vista previa en avisos, nada a bancos ni al cliente', '-> ' + JSON.stringify(ben.envios.map(e => e.jid)));
@@ -463,7 +466,7 @@ console.log('=== 12) JEP: "te avisamos cuando el cobrador este en el cajero" (el
 
   // B) sin datos: "quiero hacer un retiro por JEP"
   x = real('Buenas tardes, quiero hacer un retiro por JEP');
-  chk(x.pasa && bancos(x).length === 1 && !/Monto/.test(bancos(x)[0].texto) && clienteTxt(x)[0].texto === CLIENTE_TXT, 'un pedido sin datos ("quiero hacer un retiro por JEP") tambien avisa al cobrador, sin monto', '-> ' + JSON.stringify(bancos(x)[0] && bancos(x)[0].texto));
+  chk(x.pasa && bancos(x).length === 1 && !/Monto/.test(bancos(x)[0].texto) && clienteTxt(x)[0].texto === 'Buenas tardes 👋 ' + CLIENTE_TXT, 'un pedido sin datos ("quiero hacer un retiro por JEP") tambien avisa al cobrador, sin monto (y le devuelve el saludo)', '-> ' + JSON.stringify(bancos(x)[0] && bancos(x)[0].texto));
   x = real('quiero un rst de JEP de 150');
   chk(bancos(x).length === 1 && /Monto: 150\$/.test(bancos(x)[0].texto), '"quiero un rst de JEP de 150": el monto va en el pedido', '-> ' + JSON.stringify(bancos(x)[0] && bancos(x)[0].texto));
   for (const charla of ['que tanto demora el rst de jep ?', 'JEP está fallando hoy', 'ayer hice un retiro por jep y salió bien']) {
@@ -615,7 +618,8 @@ console.log('=== 15) SOLIDARIO: la CLAVE TEMPORAL en vivo (seccion 9 del manual)
   chk(ens.envios.length === 1 && ens.envios[0].jid === AVISOS && !/919180/.test(ens.envios[0].texto) && /iría a SOLIDARIO/.test(ens.envios[0].texto), 'en ENSAYO la vista previa tapa la clave');
   // 3) lo que dejaba pasar el filtro
   chk(correr('919180', { modo: 'real', temporal: TEMP }).pasa && correr(SMS, { modo: 'real' }).pasa, 'el filtro deja pasar un mensaje con un numero de 6 digitos (despues se confirma si esperaban esa clave)');
-  chk(!correr('hola buenas tardes', { modo: 'real', temporal: TEMP }).pasa, 'y no deja pasar una charla');
+  { const ch = correr('hola buenas tardes', { modo: 'real', temporal: TEMP });
+    chk(bancos(ch).length === 0 && ch.envios.length === 1 && /^Buenas tardes 👋/.test(ch.envios[0].texto), 'y una charla no va al banco (solo se le devuelve el saludo, 21/12)', '-> ' + JSON.stringify(ch.envios.map(e => e.texto))); }
 }
 
 console.log('=== 16) RST REPETIDO: el mismo codigo dos veces en poco tiempo NO se publica dos veces (revision diaria 25/11) ===');
@@ -2053,6 +2057,97 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
       'la MISMA foto 20 min después: no se pasa otra vez a Captures, no se suma doble y se avisa', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
   p = correr('', CONC({ modo: 'real', foto: PAGO, extra: { mensaje: SHA }, recientes: [Object.assign({}, antes, { datos: { foto_sha: 'OTRA' } })] }));
   chk(capt(p).length === 1, '...una foto DISTINTA sí se pasa');
+  // LA FOTO DEL MISMO RETIRO no es un abono (Kelvin, 21/12): mismo banco y monto que un RST suyo de las ultimas 2 horas
+  const RSTP = (min, monto, extra) => Object.assign({ id: 6, mensaje_id: 'RSTP', tipo: 'rst', autor_rol: 'cliente', autor_numero: f1.autor_numero, estado: 'publicado',
+    fecha_mensaje: new Date(Date.parse(f1.fecha_mensaje) - min * 60000).toISOString(), datos: { registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: monto }] } }, extra || {});
+  const FR = tipo => ({ tipo, monto: 10, moneda: 'USD', banco: 'Banco Pichincha' });
+  const movsF = q => q.envios.flatMap(e => e.movimientos || []);
+  const conRst = (tipo, r, banco) => correr('', CONC({ modo: 'real', foto: Object.assign(FR(tipo), banco ? { banco } : {}), recientes: [r] }));
+  p = conRst('comprobante', RSTP(20, 10));
+  chk(!capt(p).length && !sticker(p).length && !movsF(p).length && p.envios.some(e => e.jid === AVISOS && /La tomé como la foto del retiro/.test(e.texto || '')),
+      'foto (leída como pago) del mismo banco y monto que su RST: no suma, no va a Captures y se avisa', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  p = conRst('rst', RSTP(20, 10));
+  chk(!p.envios.some(e => e.jid === GRUPO.grupo_jid && /escrito/.test(e.texto || '')), '...leída como RST: ya lo mandó escrito, no se le pide otra vez', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  chk(conRst('rst', RSTP(20, 10, { estado: 'falta_datos' })).envios.some(e => e.jid === GRUPO.grupo_jid), '...si el retiro escrito quedó incompleto, sí se le pide');
+  chk(capt(conRst('comprobante', RSTP(20, 25))).length === 1, '...con OTRO monto es un pago normal');
+  chk(capt(conRst('comprobante', RSTP(20, 10), 'Banco Guayaquil')).length === 1, '...de OTRO banco es un pago normal');
+  chk(capt(conRst('comprobante', RSTP(180, 10))).length === 1, '...un retiro de hace 3 horas ya no cuenta');
+  chk(capt(conRst('comprobante', RSTP(20, 10, { autor_numero: '593990000099' }))).length === 1, '...el retiro de OTRA persona no cuenta');
+  // ---------- ¿ESE ES EL RETIRO CORREGIDO? (Kelvin, 21/12) ----------
+  {
+    const NUM = f1.autor_numero;
+    const cuando = min => new Date(new Date(ABIERTO).getTime() - min * 60000).toISOString();
+    // (el mensaje de ahora lleva su propia hora: la fila "vieja" se pone contra esa hora)
+    const base = Date.parse(entender('hola').fecha_mensaje), hace = min => new Date(base - min * 60000).toISOString();
+    const VIEJO = extra => Object.assign({ id: 60, mensaje_id: 'VIEJO1', tipo: 'rst', autor_rol: 'cliente', autor_numero: NUM, estado: 'publicado', grupo_destino: 'PICHINCHA', monto_usd: 200, banco: 'Pichincha',
+      fecha_mensaje: hace(20), datos: { registros: [{ tipo: 'rst', banco: 'Pichincha', monto_usd: 200, datos: { codigos: ['1111'], telefono: '0990000004' } }] } }, extra || {});
+    const FOTOF = (estado, extra) => Object.assign({ id: 61, mensaje_id: 'FOTO1', tipo: 'captura', autor_rol: 'cliente', autor_numero: NUM, estado, fecha_mensaje: hace(5), datos: {} }, extra || {});
+    const NUEVO = ['Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO);
+    const mv = (id, detalle, monto) => ({ id: 900, tipo: 'pago', forma: 'cuenta', monto_usd: monto === undefined ? 200 : monto, detalle, mensaje_id: id, fecha: hace(10) });
+    const S = hoy => ({ saldo: { grupo_jid: GRUPO.grupo_jid, saldo_corrido: 200, hoy } });
+    const RR = (texto, o) => correr(texto, Object.assign({ modo: 'real', saldo: S([]).saldo }, o || {}));
+    const anul = q => q.envios.flatMap(e => e.anulaciones || []).map(a => a.mensaje_id);
+    const alCli = q => clienteTxt(q).map(e => e.texto);
+    const noCob = q => q.envios.filter(e => /NO COBRAR/.test(e.texto || ''));
+    // 1) la foto: pregunta citandola
+    let q = conRst('rst', RSTP(20, 10));
+    chk(alCli(q).join() === '¿Ese es el retiro corregido?' && clienteTxt(q)[0].citar === q.fila.mensaje_id && clienteTxt(q)[0].estado_fila === 'foto_corregida', 'foto de un retiro ya escrito: "¿Ese es el retiro corregido?", citando la foto', '-> ' + JSON.stringify(alCli(q)));
+    // 2) las respuestas
+    q = RR('Sí', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    chk(alCli(q).length === 1 && /envíelo todo escrito/.test(alCli(q)[0]) && q.envios[0].fila_id === 61 && q.envios[0].estado_fila === 'foto_si', '"Sí": se lo pide escrito', '-> ' + JSON.stringify(alCli(q)));
+    for (const t of ['pero ya está cobrado', 'Ese ya lo cobraron', 'no, ya fue cobrado', 'sí, ya está cobrado']){
+      q = RR(t, { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+      chk(alCli(q).join() === 'Un asesor lo revisa en un momento 👍' && q.envios.some(e => e.jid === AVISOS && /YA ESTÁ COBRADO/.test(e.texto)), '"' + t + '": un asesor lo revisa + aviso', '-> ' + JSON.stringify(q.envios.map(e => e.texto)));
+    }
+    q = RR('no', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    chk(!alCli(q).length && q.envios.some(e => e.jid === AVISOS && /NO es un retiro corregido/.test(e.texto)) && q.envios[0].estado_fila === 'foto_no', '"no": al cliente nada, aviso al equipo');
+    chk(!RR('ya está cobrado', { recientes: [VIEJO()] }).envios.length && !RR('sí', { recientes: [FOTOF('a_captures'), VIEJO()] }).envios.length, 'sin la pregunta de por medio, esas respuestas no hacen nada');
+    chk(!RR('ya no lo cobraron', { recientes: [FOTOF('foto_corregida'), VIEJO()] }).envios.length, '"ya no lo cobraron" no es "ya está cobrado"');
+    // (21/12) con saludo: la respuesta a "¿Ese es el retiro corregido?" le gana al saludo, y el saludo no cambia la fila ni su estado
+    const filaEst = q => q.envios.map(e => [e.fila_id, e.estado_fila].join(':')).join('|');
+    let q0 = RR('ya está cobrado', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    q = RR('Buenas, ya está cobrado', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    chk(alCli(q).join() === 'Buenos días 👋 Un asesor lo revisa en un momento 👍' && q.envios.some(e => e.jid === AVISOS && /YA ESTÁ COBRADO/.test(e.texto)) && filaEst(q) === filaEst(q0),
+        '"Buenas, ya está cobrado": un asesor lo revisa (con el saludo delante) y la fila/estado quedan igual', '-> ' + JSON.stringify(q.envios.map(e => [e.texto, e.fila_id, e.estado_fila])));
+    q0 = RR('no', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    q = RR('No, buenas tardes', { recientes: [FOTOF('foto_corregida'), VIEJO()] });
+    const sal = q.envios.filter(e => /👋/.test(e.texto || ''));
+    chk(alCli(q).join() === 'Buenas tardes 👋' && q.envios.some(e => e.jid === AVISOS && /NO es un retiro corregido/.test(e.texto)) && sal.length === 1
+        && sal[0].fila_id === q.envios[q.envios.length - 2].fila_id && sal[0].estado_fila === 'foto_no' && q.envios.every(e => e.estado_fila === undefined || e.estado_fila === 'foto_no'),
+        '"No, buenas tardes": aviso al equipo, el saludo sale al final y deja la foto en "foto_no"', '-> ' + JSON.stringify(q.envios.map(e => [String(e.texto).slice(0, 30), e.fila_id, e.estado_fila])));
+    // 3) el retiro nuevo, con otro codigo y el mismo monto, despues de la pregunta
+    const VIG = cobro => ({ id: 5, grupo_jid: DESTINOS.find(d => /pichincha/i.test(d.nombre)).grupo_jid, mensaje_id: 'PUBVIEJA', recibido_en: hace(20), resumen: 'Cliente Prueba · PICHINCHA 200$', cobro });
+    for (const est of ['foto_corregida', 'foto_si']){
+      q = RR(NUEVO, { recientes: [FOTOF(est), VIEJO()], vigPub: [VIG('pendiente')], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+      chk(q.envios.some(e => e.mapa) && noCob(q).length === 1 && noCob(q)[0].citar === 'PUBVIEJA' && anul(q).join() === 'VIEJO1' && q.envios.some(e => e.citar === 'VIEJO1' && /quedó anulado/.test(e.texto) && e.fila_id === 60 && e.estado_fila === 'anulado')
+        && q.envios.some(e => e.fila_id === 61 && e.estado_fila === 'foto_usada') && movsF(q).length === 1, 'retiro nuevo tras la pregunta (' + est + '): publica el nuevo, anula el viejo y NO COBRAR en el banco', '-> ' + JSON.stringify(q.envios.map(e => [e.etapa, e.texto, e.fila_id, e.estado_fila])) + JSON.stringify(anul(q)));
+    }
+    q = RR(NUEVO, { recientes: [FOTOF('foto_si'), VIEJO()], vigPub: [VIG('cobrado')], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+    chk(!anul(q).length && !noCob(q).length && q.envios.some(e => e.mapa) && q.envios.some(e => /YA LO COBRARON/.test(e.texto || '')), '...si el viejo ya lo cobraron: no se anula, se avisa', '-> ' + JSON.stringify(q.envios.map(e => e.texto)));
+    q = RR(NUEVO, { recientes: [FOTOF('foto_si'), VIEJO(), VIEJO({ id: 62, mensaje_id: 'VIEJO2', fecha_mensaje: hace(30) })], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+    chk(!anul(q).length && !noCob(q).length, '...si hay dos viejos iguales: no adivina');
+    q = RR(NUEVO, { recientes: [VIEJO()], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+    chk(!anul(q).length && !noCob(q).length && q.envios.some(e => e.mapa), 'dos retiros iguales SIN foto ni "verificar": son dos, no se anula nada');
+    q = RR(NUEVO, { recientes: [FOTOF('foto_no'), VIEJO()], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+    chk(!anul(q).length, '...ni cuando dijo que NO era el corregido');
+    q = RR(NUEVO.replace('$200', '$150'), { recientes: [FOTOF('foto_si'), VIEJO()], saldo: S([mv('VIEJO1', 'RST Pichincha')]).saldo });
+    chk(!anul(q).length, '...ni con otro monto');
+    // 4) el banco pidio verificar: el viejo ya quedo anulado, se cita y no se repite el NO COBRAR
+    q = RR(NUEVO, { recientes: [VIEJO({ estado: 'verificar' })] });
+    chk(!noCob(q).length && q.envios.some(e => e.mapa) && q.envios.some(e => e.citar === 'VIEJO1' && /quedó anulado/.test(e.texto)), 'tras "verificar", el reenvío cita el viejo como anulado y entra como nuevo', '-> ' + JSON.stringify(q.envios.map(e => e.texto)));
+    const PUBV = n => ({ cliente_jid: GRUPO.grupo_jid, cliente_nombre: 'Cliente Prueba', id_msg_cliente: 'VIEJO1', banco: 'Pichincha', tipo: 'rst', fila_id: 60, destino: 'PICHINCHA', n_retiros: n });
+    const banco = (t, n) => correr(t, { modo: 'real', grupo: BANCO_GRUPO, pub: PUBV(n), extra: { numero: '593990000003', cita: 'X1', id: 'OPE1' } });
+    chk(JSON.stringify(banco('Verificar', 1).envios.flatMap(e => e.anulaciones || [])) === JSON.stringify([{ grupo_jid: GRUPO.grupo_jid, mensaje_id: 'VIEJO1' }]), 'el cobrador dice "Verificar": el abono viejo sale del saldo');
+    chk(!banco('Verificar', 2).envios.some(e => e.anulaciones), '...pero no si el mensaje traía dos retiros');
+    q = banco('Se dañó', 1);
+    chk(q.envios.flatMap(e => e.anulaciones || []).map(a => a.mensaje_id).join() === 'VIEJO1' && q.envios.every(e => e.estado_fila === 'danado'), 'el cobrador dice "Se dañó": el abono también sale del saldo');
+    chk(!banco('Se dañó', 2).envios.some(e => e.anulaciones), '...y tampoco si el mensaje traía dos retiros');
+    // 5) la foto llego ANTES que el escrito
+    q = RR(NUEVO, { recientes: [FOTOF('a_captures')], saldo: S([mv('FOTO1', 'foto de pago: Banco Pichincha ref 1')]).saldo });
+    chk(anul(q).join() === 'FOTO1' && movsF(q).length === 1 && q.envios.some(e => /Ignoren esa foto en Captures/.test(e.texto || '')), 'foto sumada como pago y después el retiro escrito: sale el abono de la foto y queda el del retiro', '-> ' + JSON.stringify(q.envios.map(e => e.texto)));
+    for (const [m, d] of [[mv('FOTO1', 'foto de pago: Banco Guayaquil'), 'otro banco'], [mv('FOTO1', 'foto de pago: Banco Pichincha', 150), 'otro monto'], [mv('OTRA9', 'foto de pago: Banco Pichincha'), 'foto que no es suya de las últimas 2 h']])
+      chk(!anul(RR(NUEVO, { recientes: [FOTOF('a_captures')], saldo: S([m]).saldo })).length, '...con ' + d + ': no se toca');
+  }
   // sin el grupo Captures en la tabla, o sin poder bajar la foto: se avisa para que la pase una persona
   p = correr('', CONC({ modo: 'real', foto: PAGO, destinos: DESTINOS }));
   chk(!capt(p).length && p.envios.some(e => e.etapa === 'aviso' && /no encontré el grupo Captures USDT/.test(e.texto)), 'sin el grupo Captures en la tabla: aviso para pasarla a mano');
@@ -2744,7 +2839,7 @@ console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera
 console.log('');
 console.log('=== 47) RST EN FOTO (Kelvin, 20/12, caso Luis Carrillo): foto + texto se procesa; foto sola o foto + datos sueltos -> "todo escrito" ===');
 {
-  const TXT_FOTO = 'Para procesar su RST, envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
+  const TXT_FOTO = 'Para procesar su RST, por favor envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
   const RCT_GYE = ['Primer Código: 2403', 'Segundo Código: 2790', 'Celular: 0990000005', '$320'].join(SALTO);
   // 1) foto con el RCT bien escrito en el pie, sin banco: se pregunta "¿es de Guayaquil?"
   let p = real(RCT_GYE, { extra: { imagen: true } });
@@ -2799,6 +2894,55 @@ console.log('=== 47) RST EN FOTO (Kelvin, 20/12, caso Luis Carrillo): foto + tex
   chk(!p.envios.length, 'la foto de OTRA persona del grupo no cuenta');
   p = real(['Guayaquil', 'C1: 2403', 'C2: 2790', 'Celular: 0990000005', 'Monto: 320'].join(SALTO), { recientes: [FOTO_SOLA(2)] });
   chk(bancos(p).length === 1 && DEST_DE(bancos(p)[0].jid) === 'GUAYAQUIL' && !clienteTxt(p).some(e => e.texto === TXT_FOTO), 'después de la foto manda el RST completo escrito: se publica normal');
+}
+
+console.log('');
+console.log('=== EL BOT DEVUELVE EL SALUDO, COMO EL DETAL (Kelvin, 21/12: "que sea amable y educado") ===');
+{
+  // una fila de "Retiros Recientes" del MISMO cliente, de hace "min" minutos (contra la hora del mensaje que se prueba)
+  let k = 0;
+  const previo = (min, extra) => Object.assign({ id: 9000 + (++k), mensaje_id: 'PREVIO' + k, autor_numero: '593990000001', autor_rol: 'cliente',
+    tipo: 'otro', texto: 'ok', estado: '', fecha_mensaje: new Date((1795000000 + n + 1) * 1000 - min * 60000).toISOString(), datos: {} }, extra || {});
+  const TARDE = '2026-11-24T20:00:00Z';     // 3:00 pm en Ecuador
+  const txt = r => r.envios.filter(e => e.etapa === 'cliente' && e.tipo === 'texto').map(e => e.texto);
+  let r = real('Buenas tardes', { hora: TARDE });
+  chk(r.pasa && txt(r).length === 1 && txt(r)[0] === 'Buenas tardes 👋 ¿En qué puedo ayudarle hoy?' && r.envios[0].jid === GRUPO.grupo_jid && r.envios[0].estado_fila === 'saludado',
+      '"Buenas tardes" solo: "Buenas tardes 👋 ¿En qué puedo ayudarle hoy?" (como el detal)', '-> ' + JSON.stringify(txt(r)));
+  r = real('hola', { hora: ABIERTO });
+  chk(txt(r)[0] === 'Buenos días 👋 ¿En qué puedo ayudarle hoy?', '"hola" a las 10 am: "Buenos días"', '-> ' + JSON.stringify(txt(r)));
+  r = real('Hola amigo', { hora: CERRADO });
+  chk(txt(r)[0] === 'Buenas noches 👋 ¿En qué puedo ayudarle hoy?', '"Hola amigo" a las 10 pm: "Buenas noches"', '-> ' + JSON.stringify(txt(r)));
+  r = real('Buenos días', { hora: TARDE });
+  chk(txt(r)[0] === 'Buenos días 👋 ¿En qué puedo ayudarle hoy?', 'si dice "buenos días" se le contesta igual aunque aquí sea de tarde (puede estar en otro país)', '-> ' + JSON.stringify(txt(r)));
+  r = real('Buenas tardes, cómo está?', { hora: TARDE });
+  chk(txt(r)[0] === 'Buenas tardes 👋 Bien, gracias 🙏 ¿En qué puedo ayudarle hoy?', '"¿cómo está?": "Bien, gracias 🙏"', '-> ' + JSON.stringify(txt(r)));
+  // el caso de la captura: manda la foto y DESPUES saluda -> el saludo sale despues, sin la pregunta (ya hay algo en curso)
+  r = real('Buenas tardes', { hora: TARDE, recientes: [previo(1, { tipo: 'captura', texto: '' })] });
+  chk(txt(r).length === 1 && txt(r)[0] === 'Buenas tardes 👋', 'saluda DESPUÉS de mandar la foto: "Buenas tardes 👋" (sin preguntar en qué le ayuda)', '-> ' + JSON.stringify(txt(r)));
+  // ya habia saludado hace un rato: no se repite
+  r = real('Buenas tardes', { hora: TARDE, recientes: [previo(40, { texto: 'Hola buenas' })] });
+  chk(txt(r).length === 0, 'si ya saludó en las últimas 2 horas, no se le saluda otra vez', '-> ' + JSON.stringify(txt(r)));
+  r = real('Buenas tardes', { hora: TARDE, recientes: [previo(150, { texto: 'Hola buenas' })] });
+  chk(txt(r).length === 1, '...pero si fue hace más de 2 horas, sí', '-> ' + JSON.stringify(txt(r)));
+  // saluda y en el mismo mensaje manda un RST incompleto: el saludo va delante de lo que se le pide
+  r = real(['Buenas tardes', 'Pichincha', 'Código: 5478', 'Monto: $200'].join(SALTO), { hora: TARDE });
+  chk(txt(r).length === 1 && /^Buenas tardes 👋 Faltan estos datos para tu RST de Pichincha/.test(txt(r)[0]), 'saludo + RST incompleto: "Buenas tardes 👋 Faltan estos datos..." (un solo mensaje)', '-> ' + JSON.stringify(txt(r)));
+  // saluda con un RST completo: se publica normal y se le devuelve el saludo
+  r = real(['Buenas tardes', 'Pichincha', 'Código: 5478', 'Teléfono: 0990000004', 'Monto: $200'].join(SALTO), { hora: TARDE });
+  chk(bancos(r).length === 1 && txt(r).length === 1 && txt(r)[0] === 'Buenas tardes 👋', 'saludo + RST completo: se publica y se le devuelve el saludo', '-> ' + JSON.stringify(txt(r)));
+  // la foto con "Para procesar su RST..." y el saludo en el mismo mensaje
+  r = real('Buenas tardes, retiro sin tarjeta Pichincha', { hora: TARDE, extra: { imagen: true } });
+  chk(txt(r).length === 1 && txt(r)[0] === 'Buenas tardes 👋 Para procesar su RST, por favor envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.',
+      'saludo en la foto: "Buenas tardes 👋 Para procesar su RST, por favor..."', '-> ' + JSON.stringify(txt(r)));
+  // a quien NO se le saluda
+  r = real('Buenas tardes', { hora: TARDE, extra: { numero: '593990000003' } });
+  chk(r.envios.length === 0, 'la operadora (o Kelvin) saluda en el grupo: el bot no le contesta', '-> ' + JSON.stringify(r.envios.map(e => e.texto)));
+  r = correr('Buenas tardes', { modo: 'real', hora: TARDE, grupo: Object.assign({}, GRUPO, { proveedor: true }) });
+  chk(r.envios.length === 0, 'a un proveedor tampoco', '-> ' + JSON.stringify(r.envios.map(e => e.texto)));
+  r = correr('Buenas tardes', { modo: 'real', hora: TARDE, grupo: BANCO_GRUPO, extra: { jid: BANCO_GRUPO.grupo_jid, numero: '593990000009' } });
+  chk(!r.envios.some(e => /👋/.test(e.texto || '')), 'en un grupo de banco tampoco', '-> ' + JSON.stringify(r.envios.map(e => e.texto)));
+  for (const t of ['buenas noticias, ya pagué', 'ok gracias', 'Pásame la tasa de hoy por favor, buenas tardes y gracias'])
+    chk(!txt(real(t, { hora: TARDE })).some(x => /👋/.test(x)), 'no es un saludo al principio: "' + t + '" -> no se saluda');
 }
 
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
