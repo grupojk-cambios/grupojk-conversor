@@ -1725,6 +1725,34 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
   chk(vc.length === 1 && /COBROS 8000\$/.test(vc[0].resumen), 'COBROS texto "Recibir 8k": se anota 8000$', '-> ' + JSON.stringify(vc));
   vc = vigCobros('360$ ✅🚛');
   chk(vc.length === 0, 'COBROS resumen "360$ ✅🚛": no se anota como movimiento nuevo', '-> ' + JSON.stringify(vc));
+  // (20/12) RST SIN BANCO en COBROS: "Código 1552 / <telefono> / $280 / <nombre>" se leia como RST, no se anotaba y el ✅ no lo encontraba
+  // (datos inventados)
+  const rstSinBanco = ['Código 9876', '0990000000', '$280', '', 'Cliente prueba'].join('\n');
+  const fRst = entender(rstSinBanco, { grupo: G_COBROS });
+  chk(fRst.tipo === 'rst' && !(fRst.datos.registros[0] || {}).banco, 'COBROS "Código / teléfono / $280 / nombre": el lector lo ve como RST sin banco', '-> ' + JSON.stringify(fRst.datos.registros));
+  vc = vigCobros(rstSinBanco);
+  chk(vc.length === 1 && vc[0].banco === 'cobros' && /^COBROS 280\$ \(/.test(vc[0].resumen) && vc[0].alerta_resultado === 'no_aplica_rct' && !vc[0].cobro,
+      'COBROS RST sin banco: se anota "COBROS 280$" (sin cobrar hasta el ✅)', '-> ' + JSON.stringify(vc));
+  chk(vc.length === 1 && !/0990000000/.test(vc[0].resumen), 'COBROS RST sin banco: el teléfono no queda en el resumen', '-> ' + JSON.stringify(vc));
+  vc = vigCobros(['Código 9876', '0990000000', '$150', 'Otro prueba ✅'].join('\n'));
+  chk(vc.length === 1 && /^COBROS 150\$/.test(vc[0].resumen) && vc[0].cobro === 'cobrado', 'COBROS RST sin banco con ✅ escrito: entra ya cobrado', '-> ' + JSON.stringify(vc));
+  vc = vigCobros(['Código 9876', 'Otro prueba'].join('\n'));
+  chk(vc.length === 0, 'COBROS RST con solo el código (sin monto): no se anota nada', '-> ' + JSON.stringify(vc));
+  // la EDICION a los pocos segundos llega como un mensaje vacío con editado_id: no se anota otra fila
+  {
+    const fEd = { mensaje_id: 'EDIT1', fecha_mensaje: new Date().toISOString(), grupo_jid: G_COBROS.grupo_jid, autor_rol: 'otro', tipo: 'otro', banco: null, monto_usd: null,
+                  datos: { grupo_nombre: G_COBROS.nombre, editado_id: fRst.mensaje_id, evento: 'edicion' }, texto: '', estado: 'visto' };
+    const r = new Function('$', code('Vigilar Vencimiento'))(n => {
+      if (n === 'Decidir') return { first: () => ({ json: fEd }) };
+      if (n === 'Cuando lo Llama el Bot') return { first: () => ({ json: { grupo: G_COBROS } }) };
+      if (n === 'Guardar en Supabase') return { first: () => ({ json: { id: 2 } }) };
+      throw new Error(n);
+    });
+    chk(r.length === 0, 'COBROS: la edición del RST (mensaje vacío con editado_id) no anota una segunda fila', '-> ' + JSON.stringify(r));
+  }
+  // un RST que SI dice su banco, pegado en COBROS, sigue yendo a ese banco como antes
+  vc = vigCobros(['Pichincha', 'Código 9876', '$200'].join('\n'));
+  chk(vc.length === 0 || vc.every(x => x.banco !== 'cobros'), 'COBROS RST que dice su banco: no se anota como COBROS (sigue como antes)', '-> ' + JSON.stringify(vc));
 }
 
 console.log('');
