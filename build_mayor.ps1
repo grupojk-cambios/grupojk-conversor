@@ -1085,16 +1085,21 @@ function entregaEnCobros(grupo, fila){
     return isNaN(v) ? null : v;
   };
   let mVal = null;
-  const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
-  const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
-  const mSuelto = txt.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/);
+  // (20/12) una @mencion o un numero de 7+ cifras seguidas es un TELEFONO, no un monto: el 18/12 una nota de Kelvin
+  // ("@<telefono> no paso (-$ entregas)") se anoto como entrega de 15 cifras y tumbo el cierre del dia de todos los bancos.
+  const txtN = txt.replace(/@\S+/g, ' ').replace(/\d{7,}/g, ' ');
+  const tnN = quitar(txtN);
+  const mK = tnN.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
+  const mUsd = txtN.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  const mSuelto = txtN.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/);
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
   else if (mUsd) mVal = aNum(mUsd[1] || mUsd[2]);
   else if (mSuelto) mVal = aNum(mSuelto[1]);
-  if (!(mVal > 0 && mVal <= 500000)) return null;
+  if (!(mVal > 0 && mVal <= 100000)) return null;      // mas de 100.000$ no es un monto (20/12)
   const monto = Math.round(mVal * 100) / 100;
   const mDest = txt.match(/\b(?:entreg[ao]s?|entregad[ao]s?|entregue)\s+(?:a\s+)?([A-Za-zÁÉÍÓÚáéíóúÑñ][A-Za-zÁÉÍÓÚáéíóúÑñ ]{1,30})/i);
-  const dest = mDest ? mDest[1].replace(/\s+/g, ' ').trim() : 'JK / Proveedor';
+  const destL = mDest ? mDest[1].replace(/\s+/g, ' ').trim() : '';
+  const dest = (destL && destL.toLowerCase() !== 'a') ? destL : 'JK / Proveedor';      // "Entrega a @<mencion>" -> sin nombre
   return { monto, destinatario: dest, nota: txt.replace(/\s+/g, ' ').slice(0, 120) };
 }
 // "si", "sí", "siii", "claro", "correcto", "👍" = 'si' | "no", "nop", "negativo" = 'no' | lo demas = ''. Solo mensajes CORTOS:
@@ -4042,17 +4047,21 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   };
   const esEntrega = /\b(entreg[ao]s?|entregad[ao]s?|entregue)\b/.test(tn);
   let mVal = null;
-  const mK = tn.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
-  const mUsd = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  // (20/12) una @mencion o un numero de 7+ cifras seguidas es un TELEFONO, no un monto: el 18/12 la nota "@<telefono> no paso
+  // (-$ entregas)" (sin emoji, era info para el cobrador) se anoto como "COBROS ENTREGA -<15 cifras>$" y tumbo el cierre de todos los bancos.
+  const txtN = txt.replace(/@\S+/g, ' ').replace(/\d{7,}/g, ' ');
+  const tnN = txtN.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const mK = tnN.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*k\b/);
+  const mUsd = txtN.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
   // el numero al principio, con o sin el "-" y el "$" de un gasto (Kelvin, 04/12: "-11", "-11$", "-$11", "-11 GASTO", "11 GASTO",
   // "11" y en la 2da linea "GASTO"). Despues del numero: nada, "$", "/", un salto de linea o la palabra "gasto" ("23 de Julio" no es un monto).
-  const mIni = txt.match(/^\s*[-–−]?\s*\$?\s*(\d[\d.,]*)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
-  const mSuelto = esEntrega ? txt.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/) : null;
+  const mIni = txtN.match(/^\s*[-–−]?\s*\$?\s*(\d[\d.,]*)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
+  const mSuelto = esEntrega ? txtN.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/) : null;
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
   else if (mUsd) mVal = aNumCobro(mUsd[1] || mUsd[2]);
   else if (mIni) mVal = aNumCobro(mIni[1]);
   else if (mSuelto) mVal = aNumCobro(mSuelto[1]);
-  if (!(mVal > 0)) return [];
+  if (!(mVal > 0 && mVal <= 100000)) return [];      // mas de 100.000$ no es un monto (20/12)
   // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
   // ENTREGA (Kelvin, 16/12: "Entrega a mauricio 11770"): tambien va en negativo para restar en COBROS, pero marcada como "COBROS ENTREGA"
   // para salir en "Menos entregas" y NO en "Menos gastos".
@@ -4084,13 +4093,14 @@ if (!regs.length && GRUPOS_BANCO_A_MANO.test(nomBancoV)){
   const dV = fila.datos || {};
   if (!txt || txt.length > 200 || dV.cita_id || dV.editado_id || dV.borrado_id || ['rst', 'rct', 'mixto', 'captura'].indexOf(fila.tipo) !== -1) return [];
   if (/\?/.test(txt) || /\b(corte|reporte|cierre|recibid[oa]s?|entreg\w*)\b/.test(tn)) return [];
-  const mUsdB = txt.match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
+  // (20/12) sin @menciones ni telefonos (7+ cifras seguidas): no son montos
+  const mUsdB = txt.replace(/@\S+/g, ' ').replace(/\d{7,}/g, ' ').match(/\$\s*(\d[\d.,]*)|(\d[\d.,]*)\s*(?:\$|usd\b|dolares?\b)/i);
   if (!mUsdB) return [];
   if (!/\p{L}{2,}/u.test(txt.replace(/\b(usd|dolares?)\b/gi, ''))) return [];
   const sB = String(mUsdB[1] || mUsdB[2] || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
   const uB = Math.max(sB.lastIndexOf('.'), sB.lastIndexOf(','));
   const vB = !sB ? NaN : (uB === -1 || sB.length - uB - 1 === 3) ? parseFloat(sB.replace(/[.,]/g, '')) : parseFloat(sB.slice(0, uB).replace(/[.,]/g, '') + '.' + sB.slice(uB + 1));
-  if (!(vB > 0)) return [];
+  if (!(vB > 0 && vB <= 100000)) return [];      // mas de 100.000$ no es un monto (20/12)
   const esGastoB = /(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn);
   const mFmtB = Math.round(vB * 100) / 100 * (esGastoB ? -1 : 1);
   const filaB = { banco: bancoDelGrupo(grupo.nombre) || nomBancoV, grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id,

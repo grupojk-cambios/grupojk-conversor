@@ -16,7 +16,9 @@ alter table public.vigilancia_rst_mayor add column if not exists cobrado_por_nom
 
 -- El monto de cada RST sale de su resumen ("PICHINCHA 100$", "Cliente · GUAYAQUIL 250.50$").
 create or replace function public.monto_de_resumen(t text) returns numeric language sql immutable as $$
-  select nullif(substring(coalesce(t, '') from '([0-9]+(?:\.[0-9]+)?)\s*\$'), '')::numeric
+  -- (20/12) mas de 100.000$ no es un monto (un telefono leido como monto tumbo el cierre del dia): NULL = no suma. Ver sql/mayor_montos_absurdos.sql
+  select case when abs(m) <= 100000 then m else null end
+  from (select nullif(substring(coalesce(t, '') from '(-?[0-9]+(?:\.[0-9]+)?)\s*\$'), '')::numeric as m) x
 $$;
 
 create table if not exists public.entregas_cobradores (

@@ -2674,6 +2674,25 @@ console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera
   const rEnt = correr('Entrega a mauricio 11770', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
   chk(rEnt.envios.some(e => Array.isArray(e.entregas) && e.entregas[0].cobrador === 'entrega_jk' && e.entregas[0].monto_usd === 11770),
       '"Entrega a mauricio 11770" en COBROS tambien se guarda en entregas_cobradores (entrega_jk)', '-> ' + JSON.stringify(rEnt.envios.map(e => e.entregas)));
+
+  // 6) (20/12) Una @mencion o un telefono NO es un monto: el 18/12 la nota "@<telefono> no paso (-$ entregas)" (sin emoji, info
+  //    para el cobrador) se anoto como "COBROS ENTREGA -<15 cifras>$" y tumbo el cierre del dia de todos los bancos. (Numeros inventados.)
+  const vigCobros = texto => new Function('$input', '$', code('Vigilar Vencimiento'))(
+    { first: () => ({ json: {} }) },
+    n => ({ first: () => ({ json: n === 'Decidir' ? { grupo_jid: COBROS_JID, mensaje_id: 'TEL1', texto, fecha_mensaje: new Date().toISOString(), datos: { registros: [], autor_nombre: 'Kelvin' } } : n === 'Guardar en Supabase' ? { id: 1 } : { grupo: GRP_COBROS } }) })
+  ).map(i => i.json);
+  const vTel = vigCobros('@111222333444555 no paso (-$ entregas)');
+  chk(vTel.length === 0, '"@<telefono> no paso (-$ entregas)" en COBROS NO se anota (la mencion no es un monto)', '-> ' + JSON.stringify(vTel));
+  const vTel2 = vigCobros('Entrega a @111222333444555 500 ✅');
+  chk(vTel2.length === 1 && vTel2[0].resumen.startsWith('COBROS ENTREGA -500$'), '"Entrega a @<telefono> 500 ✅" toma 500, no el telefono', '-> ' + JSON.stringify(vTel2));
+  const vTel3 = vigCobros('Entrega a pedro 0991234567 ✅');
+  chk(vTel3.length === 0, '"Entrega a pedro <telefono de 10 cifras> ✅" sin monto NO se anota', '-> ' + JSON.stringify(vTel3));
+  const vGrande = vigCobros('250000$ / Ingreso ✅');
+  chk(vGrande.length === 0, 'un monto de mas de 100.000$ en COBROS no se anota (no es un monto real)', '-> ' + JSON.stringify(vGrande));
+  const rTel = correr('@111222333444555 no paso (-$ entregas)', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
+  chk(!rTel.envios.some(e => Array.isArray(e.entregas) && e.entregas.length), '"@<telefono> no paso (-$ entregas)" NO se guarda en entregas_cobradores', '-> ' + JSON.stringify(rTel.envios.map(e => e.entregas)));
+  const rTel2 = correr('Entrega a @111222333444555 300', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
+  chk(rTel2.envios.some(e => Array.isArray(e.entregas) && e.entregas[0].monto_usd === 300), '"Entrega a @<telefono> 300" se guarda con 300 (no con el telefono)', '-> ' + JSON.stringify(rTel2.envios.map(e => e.entregas)));
 }
 
 console.log('');

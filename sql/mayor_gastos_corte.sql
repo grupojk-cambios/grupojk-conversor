@@ -10,7 +10,9 @@
 -- ============================================================================
 
 create or replace function public.monto_de_resumen(t text) returns numeric language sql immutable as $$
-  select nullif(substring(coalesce(t, '') from '(-?[0-9]+(?:\.[0-9]+)?)\s*\$'), '')::numeric
+  -- (20/12) mas de 100.000$ no es un monto (un telefono leido como monto tumbo el cierre del dia): NULL = no suma. Ver sql/mayor_montos_absurdos.sql
+  select case when abs(m) <= 100000 then m else null end
+  from (select nullif(substring(coalesce(t, '') from '(-?[0-9]+(?:\.[0-9]+)?)\s*\$'), '')::numeric as m) x
 $$;
 
 -- Para revisar: debe salir 200, -11 y 300.
