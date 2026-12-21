@@ -174,10 +174,10 @@ const dif = Math.round((Number(total) - suma) * 100) / 100;
 if (Math.abs(dif) < 0.01) return [];                     // cuadra
 
 // Si hay cuentas VIP, el monto publicado ya descuenta la comision VIP ($1 por cada cuenta VIP).
-let comisionVip = 1;
+let comisionVip = 0;
 try {
   const cv = $('Cuando lo Llama el Bot').first().json.comisionVip;
-  if (typeof cv === 'number' && cv > 0) comisionVip = cv;
+  if (typeof cv === 'number' && cv >= 0) comisionVip = cv;
 } catch(e){}
 const nVip = cuentas.filter(c => c.vip).length;
 if (nVip > 0 && Math.abs((Number(total) - nVip * comisionVip) - suma) < 0.01) return [];
@@ -682,38 +682,70 @@ function reemplazarMontoEnBloque(t, montoViejo, montoNuevo){
 function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts){
   opts = opts || {};
   const modoTarifa = opts.modoTarifa || 'detal';
-  const comisionVip = (typeof opts.comisionVip === 'number' && opts.comisionVip > 0) ? opts.comisionVip : 1;
+  const comisionVip = (typeof opts.comisionVip === 'number' && opts.comisionVip >= 0) ? opts.comisionVip : 0;
   const esVipGlobal = Boolean(opts.esVipGlobal);
   const monedaDeposito = String(opts.monedaDeposito || '');
-  const permiteVip = (!modoTarifa || modoTarifa === 'detal') && (!monedaDeposito || monedaDeposito === 'USD');
+  const esDetalUsd = (!modoTarifa || modoTarifa === 'detal') && (!monedaDeposito || monedaDeposito === 'USD');
+  const permiteVip = esDetalUsd && comisionVip > 0;
   const out = [];
   for (const m of (lista || [])){
     const t = limpiarNotasBot(m && m.texto);
     if (!t) continue;
     for (const bloque of cuentasDelMensaje(t)){
       const monto = montoDelBloque(bloque);
-      const vip = permiteVip && /\bvip\b/i.test(bloque);
-      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque, vip });
+      const mencionoVip = /\bvip\b/i.test(bloque);
+      const vip = permiteVip && mencionoVip;
+      out.push({ cuenta: nombre + (monto !== null ? ' - $' + monto : '') + '\n\n' + bloque, idCuenta: (m && m.id) || '', monto, texto: bloque, vip, mencionoVip });
     }
   }
   if (!out.length){
     const todo = String(todoSiNada || '').trim();
     if (todo){
-      const vip = permiteVip && /\bvip\b/i.test(todo);
-      out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo, vip });
+      const mencionoVip = /\bvip\b/i.test(todo);
+      const vip = permiteVip && mencionoVip;
+      out.push({ cuenta: nombre + '\n\n' + todo, idCuenta: idTodo || '', monto: null, texto: todo, vip, mencionoVip });
     }
   }
-  if (permiteVip && out.length === 1 && esVipGlobal) out[0].vip = true;
-  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11). Si es VIP, descuenta la comision VIP ($1).
+  if (out.length === 1 && esVipGlobal){
+    out[0].mencionoVip = true;
+    if (permiteVip) out[0].vip = true;
+  }
+  const limpiarPalabraVip = txt => String(txt || '').replace(/[ \t]*\bvip\b[ \t]*/gi, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/[ \t]{2,}/g, ' ').trim();
+  // UNA sola cuenta y sin monto: va con el monto del deposito (21/11). Si es VIP (con comision activa), descuenta la comision VIP ($1).
   if (out.length === 1 && out[0].monto === null && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
     if (out[0].vip && montoDeposito > comisionVip){
       out[0].monto = Math.round((montoDeposito - comisionVip) * 100) / 100;
       out[0].cuenta = nombre + ' - $' + fmtMonto(out[0].monto) + ' VIP\n\n' + out[0].texto;
     } else {
+      if (!permiteVip && out[0].mencionoVip) out[0].texto = limpiarPalabraVip(out[0].texto);
       out[0].monto = montoDeposito;
       out[0].cuenta = nombre + ' - $' + montoDeposito + '\n\n' + out[0].texto;
     }
     return out;
+  }
+  // Sin VIP activo (ej. Promo Navidena sin comision de $1): si el cliente puso "VIP" por costumbre y resto $1,
+  // devolvemos ese $1 para pasar el monto completo del deposito y limpiamos la palabra VIP.
+  if (!permiteVip && esDetalUsd && out.some(c => c.mencionoVip)){
+    const todasConMonto = out.every(c => typeof c.monto === 'number' && !isNaN(c.monto));
+    if (todasConMonto && typeof montoDeposito === 'number' && !isNaN(montoDeposito)){
+      const nMencion = out.filter(c => c.mencionoVip).length;
+      const suma = Math.round(out.reduce((a, c) => a + Number(c.monto), 0) * 100) / 100;
+      if (nMencion > 0 && Math.abs((suma + nMencion) - montoDeposito) <= 0.05){
+        for (const c of out){
+          if (c.mencionoVip){
+            const viejo = c.monto;
+            c.monto = Math.round((viejo + 1) * 100) / 100;
+            c.texto = reemplazarMontoEnBloque(c.texto, viejo, c.monto);
+          }
+        }
+      }
+    }
+    for (const c of out){
+      if (c.mencionoVip){
+        c.texto = limpiarPalabraVip(c.texto);
+        c.cuenta = nombre + (c.monto !== null ? ' - $' + fmtMonto(c.monto) : '') + '\n\n' + c.texto;
+      }
+    }
   }
   // Comision VIP ($1 por cada cuenta VIP): si el cliente puso el monto bruto del deposito sin restar la comision, se resta aqui.
   if (permiteVip && out.some(c => c.vip)){
