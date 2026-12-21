@@ -1750,6 +1750,24 @@ console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista pre
     });
     chk(r.length === 0, 'COBROS: la edición del RST (mensaje vacío con editado_id) no anota una segunda fila', '-> ' + JSON.stringify(r));
   }
+  // (20/12, Kelvin: "¿Y los RCT también?") un RCT sin banco en COBROS se anota igual y suma con el ✅
+  // (el lector puede dejarlo como RCT sin banco o como un cobro suelto; los dos caminos deben dar "COBROS 120$")
+  {
+    const rctTxt = ['Retiro con tarjeta', '$120', 'Cliente prueba'].join('\n');
+    const fR = { mensaje_id: 'RCT1', fecha_mensaje: new Date().toISOString(), grupo_jid: G_COBROS.grupo_jid, autor_rol: 'otro', tipo: 'rct', banco: null, monto_usd: 120,
+                 datos: { grupo_nombre: G_COBROS.nombre, autor_nombre: 'Prueba', registros: [{ tipo: 'rct', pais: 'Ecuador', banco: null, monto_usd: 120, datos: {} }] }, texto: rctTxt, estado: 'visto' };
+    const rR = new Function('$', code('Vigilar Vencimiento'))(n => {
+      if (n === 'Decidir') return { first: () => ({ json: fR }) };
+      if (n === 'Cuando lo Llama el Bot') return { first: () => ({ json: { grupo: G_COBROS } }) };
+      if (n === 'Guardar en Supabase') return { first: () => ({ json: { id: 3 } }) };
+      throw new Error(n);
+    }).map(i => i.json);
+    chk(rR.length === 1 && rR[0].banco === 'cobros' && /^COBROS 120\$ \(/.test(rR[0].resumen) && !rR[0].cobro, 'COBROS RCT leído sin banco: se anota "COBROS 120$"', '-> ' + JSON.stringify(rR));
+    vc = vigCobros(rctTxt);
+    chk(vc.length === 1 && vc[0].banco === 'cobros' && /^COBROS 120\$ \(/.test(vc[0].resumen) && !vc[0].cobro, 'COBROS "Retiro con tarjeta / $120": se anota "COBROS 120$" (sin cobrar hasta el ✅)', '-> ' + JSON.stringify(vc));
+    vc = vigCobros(rctTxt + ' ✅');
+    chk(vc.length === 1 && /^COBROS 120\$/.test(vc[0].resumen) && vc[0].cobro === 'cobrado', 'COBROS RCT sin banco con ✅ escrito: entra ya cobrado', '-> ' + JSON.stringify(vc));
+  }
   // un RST que SI dice su banco, pegado en COBROS, sigue yendo a ese banco como antes
   vc = vigCobros(['Pichincha', 'Código 9876', '$200'].join('\n'));
   chk(vc.length === 0 || vc.every(x => x.banco !== 'cobros'), 'COBROS RST que dice su banco: no se anota como COBROS (sigue como antes)', '-> ' + JSON.stringify(vc));
