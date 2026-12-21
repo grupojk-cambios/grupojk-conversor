@@ -249,8 +249,8 @@ console.log('=== 4) EL WORKFLOW DE ALERTAS: a quien se le avisa y cuando ===');
   chk(x.length === 1 && x[0].sinEnvio && x[0].resultado === 'fuera_de_horario', 'cerrado y el codigo vence ANTES de que abramos: ya no sirve avisar (se anota)', '-> ' + JSON.stringify(x[0]));
   x = armar([fila({ vence_en: ISO('2026-11-25T09:30'), alerta_en: ISO('2026-11-25T08:30') })], '2026-11-25T09:02', { modo: 'real' });
   chk(x.length === 1 && x[0].jid === ID('PICHINCHA'), 'al abrir (9:02) el codigo sigue vivo: SI se avisa');
-  x = armar([fila({ vence_en: ISO('2026-11-29T15:00'), alerta_en: ISO('2026-11-29T14:00') })], '2026-11-29T14:30', { modo: 'real' });
-  chk(x.length === 1 && x[0].sinEnvio, 'el domingo despues de las 2 pm (cerrado) y el codigo ya vencio... no se avisa', '-> ' + JSON.stringify(x[0]));
+  x = armar([fila({ vence_en: ISO('2026-11-29T15:30'), alerta_en: ISO('2026-11-29T14:30') })], '2026-11-29T15:00', { modo: 'real' });
+  chk(x.length === 1 && x[0].sinEnvio, 'el domingo despues de las 3 pm (cerrado) y el codigo ya vencio... no se avisa', '-> ' + JSON.stringify(x[0]));
   // lista blanca
   x = armar([fila()], MARTES_1PM, { modo: 'real', destinos: [] });
   chk(x.length === 1 && x[0].sinEnvio && x[0].resultado === 'sin_grupo' && !x[0].jid, 'si el grupo NO esta en la tabla: no se le escribe (se anota "sin_grupo")');

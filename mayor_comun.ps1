@@ -2,7 +2,7 @@
 #  MAYOR, FASE 2: lo que comparten los workflows del mayor (se carga con ". .\mayor_comun.ps1").
 #
 #  - Constantes: modo (ensayo / real), grupo de avisos, base de los stickers y credenciales.
-#  - $horarioJs: el MISMO bloque de horario del bot del detal (se lee de build_v12.ps1, asi las horas
+#  - $horarioJs: el MISMO bloque de horario del bot del detal (se lee de horario_jk.js, asi las horas
 #    de atencion viven en un solo sitio).
 #  - $publicarJs: reglas de los RST/RCT sacadas de "EJEMPLOS PARA EL BOT/protocolo_rst_rct.md" (campos
 #    que pide cada banco, cual vence el mismo dia y cual dura 24 h, y el formato del bloque que se
@@ -30,18 +30,8 @@ $GRUPO_AVISOS = '120363413942097019@g.us'      # grupo "Notificaciones Clientes"
 $STICKER_BASE = 'https://grupojk-cambios.github.io/grupojk-conversor/logos/'
 $evoHeaderCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
 
-# ---------- horario: se lee de build_v12.ps1 ----------
-$v12 = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build_v12.ps1'), [System.Text.Encoding]::UTF8)
-function Get-ConstV12($nombre) {
-  $m = [regex]::Match($v12, '(?m)^\$' + $nombre + '\s*=\s*(\d+(?:\.\d+)?)')
-  if (-not $m.Success) { throw ('No encontre $' + $nombre + ' en build_v12.ps1') }
-  return $m.Groups[1].Value
-}
-$mh = [regex]::Match($v12, '(?s)\$horarioJs = @''\r?\n(.*?)\r?\n''@')
-if (-not $mh.Success) { throw 'No encontre $horarioJs en build_v12.ps1' }
-$horarioJs = $mh.Groups[1].Value
-$horarioJs = $horarioJs.Replace('__ABRE_SEMANA__', (Get-ConstV12 'HORA_ABRE_SEMANA')).Replace('__CIERRA_SEMANA__', (Get-ConstV12 'HORA_CIERRA_SEMANA'))
-$horarioJs = $horarioJs.Replace('__ABRE_DOMINGO__', (Get-ConstV12 'HORA_ABRE_DOMINGO')).Replace('__CIERRA_DOMINGO__', (Get-ConstV12 'HORA_CIERRA_DOMINGO'))
+# ---------- horario: habitual y eventual, de horario_jk.js ----------
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
 
 # ---------- reglas de los RST / RCT (protocolo_rst_rct.md) ----------
 $publicarJs = @'

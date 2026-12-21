@@ -95,26 +95,7 @@ const esComprobante = texto.indexOf('COMPROBANTE de pago') !== -1;
 
 // De noche (fuera de horario) NO se manda el sticker de "verificando su deposito": nadie lo esta
 // verificando. Cuando tenga la captura y la cuenta, el bot le contesta "Recibido, se procesa...".
-// ===== HORARIO DE ATENCION (hora de Ecuador: UTC-5, sin horario de verano) =====
-// Lunes a sabado y domingo, como el workflow de apertura y cierre. Se cambia en build_v12.ps1
-// ($HORA_ABRE_SEMANA y compania), nunca aqui.
-const HORARIO_JK = { semana: [9, 18.5], domingo: [10, 14.5] }; // +30 min de gracia (6:30 pm / 2:30 pm)
-function horarioDe(ms){
-  const ec = new Date(ms - 5 * 3600000);
-  const dow = ec.getUTCDay();
-  const horas = ec.getUTCHours() + ec.getUTCMinutes() / 60;
-  const rango = (dow === 0) ? HORARIO_JK.domingo : HORARIO_JK.semana;
-  const abierto = horas >= rango[0] && horas < rango[1];
-  const medianoche = ms - (((ec.getUTCHours() * 60 + ec.getUTCMinutes()) * 60 + ec.getUTCSeconds()) * 1000 + ec.getUTCMilliseconds());
-  const esHoy = horas < rango[0];                      // de madrugada abre hoy; si ya cerro, manana
-  const dowAbre = esHoy ? dow : (dow + 1) % 7;
-  const horaAbre = (dowAbre === 0) ? HORARIO_JK.domingo[0] : HORARIO_JK.semana[0];
-  const proximaApertura = medianoche + (esHoy ? 0 : 86400000) + horaAbre * 3600000;
-  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-  const conDia = (dowAbre === 0 || (!esHoy && dowAbre === 1)) ? ' ' + DIAS[dowAbre] : '';
-  const hora = (horaAbre % 12 || 12) + ':00 ' + (horaAbre >= 12 ? 'pm' : 'am');
-  return { abierto, proximaApertura, cuandoAbre: (esHoy ? 'hoy' : 'mañana') + conDia + ' a partir de las ' + hora };
-}
+__HORARIO_JK__
 const stickerVerificando = esComprobante && horarioDe(Date.now()).abierto;
 
 // Los datos de una CUENTA destino tambien esperan lo mismo (cuenta + foto). Solo cuentan los datos
@@ -916,6 +897,13 @@ $wf = [ordered]@{
   nodes = $nodes
   connections = $connections
   settings = [ordered]@{ executionOrder = 'v1'; timezone = 'America/Bogota' }
+}
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
+foreach($n in $nodes){
+  if($n.name -eq 'Prep Debounce'){
+    if(-not $n.parameters.jsCode.Contains('__HORARIO_JK__')){ throw 'Falta __HORARIO_JK__ en Prep Debounce' }
+    $n.parameters.jsCode = $n.parameters.jsCode.Replace('__HORARIO_JK__', $horarioJs)
+  }
 }
 $salida = Join-Path $PSScriptRoot 'workflow_debounce_admin.json'
 $json = $wf | ConvertTo-Json -Depth 40

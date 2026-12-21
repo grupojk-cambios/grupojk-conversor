@@ -208,40 +208,10 @@ $APRENDER_ACTIVO = [bool]$APRENDER_WORKFLOW_ID
 $CUENTAS_WORKFLOW_ID = 'w1d7pkt69EkFxCMZ'
 $CUENTAS_ACTIVO = [bool]$CUENTAS_WORKFLOW_ID
 
-# Horario de atencion (hora de Ecuador). Igual que el workflow de apertura y cierre: lunes a sabado
-# de 9:00 a 18:00 y domingo de 10:00 a 14:00. Fuera de horario el bot atiende igual, pero una
-# operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en Supabase y la
-# publica el workflow "Liberar operaciones de la noche" al abrir (9:05; el domingo 10:05).
-$HORA_ABRE_SEMANA = 9
-$HORA_CIERRA_SEMANA = 18.5
-$HORA_ABRE_DOMINGO = 10
-$HORA_CIERRA_DOMINGO = 14.5
-
-# Codigo del horario, compartido por "Prep Debounce" y "Revisar Operacion".
-$horarioJs = @'
-// ===== HORARIO DE ATENCION (hora de Ecuador: UTC-5, sin horario de verano) =====
-// Lunes a sabado y domingo, como el workflow de apertura y cierre. Se cambia en build_v12.ps1
-// ($HORA_ABRE_SEMANA y compania), nunca aqui.
-const HORARIO_JK = { semana: [__ABRE_SEMANA__, __CIERRA_SEMANA__], domingo: [__ABRE_DOMINGO__, __CIERRA_DOMINGO__] };
-function horarioDe(ms){
-  const ec = new Date(ms - 5 * 3600000);
-  const dow = ec.getUTCDay();
-  const horas = ec.getUTCHours() + ec.getUTCMinutes() / 60;
-  const rango = (dow === 0) ? HORARIO_JK.domingo : HORARIO_JK.semana;
-  const abierto = horas >= rango[0] && horas < rango[1];
-  const medianoche = ms - (((ec.getUTCHours() * 60 + ec.getUTCMinutes()) * 60 + ec.getUTCSeconds()) * 1000 + ec.getUTCMilliseconds());
-  const esHoy = horas < rango[0];                      // de madrugada abre hoy; si ya cerro, manana
-  const dowAbre = esHoy ? dow : (dow + 1) % 7;
-  const horaAbre = (dowAbre === 0) ? HORARIO_JK.domingo[0] : HORARIO_JK.semana[0];
-  const proximaApertura = medianoche + (esHoy ? 0 : 86400000) + horaAbre * 3600000;
-  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-  const conDia = (dowAbre === 0 || (!esHoy && dowAbre === 1)) ? ' ' + DIAS[dowAbre] : '';
-  const hora = (horaAbre % 12 || 12) + ':00 ' + (horaAbre >= 12 ? 'pm' : 'am');
-  return { abierto, proximaApertura, cuandoAbre: (esHoy ? 'hoy' : 'mañana') + conDia + ' a partir de las ' + hora };
-}
-'@
-$horarioJs = $horarioJs.Replace('__ABRE_SEMANA__', [string]$HORA_ABRE_SEMANA).Replace('__CIERRA_SEMANA__', [string]$HORA_CIERRA_SEMANA)
-$horarioJs = $horarioJs.Replace('__ABRE_DOMINGO__', [string]$HORA_ABRE_DOMINGO).Replace('__CIERRA_DOMINGO__', [string]$HORA_CIERRA_DOMINGO)
+# Horario de atencion (hora de Ecuador), habitual y eventual (navideno...): vive en horario_jk.js. Fuera de horario el bot
+# atiende igual, pero una operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en Supabase y la
+# publica el workflow "Liberar operaciones de la noche" 5 minutos despues de abrir. Deja $horarioJs listo.
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
 
 # Cada cuantos minutos, como MUCHO, se avisa de un mismo chat en pausa. Sin esto, un cliente
 # que escribe seis veces seguidas genera seis avisos y el grupo se vuelve ruido.

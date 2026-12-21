@@ -75,3 +75,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   Si se cambia ese tramo, en el MISMO trabajo hay que reconstruir y desplegar el mayor
   (`build_mayor.ps1`) y también el detal (`build_ia_atencion.ps1` y `build_operacion_publicar.ps1`),
   y correr `test_mayor_parser.mjs` y `test_detal_paises.mjs`. No renombrar esas dos funciones.
+- **Horario de atención (habitual y eventual):** vive SOLO en `horario_jk.js` (el navideño y los de otras temporadas van en
+  `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 7 workflows que lo copian:
+  `build_debounce_admin`, `build_ia_atencion`, `build_mayor`, `build_mayor_alertas`, `build_mayor_noche`, `build_liberar_noche`
+  y `build_apertura_cierre`, y correr `test_horario.mjs` y `test_horario_eventual.mjs`.

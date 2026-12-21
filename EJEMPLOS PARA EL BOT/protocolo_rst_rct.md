@@ -235,7 +235,7 @@ Cada código de retiro (RST) tiene una vigencia establecida por la entidad banca
 - **Cobrado o no:** lo marca el cobrador con una **reacción** al mensaje (cualquier emoji menos la ❌ = cobrado; ❌ = no cobrado; quitar la reacción lo devuelve a pendiente). También se entiende un emoji (o la palabra "cobrado") escrito como respuesta que cita el RST.
 - **Se anula la alerta** si el RST quedó cobrado, o si el banco citó el mensaje con "verificar / corregir" o "se dañó" (el cliente ya manda uno nuevo, no tiene sentido avisar de un código que se reemplaza).
 - **❌ + "Verificar":** si el cobrador pone la ❌ **y** cita el mensaje con "Verificar" (en cualquier orden), manda el "Verificar": el bot le pide al cliente que corrija y envíe de nuevo (Caso A de la sección 3) y **no** avisa de vencimiento de ese código. Una ❌ sola, sin "Verificar" ni "se dañó", **sí** genera la alerta (no cobrado). Para escribirle al cliente, el bot tiene que haber publicado él mismo ese RST; si alguien lo pegó a mano en el grupo, el bot solo anula la alerta.
-- **Solo en horario de atención** (lunes a sábado 9:00–18:00, domingo 10:00–14:00). Si la alerta toca de noche y el código sigue vivo cuando abrimos, se avisa al abrir; si ya se venció, no se avisa.
+- **Solo en horario de atención** (ver sección 8). Si la alerta toca de noche y el código sigue vivo cuando abrimos, se avisa al abrir; si ya se venció, no se avisa.
 - **Bolivariano:** vence a las 9:00 pm del mismo día, así que avisa a las 8:00 pm. Si el código llegó cuando ya faltaba menos de 1 hora, avisa 10 minutos después.
 - **JEP:** a los **5 minutos** de recibido (el bot revisa cada 2 minutos, así que el aviso llega entre los 5 y los 7).
 - **Arranca en ensayo:** la alerta no se escribe en ningún banco; aparece como vista previa en el grupo de avisos ("🧪 ENSAYO — la alerta iría a PICHINCHA…"). Cuando Kelvin revise y dé su OK, se pasa a real.
@@ -245,7 +245,7 @@ Cada código de retiro (RST) tiene una vigencia establecida por la entidad banca
 
 ## 8. Fuera de horario: grupo COBRAR MAÑANA (regla de Kelvin, 24/11/2026)
 
-El horario de atención es de **lunes a sábado de 9:00 a 18:00** y el **domingo de 10:00 a 14:00** (hora de Ecuador). Las duraciones de cada código están en la tabla de la sección 7; aquí se explica qué hace el bot con un RST que llega **fuera de horario**.
+El horario de atención habitual es de **lunes a sábado de 9:00 a 18:30** y el **domingo de 10:00 a 15:00** (hora de Ecuador). En temporadas (como la navideña) manda el **horario eventual**. Los dos viven en `horario_jk.js`. Las duraciones de cada código están en la tabla de la sección 7; aquí se explica qué hace el bot con un RST que llega **fuera de horario**.
 
 ### En horario
 El bot publica el RST/RCT **directo en el grupo del banco** correspondiente.

@@ -646,26 +646,7 @@ const DIAS_ULTIMA_OPERACION = 7;
 const MARGEN_CUADRE = 0;
 const HORAS_CORREGIR = 12;
 const ahora = Date.now();
-// ===== HORARIO DE ATENCION (hora de Ecuador: UTC-5, sin horario de verano) =====
-// Lunes a sabado y domingo, como el workflow de apertura y cierre. Se cambia en build_v12.ps1
-// ($HORA_ABRE_SEMANA y compania), nunca aqui.
-const HORARIO_JK = { semana: [9, 18.5], domingo: [10, 14.5] }; // +30 min de gracia para procesar pedidos el mismo dia (6:30 pm / 2:30 pm)
-function horarioDe(ms){
-  const ec = new Date(ms - 5 * 3600000);
-  const dow = ec.getUTCDay();
-  const horas = ec.getUTCHours() + ec.getUTCMinutes() / 60;
-  const rango = (dow === 0) ? HORARIO_JK.domingo : HORARIO_JK.semana;
-  const abierto = horas >= rango[0] && horas < rango[1];
-  const medianoche = ms - (((ec.getUTCHours() * 60 + ec.getUTCMinutes()) * 60 + ec.getUTCSeconds()) * 1000 + ec.getUTCMilliseconds());
-  const esHoy = horas < rango[0];                      // de madrugada abre hoy; si ya cerro, manana
-  const dowAbre = esHoy ? dow : (dow + 1) % 7;
-  const horaAbre = (dowAbre === 0) ? HORARIO_JK.domingo[0] : HORARIO_JK.semana[0];
-  const proximaApertura = medianoche + (esHoy ? 0 : 86400000) + horaAbre * 3600000;
-  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-  const conDia = (dowAbre === 0 || (!esHoy && dowAbre === 1)) ? ' ' + DIAS[dowAbre] : '';
-  const hora = (horaAbre % 12 || 12) + ':00 ' + (horaAbre >= 12 ? 'pm' : 'am');
-  return { abierto, proximaApertura, cuandoAbre: (esHoy ? 'hoy' : 'mañana') + conDia + ' a partir de las ' + hora };
-}
+__HORARIO_JK__
 const hor = horarioDe(ahora);
 
 let base = {};
@@ -1882,9 +1863,26 @@ if ((!base.modo || base.modo === 'detal') && historial.length){
 }
 
 // ===== FUERA DE HORARIO: LO QUE EL AGENTE TIENE QUE SABER =====
+// Lo que contesta si preguntan por el horario: sale del horario de verdad (habitual o eventual), nunca escrito a mano en el prompt.
+const horarioAtencion = (() => {
+  const rangoTxt = r => 'de ' + horaJK(r[0]) + ' a ' + horaJK(r[1]);
+  const normal = h => 'lunes a sabado ' + rangoTxt(h.semana) + ' y domingo ' + rangoTxt(h.domingo);
+  const f = new Date(ahora - 5 * 3600000), hoy = f.toISOString().slice(0, 10);
+  const ev = diaJK(f).ev;
+  let t = normal(ev || HORARIO_JK) + '.';
+  if (ev){
+    const dia = x => new Date(x + 'T00:00:00Z');
+    const fechas = Object.keys(ev.fechas || {}).filter(x => x >= hoy).sort();
+    t = ev.nombre + ' (temporal): ' + t;
+    if (fechas.length) t += ' Fechas especiales: ' + fechas.map(x => fechaJK(dia(x)) + ' ' + (ev.fechas[x] ? rangoTxt(ev.fechas[x]) : 'CERRADO')).join('; ') + '.';
+    t += ' Desde el ' + fechaJK(new Date(dia(ev.hasta).getTime() + 86400000)) + ' vuelve el horario habitual: ' + normal(HORARIO_JK) + '.';
+  }
+  return t + (hor.noLabora ? ' HOY NO SE LABORA: abrimos ' + hor.cuandoAbre + '.' : ' Hoy atendemos ' + rangoTxt(hor.rango) + '.');
+})();
+const yaCerramos = hor.noLabora ? 'Hoy no estamos laborando 🕘' : 'Ya por hoy cerramos 🕘';
 const horarioTexto = hor.abierto ? '' : ('HORARIO: ahora estamos CERRADOS (abrimos ' + hor.cuandoAbre + '). Atiende igual, pero esto MANDA sobre las otras reglas y sobre los ejemplos de abajo: '
-  + 'si pregunta si seguimos trabajando, si estamos abiertos, si hay chance o si seguimos haciendo envios -> NUNCA digas "Sí, seguimos haciendo envíos" ni "Hola, sí"; responde: "Ya por hoy cerramos 🕘 Te puedo cotizar y recibir desde ahora, pero el envío sale ' + hor.cuandoAbre + ' 👍"; '
-  + 'si pide una cotizacion, COTIZALE NORMAL (con la herramienta, como siempre) y al final agrega una linea aparte: "Ya por hoy cerramos 🕘 Si deseas depositar desde ahora, el envío sale ' + hor.cuandoAbre + ' 👍"; '
+  + 'si pregunta si seguimos trabajando, si estamos abiertos, si hay chance o si seguimos haciendo envios -> NUNCA digas "Sí, seguimos haciendo envíos" ni "Hola, sí"; responde: "' + yaCerramos + ' Te puedo cotizar y recibir desde ahora, pero el envío sale ' + hor.cuandoAbre + ' 👍"; '
+  + 'si pide una cotizacion, COTIZALE NORMAL (con la herramienta, como siempre) y al final agrega una linea aparte: "' + yaCerramos + ' Si deseas depositar desde ahora, el envío sale ' + hor.cuandoAbre + ' 👍"; '
   + 'si pide la cuenta para depositar, dasela igual (la del dia) y agrega "El depósito se procesa ' + hor.cuandoAbre + ' 👍"; '
   + 'si es una queja o necesita un asesor: "Un asesor te contacta ' + hor.cuandoAbre + '".');
 
@@ -1896,6 +1894,7 @@ return [{ json: Object.assign({}, base, {
   abierto: hor.abierto,
   cuandoAbre: hor.cuandoAbre,
   horarioTexto,
+  horarioAtencion,
   accion,
   motivoAccion,
   reglaNombre,
@@ -1927,7 +1926,7 @@ return [{ json: Object.assign({}, base, {
     parameters = [ordered]@{
       value = '={{ $json.operacionNueva }}'
       expire = $true
-      ttl = 172800
+      ttl = 432000
       keyType = 'string'
       key = '={{ ''op:'' + $(''Cuando lo Llama el Bot'').first().json.jid }}'
       operation = 'set'
@@ -2548,7 +2547,7 @@ REGLAS:
 - LA CHARLA CORTA NO ES FUERA DE TEMA: "De verdad?", "En serio?", "Ah ok", "Jajaja", "Que bueno", "Uff" son reacciones a lo que venian hablando. Contesta corto y natural, como una persona, segun lo ultimo que se dijo (ej. "Sí, así es 👍"). A eso NUNCA le respondas "Solo remesas de JK.".
 - "NO ENTENDI" NO ES QUEJA (08/12): si el cliente dice "no entendí", "no entiendo", "cómo así", "¿qué?", "explícame" o algo parecido, NO lo mandes al asesor. Dile que eres el asistente automático de Cambios JK y que lo estás atendiendo de momento, y vuelve a explicarle tu último mensaje más corto y simple, en la misma respuesta. Ej.: "Disculpa 🙏 Soy el asistente automático de Cambios JK y te estoy atendiendo de momento. Te lo explico más simple: <lo último, en 1 línea>". Si de verdad no sabes qué responder, ahí sí: "Un asesor te contacta enseguida."
 - ¿ERES UN BOT? (10/12): si el cliente pregunta si eres un bot, chatbot, robot o una persona, responde corto: "Sí, soy el asistente automático de Cambios JK 👍". Si en el mismo mensaje pidió algo mas, contestale eso tambien. NO lo mandes al asesor.
-- HORARIO DE ATENCION (10/12; hora de Ecuador): lunes a sabado de 9:00 am a 6:00 pm y domingo de 10:00 am a 2:00 pm. {{ $node["Code in JavaScript"].json.diaSemanaEc === 0 ? 'Hoy es domingo: cerramos a las 2:00 pm.' : 'Hoy cerramos a las 6:00 pm.' }} Si pregunta a que hora abren o cierran, diselo en 1 linea (ej. "Hoy cerramos a las 6:00 pm 👍"). NO lo mandes al asesor.
+- HORARIO DE ATENCION (hora de Ecuador): {{ $('Revisar Operacion').first().json.horarioAtencion || '' }} Si pregunta a que hora abren o cierran, o si trabajan un dia, contestale en 1 linea SOLO con lo que pregunto, segun ese horario (ej. "Hoy cerramos a las <hora> 👍"). NO lo mandes al asesor.
 - Quejas o problema con un giro: "Un asesor te contacta enseguida."
 - Nunca pidas claves, cuentas ni documentos. No des consejo financiero.
 - Ver todas las tasas: {{ $node["Code in JavaScript"].json.appUrl }}
@@ -2574,7 +2573,7 @@ Ejemplos (cliente -> tu):
 - "Disculpa la demora" -> "Tranquilo, sin problema."
 - "Buenas tardes, esta trabajando con bolivares a Venezuela?" -> "Buenas tardes, sí 👍 ¿Cuánto vas a enviar?"
 - "Ya mismo le transfiero y le aviso" -> "Listo, estamos atentos 👍"
-- "A que hora cierran?" -> "Hoy cerramos a las 6:00 pm 👍" (el domingo, 2:00 pm)
+- "A que hora cierran?" -> "Hoy cerramos a las <hora de cierre de HOY, segun HORARIO DE ATENCION> 👍"
 - "Eres un bot?" -> "Sí, soy el asistente automático de Cambios JK 👍"
 - "De verdad?" / "En serio?" (sobre lo que le acabas de decir) -> "Sí, así es 👍"
 - "Me prestas 50?" -> "Solo remesas de JK."
@@ -3509,6 +3508,15 @@ $connections = [ordered]@{
         }
       )
     )
+  }
+}
+
+# ===================== HORARIO (habitual y eventual, de horario_jk.js) =====================
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
+foreach($n in $nodes){
+  if($n.name -eq 'Revisar Operacion'){
+    if(-not $n.parameters.jsCode.Contains('__HORARIO_JK__')){ throw 'Falta __HORARIO_JK__ en Revisar Operacion' }
+    $n.parameters.jsCode = $n.parameters.jsCode.Replace('__HORARIO_JK__', $horarioJs)
   }
 }
 

@@ -8,7 +8,7 @@ const _getConn = (conns, n) => {
 };
 // Prueba de la Entrega 3: el bot fuera de horario.
 //
-// Horario (hora de Ecuador): lunes a sabado 9:00 a 18:30, domingo 10:00 a 14:30 (30 min de gracia desde el 14/12).
+// Horario (hora de Ecuador): lunes a sabado 9:00 a 18:30, domingo 10:00 a 15:00 (Kelvin, 21/12). El eventual: test_horario_eventual.mjs.
 // Fuera de horario el bot atiende igual, pero:
 //   - una operacion completa (captura + cuenta) NO se pasa a transferir: queda 'en_espera' en
 //     Supabase (una fila por cuenta) y al cliente se le dice "Recibido ✅ Se procesa mañana..."
@@ -77,7 +77,8 @@ for (const [fecha, hora, abierto, cuando] of [
   ['2026-11-22', '10:00', true, 'mañana lunes a partir de las 9:00 am'],
   ['2026-11-22', '13:59', true, 'mañana lunes a partir de las 9:00 am'],
   ['2026-11-22', '14:00', true, 'mañana lunes a partir de las 9:00 am'],
-  ['2026-11-22', '14:30', false, 'mañana lunes a partir de las 9:00 am'],
+  ['2026-11-22', '14:59', true, 'mañana lunes a partir de las 9:00 am'],
+  ['2026-11-22', '15:00', false, 'mañana lunes a partir de las 9:00 am'],
   ['2026-11-23', '01:00', false, 'hoy a partir de las 9:00 am']]) {
   reloj = ec(fecha, hora);
   const r = revisar(['hola']);
