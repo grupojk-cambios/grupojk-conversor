@@ -267,7 +267,7 @@ console.log('=== 5) FUERA DE HORARIO: COBRAR MAÑANA (y "cobrar hoy" para los qu
     chk(b && DEST_DE(b.jid) === 'COBRAR MAÑANA' && !/COBRAR HOY/.test(b.texto) && x.envios[0].estado_fila === 'en_cobrar_manana', banco + ' de noche: COBRAR MAÑANA SIN aviso (dura 24 h; el bot lo pasa al abrir)', '-> ' + (b && DEST_DE(b.jid)) + ' / ' + (x.envios[0] || {}).estado_fila);
   }
   const dom = bancos(real(una('Pichincha'), { hora: DOMINGO_TARDE }))[0];
-  chk(dom && DEST_DE(dom.jid) === 'COBRAR MAÑANA', 'el domingo despues de las 2 pm tambien es fuera de horario', '-> ' + (dom && DEST_DE(dom.jid)));
+  chk(dom && DEST_DE(dom.jid) === 'COBRAR MAÑANA', 'el domingo despues de las 3 pm tambien es fuera de horario', '-> ' + (dom && DEST_DE(dom.jid)));
   // Kelvin, 10/12: los RST/RCT van a SU banco hasta las 6:30 pm (lunes a sabado); despues, COBRAR MAÑANA como siempre
   for (const [h, banco, esperado, txt] of [['2026-11-24T23:15:00Z', 'Pichincha', 'PICHINCHA', 'martes 6:15 pm'], ['2026-11-24T23:29:00Z', 'Guayaquil', 'GUAYAQUIL', 'martes 6:29 pm'],
                                            ['2026-11-24T23:31:00Z', 'Pichincha', 'COBRAR MAÑANA', 'martes 6:31 pm'], ['2026-11-24T22:59:00Z', 'Pichincha', 'PICHINCHA', 'martes 5:59 pm']]){
@@ -277,8 +277,8 @@ console.log('=== 5) FUERA DE HORARIO: COBRAR MAÑANA (y "cobrar hoy" para los qu
   // Kelvin, 20/12: el horario del mayor es el mismo del detal; el domingo tambien va al banco hasta las 2:30 pm
   const domExtra = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:15:00Z' }))[0];   // domingo 2:15 pm
   chk(domExtra && DEST_DE(domExtra.jid) === 'PICHINCHA', 'el domingo 2:15 pm va a su banco (cierra 2:30 pm, igual que el detal)', '-> ' + (domExtra && DEST_DE(domExtra.jid)));
-  const domTarde = bancos(real(una('Pichincha'), { hora: '2026-11-29T19:31:00Z' }))[0];   // domingo 2:31 pm
-  chk(domTarde && DEST_DE(domTarde.jid) === 'COBRAR MAÑANA', 'el domingo 2:31 pm -> COBRAR MAÑANA', '-> ' + (domTarde && DEST_DE(domTarde.jid)));
+  const domTarde = bancos(real(una('Pichincha'), { hora: '2026-11-29T20:01:00Z' }))[0];   // domingo 3:01 pm
+  chk(domTarde && DEST_DE(domTarde.jid) === 'COBRAR MAÑANA', 'el domingo 3:01 pm -> COBRAR MAÑANA', '-> ' + (domTarde && DEST_DE(domTarde.jid)));
   const sinCobrar = real(una('Pichincha'), { hora: CERRADO, destinos: DESTINOS.filter(d => d.nombre !== 'COBRAR MAÑANA') });
   chk(bancos(sinCobrar).length === 0 && sinCobrar.envios.some(e => e.jid === AVISOS && /NO se publicó \(no encuentro el grupo COBRAR MAÑANA\)/.test(e.texto)), 'si COBRAR MAÑANA no esta en la tabla: NO publica y avisa en avisos', '-> ' + sinCobrar.envios.map(e => e.etapa));
   const mezcla = real(['Pichincha Tlf 0990000004 clave 5478 Monto 200$', 'Guayaquil Tlf 0990000005 C1: 2403 C2: 2790 Monto 500$'].join(SALTO), { hora: CERRADO });
@@ -433,7 +433,7 @@ console.log('=== 11) EL WORKFLOW DE LA MAÑANA: pasa de COBRAR MAÑANA a su banc
   const mapa = new Function('$input', '$', codN('Armar Mapa'))({ all: () => [{ json: { key: { id: '3EB0AAA1' } } }, { json: { error: { message: 'x' } } }] }, () => ({ itemMatching: i => ({ json: x[i] }) })).map(i => i.json);
   chk(mapa.length === 1 && mapa[0].clave === 'mayorPub:3EB0AAA1' && JSON.parse(mapa[0].valor).fila_id === 1, 'el mapa se guarda solo de lo que salio bien');
   const cron = nodo(noche, 'Cada Mañana').parameters.rule.interval.map(i => i.expression);
-  chk(cron.includes('0 5 9 * * 1-6') && cron.includes('0 5 10 * * 0'), 'se dispara a las 9:05 de lunes a sabado y a las 10:05 el domingo', '-> ' + cron);
+  chk(cron.length === 1 && cron[0] === '0 5,35 6-13 * * *', 'revisa cada media hora (la hora exacta la decide "Toca Abrir?", ver test_horario_eventual.mjs)', '-> ' + cron);
   const filtro = nodo(noche, 'Leer RST en Espera').parameters.filterString;
   chk(/estado=eq\.en_cobrar_manana/.test(filtro), 'solo lee lo que esta "en_cobrar_manana"', '-> ' + filtro);
   const envia = noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name);

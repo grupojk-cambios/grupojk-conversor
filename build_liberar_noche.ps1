@@ -2,7 +2,7 @@
 # ============================================================================
 #  WORKFLOW "Liberar operaciones de la noche"  (Cambios JK)
 # ============================================================================
-#  Lunes a sabado 9:05 y domingo 10:05 (hora de Ecuador).
+#  5 minutos despues de abrir (horario_jk.js; normal: lunes a sabado 9:05 y domingo 10:05, hora de Ecuador).
 #
 #  De noche el bot de WhatsApp atiende, pero las operaciones completas (captura +
 #  cuenta) NO las pasa a transferir: las deja en Supabase (transacciones_detal_por_whatsapp)
@@ -47,6 +47,11 @@ $evolution = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution a
 $redisCred = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
 $supaCred  = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambios JK' } }
 $jsonHeader = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }
+
+# ===================== CODIGO: TOCA ABRIR? =====================
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
+# En las pruebas (-Prueba / -SoloNumero) no se mira la hora.
+$tocaCode = $(if ($Prueba -or $SoloNumero) { 'return [{ json: { abre: true } }];' } else { $tocaAbrirJs })
 
 # ===================== CODIGO: AGRUPAR OPERACIONES =====================
 $agruparCode = @'
@@ -118,7 +123,7 @@ return separadas.map((f, i) => ({ json: { filaId: f.filaId, estado: 'en_proceso'
 
 $nota = @'
 ## Liberar operaciones de la noche
-**Lunes a sábado 9:05 y domingo 10:05** (hora de Ecuador).
+**5 minutos después de abrir** (normal: lunes a sábado 9:05 y domingo 10:05, hora de Ecuador). El reloj corre cada media hora y "Toca Abrir?" mira el horario del día, también el eventual: un día cerrado no se publica nada.
 
 De noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:
 1. publica la captura y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)
@@ -139,8 +144,12 @@ $nodes = @(
     id = 'b1c2d3e4-0000-4a00-8a00-liberar00000'; name = 'Nota'; type = 'n8n-nodes-base.stickyNote'; typeVersion = 1; position = @(-40,-120)
   },
   [ordered]@{
-    parameters = @{ rule = @{ interval = @( @{ field = 'cronExpression'; expression = '0 5 9 * * 1-6' }, @{ field = 'cronExpression'; expression = '0 5 10 * * 0' } ) } }
+    parameters = @{ rule = @{ interval = @( ,@{ field = 'cronExpression'; expression = $cronAlAbrir } ) } }
     id = 'b1c2d3e4-0001-4a00-8a00-liberar00001'; name = 'Cada Mañana'; type = 'n8n-nodes-base.scheduleTrigger'; typeVersion = 1.1; position = @(0,300)
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $tocaCode }
+    id = 'b1c2d3e4-0015-4a00-8a00-liberar00015'; name = 'Toca Abrir?'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0,480)
   },
   [ordered]@{
     # Las filas en espera, la mas vieja primero. Si Supabase falla, no se publica nada (se reintenta
@@ -213,7 +222,8 @@ $nodes = @(
 )
 
 $connections = [ordered]@{
-  'Cada Mañana'                     = @{ main = @( ,@( @{ node='Leer Grupos de Pais'; type='main'; index=0 } ) ) }
+  'Cada Mañana'                     = @{ main = @( ,@( @{ node='Toca Abrir?'; type='main'; index=0 } ) ) }
+  'Toca Abrir?'                     = @{ main = @( ,@( @{ node='Leer Grupos de Pais'; type='main'; index=0 } ) ) }
   'Leer Grupos de Pais'             = @{ main = @( ,@( @{ node='Leer Operaciones en Espera'; type='main'; index=0 } ) ) }
   'Leer Operaciones en Espera'      = @{ main = @( ,@( @{ node='Agrupar Operaciones'; type='main'; index=0 } ) ) }
   'Agrupar Operaciones'             = @{ main = @( ,@( @{ node='Una por Una'; type='main'; index=0 } ) ) }

@@ -730,7 +730,7 @@ console.log('=== 6) COMO QUEDA CABLEADO ===');
   chk(/notaIA/.test(txt) && /Huella/.test(txt), 'el agente recibe la nota y no ve la huella');
   chk(/ESTADO DE LA OPERACION/.test(nodo('AI Agent').parameters.options.systemMessage), 'el prompt explica la nota');
   chk(/idImagen/.test(nodo('Re-descargar Imagen').parameters.jsonBody), 'se baja la foto de la captura, no la ultima imagen');
-  chk(nodo('Redis Guardar Operacion').parameters.ttl === 172800, 'lo pendiente vive en Redis 48 h', '-> ' + nodo('Redis Guardar Operacion').parameters.ttl);
+  chk(nodo('Redis Guardar Operacion').parameters.ttl === 432000, 'lo pendiente vive en Redis 5 dias (aguanta un cierre largo, como fin de año)', '-> ' + nodo('Redis Guardar Operacion').parameters.ttl);
 }
 
 console.log('');

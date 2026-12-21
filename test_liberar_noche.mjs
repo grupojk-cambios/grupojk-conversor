@@ -132,12 +132,12 @@ console.log('');
 console.log('=== 3) Horario, conexiones y seguridad ===');
 {
   const cron = nodo('Cada Mañana').parameters.rule.interval.map(i => i.expression).join(' | ');
-  chk(cron === '0 5 9 * * 1-6 | 0 5 10 * * 0', 'lunes a sabado 9:05 y domingo 10:05', '-> ' + cron);
+  chk(cron === '0 5,35 6-13 * * *', 'revisa cada media hora (la hora exacta la decide "Toca Abrir?", ver test_horario_eventual.mjs)', '-> ' + cron);
   chk(wf.settings.timezone === 'America/Guayaquil', 'hora de Ecuador');
   const sale = (n, i) => ((((wf.connections[n] || {}).main || [])[i || 0]) || []).map(c => _strip(c.node)).join();
   chk(sale('Una por Una', 0) === '' && sale('Una por Una', 1) === 'Bajar Captura', 'una operacion por vuelta');
   chk(sale('Marcar En Proceso') === 'Una por Una', 'al terminar una, vuelve por la siguiente');
-  const orden = ['Cada Mañana', 'Leer Grupos de Pais', 'Leer Operaciones en Espera', 'Agrupar Operaciones'];
+  const orden = ['Cada Mañana', 'Toca Abrir?', 'Leer Grupos de Pais', 'Leer Operaciones en Espera', 'Agrupar Operaciones'];
   chk(sale(orden[0]) === orden[1] && sale(orden[1]) === orden[2] && sale(orden[2]) === orden[3], 'lee los grupos, las filas de Supabase y agrupa');
   chk(nodo('Leer Grupos de Pais').executeOnce === true && nodo('Leer Operaciones en Espera').executeOnce === true, 'cada lectura una sola vez');
   chk(nodo('Leer Grupos de Pais').onError === 'continueRegularOutput', 'si no lee los grupos: todo a transferir, como antes');

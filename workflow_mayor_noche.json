@@ -4,7 +4,7 @@
                   {
                       "parameters":  {
                                          "color":  4,
-                                         "content":  "## Mayor: pasar RST al abrir (FASE 2)\nLos RST que llegaron **fuera de horario** esperan en el grupo **COBRAR MAÑANA**.\n\n- Los de **Guayaquil y Produbanco** (el codigo dura 24 horas): este workflow los pasa a su grupo del banco cuando abre (lunes a sabado 9:05, domingo 10:05).\n- Los de **Pichincha, Pacifico, Bolivariano, Solidario, Austro...** se vencen el mismo dia: llevan \"cobrar hoy\" y se quedan en COBRAR MAÑANA (no pasan por aqui).\n- **JEP**: su codigo dura 15 minutos, asi que de noche solo se le avisa al cliente cuando abrimos; aqui se le **pide al cobrador** (en el grupo de JEP) que vaya a un cajero y avise. El RST lo manda el cliente despues.\n- Un RST de mas de 36 horas ya no se pasa: se avisa en el grupo de avisos.\n- Cada RST de 24 horas que llega a su banco se anota para las **alertas de vencimiento** (tabla `vigilancia_rst_mayor`).\n\nSolo trabaja en **modo real**. Se crea INACTIVO: se activa a mano cuando el mayor pase a modo real. Se genera con `build_mayor_noche.ps1`.",
+                                         "content":  "## Mayor: pasar RST al abrir (FASE 2)\nLos RST que llegaron **fuera de horario** esperan en el grupo **COBRAR MAÑANA**.\n\n- Los de **Guayaquil y Produbanco** (el codigo dura 24 horas): este workflow los pasa a su grupo del banco 5 minutos despues de abrir (normal: lunes a sabado 9:05, domingo 10:05; sigue tambien el horario eventual, y un dia cerrado no pasa nada).\n- Los de **Pichincha, Pacifico, Bolivariano, Solidario, Austro...** se vencen el mismo dia: llevan \"cobrar hoy\" y se quedan en COBRAR MAÑANA (no pasan por aqui).\n- **JEP**: su codigo dura 15 minutos, asi que de noche solo se le avisa al cliente cuando abrimos; aqui se le **pide al cobrador** (en el grupo de JEP) que vaya a un cajero y avise. El RST lo manda el cliente despues.\n- Un RST de mas de 36 horas ya no se pasa: se avisa en el grupo de avisos.\n- Cada RST de 24 horas que llega a su banco se anota para las **alertas de vencimiento** (tabla `vigilancia_rst_mayor`).\n\nSolo trabaja en **modo real**. Se crea INACTIVO: se activa a mano cuando el mayor pase a modo real. Se genera con `build_mayor_noche.ps1`.",
                                          "width":  520,
                                          "height":  440
                                      },
@@ -22,11 +22,7 @@
                                          "rule":  {
                                                       "interval":  [
                                                                        {
-                                                                           "expression":  "0 5 9 * * 1-6",
-                                                                           "field":  "cronExpression"
-                                                                       },
-                                                                       {
-                                                                           "expression":  "0 5 10 * * 0",
+                                                                           "expression":  "0 5,35 6-13 * * *",
                                                                            "field":  "cronExpression"
                                                                        }
                                                                    ]
@@ -39,6 +35,19 @@
                       "position":  [
                                        0,
                                        300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== HORARIO DE ATENCION (hora de Ecuador: UTC-5, sin horario de verano) =====\n// UNICO sitio donde se cambian las horas: horario_jk.js. Todos los workflows copian este bloque al construirse.\n// Las horas van en numero: 9 = 9:00 am, 18.5 = 6:30 pm, 19.5 = 7:30 pm (solo horas en punto o y media).\nconst HORARIO_JK = { semana: [9, 18.5], domingo: [10, 15] };   // el HABITUAL: lunes a sabado, y domingo\n// ----- HORARIO EVENTUAL (Kelvin, 21/12) -----\n// Horarios de temporada que mandan sobre el habitual entre \u0027desde\u0027 y \u0027hasta\u0027 (los dos dias incluidos).\n//   activo: true = encendido, false = apagado.   fechas: dias especiales ([abre, cierra], o null = CERRADO todo el dia).\n// Para otra temporada: copiar un bloque { ... }, cambiarle nombre, fechas y horas. Al pasar \u0027hasta\u0027 vuelve solo el habitual.\nconst HORARIOS_EVENTUALES = [\n  { nombre: \u0027HORARIO NAVIDEÑO\u0027, activo: true, desde: \u00272026-12-01\u0027, hasta: \u00272027-01-03\u0027,\n    semana: [9, 19.5], domingo: [10, 17],\n    fechas: { \u00272026-12-24\u0027: [9, 16], \u00272026-12-25\u0027: null, \u00272026-12-31\u0027: [9, 16],\n              \u00272027-01-01\u0027: null, \u00272027-01-02\u0027: null, \u00272027-01-03\u0027: null } }\n];\nconst DIAS_JK = [\u0027domingo\u0027, \u0027lunes\u0027, \u0027martes\u0027, \u0027miércoles\u0027, \u0027jueves\u0027, \u0027viernes\u0027, \u0027sábado\u0027];\nconst MESES_JK = [\u0027enero\u0027, \u0027febrero\u0027, \u0027marzo\u0027, \u0027abril\u0027, \u0027mayo\u0027, \u0027junio\u0027, \u0027julio\u0027, \u0027agosto\u0027, \u0027septiembre\u0027, \u0027octubre\u0027, \u0027noviembre\u0027, \u0027diciembre\u0027];\nconst horaJK = h =\u003e (Math.floor(h) % 12 || 12) + (h % 1 ? \u0027:30 \u0027 : \u0027:00 \u0027) + (h \u003e= 12 ? \u0027pm\u0027 : \u0027am\u0027);\nconst fechaJK = d =\u003e DIAS_JK[d.getUTCDay()] + \u0027 \u0027 + d.getUTCDate() + \u0027 de \u0027 + MESES_JK[d.getUTCMonth()];\n// El dia de Ecuador de \u0027ec\u0027 (hora de Ecuador puesta como UTC): su horario eventual (si hay) y su rango (null = cerrado todo el dia).\nfunction diaJK(ec){\n  const f = ec.toISOString().slice(0, 10);\n  const ev = HORARIOS_EVENTUALES.find(e =\u003e e.activo \u0026\u0026 f \u003e= e.desde \u0026\u0026 f \u003c= e.hasta) || null;\n  const especial = Boolean(ev \u0026\u0026 ev.fechas \u0026\u0026 Object.prototype.hasOwnProperty.call(ev.fechas, f));\n  const h = ev || HORARIO_JK;\n  return { ev, especial, rango: especial ? ev.fechas[f] : (ec.getUTCDay() === 0 ? h.domingo : h.semana) };\n}\nfunction horarioDe(ms){\n  const DIA = 86400000;\n  const ec = new Date(ms - 5 * 3600000);\n  const horas = ec.getUTCHours() + ec.getUTCMinutes() / 60;\n  const cero = Math.floor(ec.getTime() / DIA) * DIA;   // las 00:00 de hoy en Ecuador (puesta como UTC)\n  const rango = diaJK(ec).rango;\n  const abierto = Boolean(rango) \u0026\u0026 horas \u003e= rango[0] \u0026\u0026 horas \u003c rango[1];\n  // De madrugada abre hoy; si ya cerro (o hoy no se labora), el proximo dia que SI se labora.\n  let n = (rango \u0026\u0026 horas \u003c rango[0]) ? 0 : 1;\n  while (n \u003c 60 \u0026\u0026 !diaJK(new Date(cero + n * DIA)).rango) n++;\n  const abre = new Date(cero + n * DIA);\n  const horaAbre = (diaJK(abre).rango || HORARIO_JK.semana)[0];\n  const dowAbre = abre.getUTCDay();\n  const conDia = (dowAbre === 0 || (n === 1 \u0026\u0026 dowAbre === 1)) ? \u0027 \u0027 + DIAS_JK[dowAbre] : \u0027\u0027;\n  const cuando = n === 0 ? \u0027hoy\u0027 + conDia : (n === 1 ? \u0027mañana\u0027 + conDia : \u0027el \u0027 + fechaJK(abre));\n  return { abierto, rango, noLabora: !rango, diasParaAbrir: n, proximaApertura: cero + n * DIA + horaAbre * 3600000 + 5 * 3600000,\n           cuandoAbre: cuando + \u0027 a partir de las \u0027 + horaJK(horaAbre) };\n}\n// Solo sigue si ACABAMOS de abrir (en los ultimos 30 minutos). Un dia cerrado no sigue nunca.\n// Si Kelvin lo ejecuta a mano en n8n (\"Execute workflow\"), sigue siempre.\nlet aMano = false;\ntry { aMano = $execution.mode === \u0027test\u0027; } catch(e){}\nconst ecAhora = new Date(Date.now() - 5 * 3600000);\nconst horasAhora = ecAhora.getUTCHours() + ecAhora.getUTCMinutes() / 60;\nconst rangoHoy = horarioDe(Date.now()).rango;\nconst acabaDeAbrir = Boolean(rangoHoy) \u0026\u0026 horasAhora \u003e= rangoHoy[0] \u0026\u0026 horasAhora \u003c rangoHoy[0] + 0.5;\nreturn (aMano || acabaDeAbrir) ? [{ json: { abre: true } }] : [];"
+                                     },
+                      "id":  "d2e3f4a5-0011-4c00-8c00-mayornoche11",
+                      "name":  "Toca Abrir?",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       0,
+                                       480
                                    ]
                   },
                   {
@@ -281,7 +290,7 @@
                                             "main":  [
                                                          [
                                                              {
-                                                                 "node":  "Leer RST en Espera",
+                                                                 "node":  "Toca Abrir?",
                                                                  "type":  "main",
                                                                  "index":  0
                                                              }
@@ -363,7 +372,18 @@
                                                                   }
                                                               ]
                                                           ]
-                                             }
+                                             },
+                        "Toca Abrir?":  {
+                                            "main":  [
+                                                         [
+                                                             {
+                                                                 "type":  "main",
+                                                                 "index":  0,
+                                                                 "node":  "Leer RST en Espera"
+                                                             }
+                                                         ]
+                                                     ]
+                                        }
                     },
     "settings":  {
                      "executionOrder":  "v1",

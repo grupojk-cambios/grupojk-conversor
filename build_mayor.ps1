@@ -1354,8 +1354,8 @@ try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (
 // El grupo donde el equipo verifica los pagos de los clientes (08/12): "Captures USDT" en la tabla grupos_mayor.
 const CAPTURES = (() => { const k = Object.keys(destinos).find(n => /\bcaptur/.test(n)); return k ? { jid: destinos[k], nombre: 'Captures USDT' } : null; })();
 const abierto = horarioDe(Date.now()).abierto;
-// Kelvin, 10/12: los RST/RCT ("recibir abonos") van a SU banco hasta las 6:30 pm; despues, a COBRAR MAÑANA con la regla de siempre.
-// Desde el 20/12 el horario del mayor es el MISMO del detal (6:30 pm lunes a sabado y 2:30 pm domingo, ya con los 30 min de gracia),
+// Kelvin, 10/12: los RST/RCT ("recibir abonos") van a SU banco hasta la hora de cierre (horario_jk.js); despues, a COBRAR MAÑANA con la regla de siempre.
+// Desde el 20/12 el horario del mayor es el MISMO del detal (horario_jk.js, habitual o eventual),
 // asi que los abonos siguen el horario tal cual (antes se le sumaban aqui 30 min al cierre de las 6:00 pm).
 const abiertoAbonos = abierto;
 const nombre = String(fila.cliente_nombre || 'Cliente');
@@ -2537,7 +2537,7 @@ else if (grupo.tipo === 'cliente'){
     if (rep && !corrige){ const ahoraMsg = Date.parse(fila.fecha_mensaje) || Date.now(); repetidos.push({ reg, min: rep.ts ? Math.max(1, Math.round((ahoraMsg - rep.ts) / 60000)) : 0 }); continue; }
     const dueno = GRUPO_DEL_BANCO[k];
     const conPermisoJep = (k === 'jep' && reg.tipo === 'rst' && enCajero);     // el cobrador ya esta ahi: va directo a JEP, sea la hora que sea
-    const enBanco = abiertoAbonos || conPermisoJep;                             // en el grupo del banco (y no en COBRAR MAÑANA), hasta las 6:30 pm
+    const enBanco = abiertoAbonos || conPermisoJep;                             // en el grupo del banco (y no en COBRAR MAÑANA), hasta la hora de cierre
     const destinoClave = enBanco ? dueno : GRUPO_COBRAR_MANANA;
     const jid = destinoClave ? destinos[destinoClave] : null;
     if (!dueno || (real && !jid)){ sinGrupo.push({ reg, donde: !dueno ? 'ese banco no tiene grupo' : ('no encuentro el grupo ' + NOMBRE_GRUPO(destinoClave)) }); continue; }

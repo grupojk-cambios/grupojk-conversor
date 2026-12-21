@@ -97,7 +97,7 @@ $nota = @'
 ## Mayor: pasar RST al abrir (FASE 2)
 Los RST que llegaron **fuera de horario** esperan en el grupo **COBRAR MAÑANA**.
 
-- Los de **Guayaquil y Produbanco** (el codigo dura 24 horas): este workflow los pasa a su grupo del banco cuando abre (lunes a sabado 9:05, domingo 10:05).
+- Los de **Guayaquil y Produbanco** (el codigo dura 24 horas): este workflow los pasa a su grupo del banco 5 minutos despues de abrir (normal: lunes a sabado 9:05, domingo 10:05; sigue tambien el horario eventual, y un dia cerrado no pasa nada).
 - Los de **Pichincha, Pacifico, Bolivariano, Solidario, Austro...** se vencen el mismo dia: llevan "cobrar hoy" y se quedan en COBRAR MAÑANA (no pasan por aqui).
 - **JEP**: su codigo dura 15 minutos, asi que de noche solo se le avisa al cliente cuando abrimos; aqui se le **pide al cobrador** (en el grupo de JEP) que vaya a un cajero y avise. El RST lo manda el cliente despues.
 - Un RST de mas de 36 horas ya no se pasa: se avisa en el grupo de avisos.
@@ -112,8 +112,12 @@ $nodes = @(
     id = 'd2e3f4a5-0000-4c00-8c00-mayornoche00'; name = 'Nota'; type = 'n8n-nodes-base.stickyNote'; typeVersion = 1; position = @(-40,-120)
   },
   [ordered]@{
-    parameters = @{ rule = @{ interval = @( @{ field = 'cronExpression'; expression = '0 5 9 * * 1-6' }, @{ field = 'cronExpression'; expression = '0 5 10 * * 0' } ) } }
+    parameters = @{ rule = @{ interval = @( ,@{ field = 'cronExpression'; expression = $cronAlAbrir } ) } }
     id = 'd2e3f4a5-0001-4c00-8c00-mayornoche01'; name = 'Cada Mañana'; type = 'n8n-nodes-base.scheduleTrigger'; typeVersion = 1.1; position = @(0,300)
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $tocaAbrirJs }
+    id = 'd2e3f4a5-0011-4c00-8c00-mayornoche11'; name = 'Toca Abrir?'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0,480)
   },
   [ordered]@{
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $true; filterType = 'string'; filterString = 'estado=eq.en_cobrar_manana&order=creado.asc' }
@@ -173,7 +177,8 @@ $nodes = @(
 )
 
 $connections = [ordered]@{
-  'Cada Mañana'         = @{ main = @( ,@( @{ node='Leer RST en Espera'; type='main'; index=0 } ) ) }
+  'Cada Mañana'         = @{ main = @( ,@( @{ node='Toca Abrir?'; type='main'; index=0 } ) ) }
+  'Toca Abrir?'         = @{ main = @( ,@( @{ node='Leer RST en Espera'; type='main'; index=0 } ) ) }
   'Leer RST en Espera'  = @{ main = @( ,@( @{ node='Leer Grupos Destino'; type='main'; index=0 } ) ) }
   'Leer Grupos Destino' = @{ main = @( ,@( @{ node='Armar Envios'; type='main'; index=0 } ) ) }
   'Armar Envios'        = @{ main = @( ,@( @{ node='Enviar al Banco'; type='main'; index=0 } ) ) }
