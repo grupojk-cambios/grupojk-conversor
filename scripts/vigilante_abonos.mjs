@@ -147,8 +147,15 @@ for (const e of nuevas) {
     let foto = null;
     try { const j = salida(rd, 'Leer Pago')[0]; foto = JSON.parse(String(j.content || j.text || '').replace(/```json/gi, '').replace(/```/g, '').trim()); } catch (er) { foto = null; }
     const fueAFoto = corrio(rd, 'Descargar Foto');
+    // (Kelvin, 21/12) la foto de un retiro que ya mandó escrito (mismo banco y monto, últimas 2 h) no es un abono: el bot no la anota a propósito
+    const bancoEc = b => (String(b || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/pichincha|guayaquil|produbanco|pacifico|bolivariano|solidario|\bjep\b|austro|internacional/) || [])[0] || '';
+    const msFoto = Date.parse(fila.fecha_mensaje) || ms;
+    const esDelRetiro = !!foto && !!bancoEc(foto.banco) && (salida(rd, 'Retiros Recientes') || []).some(r => r && r.id && r.mensaje_id !== fila.mensaje_id && r.estado !== 'anulado'
+      && (fila.autor_numero ? String(r.autor_numero || '') === String(fila.autor_numero) : r.autor_rol === fila.autor_rol)
+      && msFoto - Date.parse(r.fecha_mensaje) <= 2 * 3600000 && msFoto - Date.parse(r.fecha_mensaje) >= -1000
+      && ((r.datos || {}).registros || []).some(x => (x.tipo === 'rst' || x.tipo === 'rct') && bancoEc(x.banco) === bancoEc(foto.banco) && Math.abs(Number(x.monto_usd) - Number(foto.monto)) < 0.01));
     if (fueAFoto && !corrio(rd, 'Leer Pago') && !yaAviso) add('foto:' + e.id, '⚠️ Foto de un cliente que no se pudo leer (no pasó por "Leer Pago") — ' + donde);
-    else if (foto && (foto.tipo === 'comprobante' || foto.tipo === 'rst') && Number(foto.monto) > 0 && !pagos.length && !yaAviso)
+    else if (foto && (foto.tipo === 'comprobante' || foto.tipo === 'rst') && Number(foto.monto) > 0 && !pagos.length && !yaAviso && !esDelRetiro && !(foto.tipo === 'rst' && /envíelo todo escrito/.test(textos)))   // (21/12) un RST en foto: el bot ya lo pidió escrito
       add('foto:' + e.id, '⚠️ Foto de PAGO de ' + foto.monto + ' ' + (foto.moneda || '') + (foto.banco ? ' (' + foto.banco + ')' : '') + ' que NO se anotó en su saldo — ' + donde);
     else if (fueAFoto && corrio(rd, 'Leer Pago') && !foto && !yaAviso) add('foto:' + e.id, '⚠️ La IA no pudo leer la foto de un cliente (¿era un pago?) — ' + donde);
     if (VERBOSO) console.log(e.id, hhmm(ms), 'FOTO', grupo.nombre, 'descargo=' + fueAFoto, 'leyo=' + JSON.stringify(foto), 'pagos=' + pagos.length, 'aviso=' + yaAviso);

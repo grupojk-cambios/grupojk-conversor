@@ -144,7 +144,7 @@ function clasificar(envios) {
   const t = envios.map(e => String(e.texto || ''));
   if (envios.some(e => e.etapa === 'error')) return 'ERROR en el codigo';
   if (t.some(x => /llegó otra vez un/.test(x))) return 'repetido: no se publicaria dos veces (aviso en avisos)';
-  if (envios.some(e => e.etapa === 'aviso')) return 'aviso: banco sin grupo';
+  if (envios.some(e => e.etapa === 'aviso') && !envios.some(e => e.mapa)) return 'aviso: banco sin grupo';   // (21/12: un retiro publicado puede traer ademas un aviso)
   if (t.some(x => /^🏧 Cobrador/.test(x))) return 'JEP: pedido al cobrador';
   if (t.some(x => /^Te avisamos cuando el cobrador|^Ya avisamos/.test(x))) return 'JEP: pedido al cobrador';
   if (envios.some(e => e.etapa === 'banco')) return envios.some(e => /COBRAR MAÑANA/.test(nombreDe(e.jid))) ? 'se publicaria en COBRAR MAÑANA (fuera de horario)' : 'se publicaria en su banco';
@@ -316,12 +316,21 @@ const enCaptures = new Map();             // huella -> minuto en que el equipo l
 if (gCapt) for (const m of porGrupo.get(gCapt.grupo_jid) || []) { if (String(m.key.id).startsWith('3EB0') && m.key.fromMe) continue; const h = huellaDe(m); if (h && !enCaptures.has(h)) enCaptures.set(h, Number(m.messageTimestamp) * 1000); }
 // (15/12) Solo fotos de verdad (con huella): el "álbum" de WhatsApp manda un mensaje extra sin foto que se contaba como otra foto
 // (la de Yexy 14:01 salió como "el bot sí y el equipo no", y el equipo sí la había pasado).
+// (21/12, Kelvin) Lo que el bot subió DE VERDAD a Captures (en real ya no salen vistas previas): la misma huella, o el nombre del
+// cliente en el pie hasta 5 min después de su foto. Cada foto del bot cuenta una sola vez.
+const subidasBot = botMsgs.filter(b => /captur/i.test(b.grupo.nombre) && (b.m.message || {}).imageMessage).map(b => ({ ts: Number(b.m.messageTimestamp) * 1000, h: huellaDe(b.m), pie: quitar(b.m.message.imageMessage.caption || ''), usada: false }));
+const subioElBot = (h, nom, ts) => {
+  const s = subidasBot.find(s => !s.usada && h && s.h === h) || subidasBot.find(s => !s.usada && nom && s.pie.trim() === nom.trim() && s.ts >= ts - 60000 && s.ts - ts <= 5 * 60000);
+  if (s) s.usada = true;
+  return !!s;
+};
 const fotosCli = deClientes.filter(x => x.fila.tipo === 'captura' && !((x.fila.datos || {}).registros || []).length && (x.fila.datos || {}).foto_sha).map(x => {
   const h = String((x.fila.datos || {}).foto_sha || '');
   const tEq = h ? enCaptures.get(h) : undefined;
   const nom = quitar(x.fila.cliente_nombre || '');
-  const bot = previasCaptures.some(a => a.ts >= x.ts - 60000 && a.ts - x.ts <= 5 * 60000 && quitar(a.t).includes(nom));
-  return { x, equipo: tEq !== undefined, minEq: tEq !== undefined ? Math.round((tEq - x.ts) / 60000) : null, bot };
+  const real = subioElBot(h, nom, x.ts);
+  const bot = real || previasCaptures.some(a => a.ts >= x.ts - 60000 && a.ts - x.ts <= 5 * 60000 && quitar(a.t).includes(nom));
+  return { x, equipo: tEq !== undefined, minEq: tEq !== undefined ? Math.round((tEq - x.ts) / 60000) : null, bot, real };
 });
 // (15/12) un ÁLBUM llega como 2 mensajes en el mismo minuto: si uno ya lo pasó el equipo, el otro (que solo "pasaría el bot") es el mismo envío
 const delAlbum = f => !f.equipo && fotosCli.some(g => g !== f && g.equipo && g.x.grupo.grupo_jid === f.x.grupo.grupo_jid && Math.abs(g.x.ts - f.x.ts) <= 60000);
@@ -527,10 +536,10 @@ else if (!fotosPago.length) L.push('- (ninguna foto de pago de clientes pasada a
 else {
   const ambos = fotosPago.filter(f => f.equipo && f.bot), soloEq = fotosPago.filter(f => f.equipo && !f.bot), soloBot = fotosPago.filter(f => !f.equipo && f.bot);
   const minutos = fotosPago.filter(f => f.equipo).map(f => f.minEq).filter(n => n >= 0);
-  L.push('- Fotos de pago de clientes: **' + fotosPago.length + '** → el equipo las pasó: **' + fotosPago.filter(f => f.equipo).length + '** (tardó mediana **' + mediana(minutos) + ' min**, la más lenta ' + Math.max(0, ...minutos) + ' min)'
-    + ' · el bot las habría pasado: **' + fotosPago.filter(f => f.bot).length + '** · coinciden: **' + ambos.length + '**');
+  L.push('- Fotos de pago de clientes: **' + fotosPago.length + '** → el equipo las pasó: **' + fotosPago.filter(f => f.equipo).length + '**' + (minutos.length ? ' (tardó mediana **' + mediana(minutos) + ' min**, la más lenta ' + Math.max(0, ...minutos) + ' min)' : '')
+    + ' · el bot: **' + fotosPago.filter(f => f.bot).length + '** (subidas de verdad: **' + fotosPago.filter(f => f.real).length + '**) · coinciden: **' + ambos.length + '**');
   for (const f of soloEq.slice(0, 10)) L.push('  - ⚠️ [' + f.x.grupo.nombre.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 20) + ' ' + hhmm(f.x.ts) + '] el equipo la pasó y el bot NO (¿la IA la leyó como otra cosa?)');
-  for (const f of soloBot.slice(0, 10)) L.push('  - ❓ [' + f.x.grupo.nombre.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 20) + ' ' + hhmm(f.x.ts) + '] el bot la habría pasado y el equipo NO (¿no era un pago, o se les pasó?)');
+  for (const f of soloBot.slice(0, 10)) L.push('  - ' + (f.real ? '✅' : '❓') + ' [' + f.x.grupo.nombre.replace(/PEDIDOS?( JK)?/i, '').trim().slice(0, 20) + ' ' + hhmm(f.x.ts) + '] ' + (f.real ? 'la subió el bot (el equipo no tuvo que pasarla)' : 'el bot la habría pasado y el equipo NO (¿no era un pago, o se les pasó?)'));
   L.push('  (las fotos de antes de que el bot empezara a proponerlas, el 08/12, salen como "el bot NO")');
 }
 L.push('');

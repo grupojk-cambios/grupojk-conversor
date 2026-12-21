@@ -385,5 +385,28 @@ console.log('=== 13) "Codig. 871984" con cedula de Guayas (09...) en BOLIVARES E
 }
 
 console.log('');
+console.log('=== Bancolombia mal escrito, cuentas en pedazos de 2 y Banco de Loja (Kelvin, 21/12) ===');
+{
+  const reg = (...l) => (((entender(bloque(...l)) || {}).datos || {}).registros || [])[0] || {};
+  const cuentas = r => JSON.stringify((r.datos || {}).cuentas || []);
+  for (const mal of ['Bancalombia', 'Bancolonbia', 'BANCOLOMBIA']){
+    const r = reg(mal, '12345678901', 'Ana Prueba', '100$');
+    chk(r.tipo === 'beneficiario' && r.pais === 'Colombia' && r.banco === 'Bancolombia', '"' + mal + '": Bancolombia, pedido a Colombia', '-> ' + JSON.stringify([r.tipo, r.pais, r.banco]));
+  }
+  let r = reg('Bancolombia ahorros', '123 4567 89 01', 'Ana Prueba', '100$');
+  chk(r.tipo === 'beneficiario' && r.pais === 'Colombia' && cuentas(r).includes('12345678901'), 'cuenta "123 4567 89 01": UNA cuenta', '-> ' + JSON.stringify([r.tipo, r.pais, cuentas(r)]));
+  r = reg('Banco de Loja', 'Cuenta ahorro', '2900000001', 'Ana Prueba', '100$');
+  chk(r.tipo === 'beneficiario' && r.pais === 'Ecuador' && r.banco === 'Banco de Loja', 'Banco de Loja: Ecuador', '-> ' + JSON.stringify([r.tipo, r.pais, r.banco]));
+  r = reg('Cuenta ahorro banco de Loja número 2900000001 a nombre de Ana Prueba cédula 1100000001 100$');
+  chk(r.tipo === 'beneficiario' && r.pais === 'Ecuador', '...escrita en una sola línea', '-> ' + JSON.stringify([r.tipo, r.pais, r.banco]));
+  // lo que NO debe cambiar
+  r = reg('Guayaquil', '1234 5678 50', '0990000001');
+  chk(r.tipo === 'rst' && !cuentas(r).includes('1234567850'), 'los 2 códigos de un Guayaquil y su monto NO se juntan como cuenta', '-> ' + JSON.stringify([r.tipo, cuentas(r)]));
+  r = reg('Bancolombia ahorros', '12345678901', '099 123 45 67', 'Ana Prueba', '100$');
+  chk(!cuentas(r).includes('0991234567'), 'un teléfono en pedazos de 2 no es una cuenta', '-> ' + cuentas(r));
+  chk(!(((entender('Estoy en Loja mañana paso') || {}).datos || {}).registros || []).length, '"Loja" (la ciudad) no es un banco');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

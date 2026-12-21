@@ -248,6 +248,15 @@ console.log('=== 6) Bot principal: en el grupo del pais, lo que cita una cuenta 
       'lee grupoMsg:<citado> una vez, sin romper si falla, con credencial');
 }
 
+console.log('=== Bancolombia mal escrito y Banco de Loja (21/12) ===');
+{
+  const d = b => D.decidirCuenta(b, '', '');
+  const m = d(L('Bancalombia ahorros', '123 4567 89 01', 'Luz Prueba', '50$'));
+  chk(m.pais === 'Colombia' && m.grupo === 'colombia', '"Bancalombia" con la cuenta en pedazos: al grupo COLOMBIA', '-> ' + JSON.stringify(m));
+  const l = d(L('Banco de Loja', 'Cuenta ahorro 2900000001', 'Luz Prueba', '50$'));
+  chk(l.pais === 'Ecuador', 'Banco de Loja: Ecuador', '-> ' + JSON.stringify(l));
+}
+
 console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);
