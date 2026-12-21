@@ -4028,6 +4028,23 @@ if (!(recibido > 0) || Date.now() - recibido > 30 * 60000) return [];      // un
 const regs = ((fila.datos || {}).registros || []).filter(r => r && ((r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined))) || (r.tipo === 'rct' && r.monto_usd !== null && r.monto_usd !== undefined)));
 const gNomV = String(grupo.nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const iso = ms => new Date(ms).toISOString();
+// RST SIN BANCO en el grupo COBROS (Kelvin, 20/12): "Código 1552 / <telefono> / $280 / Glendys cte" se leia como RST, pero sin banco
+// y "cobros" no tiene vigencia, asi que no se anotaba en ningun lado: el ✅ del cobrador no encontraba la fila y el cierre de COBROS
+// dio 280$ menos. Ahora se anota como cualquier cobro de COBROS ("COBROS 280$ (...)") y solo cuenta con la marca de cobrado.
+// Un RST que SI dice su banco sigue yendo a ese banco, como antes.
+if (regs.length && /\bcobros\b/.test(gNomV) && regs.every(r => !r.banco)){
+  const txtR = String(fila.texto || '').trim();
+  const montoR = regs.reduce((s, r) => s + ((r.monto_usd === null || r.monto_usd === undefined) ? 0 : Number(r.monto_usd)), 0);
+  if (!(montoR > 0 && montoR <= 100000)) return [];      // un RST con solo el codigo, sin monto, no suma nada
+  const mFmtR = Math.round(montoR * 100) / 100;
+  const notaR = txtR.replace(/@\S+/g, ' ').replace(/\d{7,}/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 45);      // sin telefonos
+  const filaR = { banco: 'cobros', grupo_jid: fila.grupo_jid, mensaje_id: fila.mensaje_id, resumen: 'COBROS ' + mFmtR + '$ (' + notaR + ')',
+                  recibido_en: iso(recibido), vence_en: iso(recibido + 24 * 3600000), alerta_en: iso(recibido + 24 * 3600000),
+                  alerta_enviada_en: iso(recibido), alerta_resultado: 'no_aplica_rct', origen: 'manual' };
+  if (/[❌✖]/u.test(txtR)) Object.assign(filaR, { cobro: 'no_cobrado', cobro_en: iso(recibido) });
+  else if (/[✅✔☑👍💵]/u.test(txtR)) Object.assign(filaR, { cobro: 'cobrado', cobro_en: iso(recibido), cobrado_por: fila.autor_numero || null, cobrado_por_nombre: String(((fila.datos || {}).autor_nombre) || '').slice(0, 60) || null });
+  return [{ json: filaR }];
+}
 // Grupo COBROS (efectivo, ingresos, gastos, vales, 02/12): anota mensajes con monto (ej. "60 / Ingreso kelvin", "Recibir 8k donde Yeison") sin alerta de vencimiento.
 if (!regs.length && /\bcobros\b/.test(gNomV)){
   const txt = String(fila.texto || '').trim();
