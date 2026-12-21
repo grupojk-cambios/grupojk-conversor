@@ -101,6 +101,12 @@ console.log('=== 2) LAS REACCIONES DE LOS COBRADORES (cobrado / no cobrado) ==='
     chk(o.length === 1 && o[0].json.por === '593990000077' && o[0].json.por_nombre === 'Cobrador Prueba', 'la reaccion trae QUIEN la puso (numero y nombre): la cuenta va por cobrador', '-> ' + JSON.stringify(o.map(i => [i.json.por, i.json.por_nombre])));
     const k = new Function('$input', code(mayor, 'Entender Cobro'))({ first: () => ({ json: { grupo: DESTINOS[0], data: { key: { remoteJid: ID('PICHINCHA'), fromMe: true, id: 'RQ2' }, message: reaccion('✅'), messageTimestamp: 1795001000 } } }) });
     chk(k.length === 1 && k[0].json.por === 'kelvin', 'si la marca Kelvin, queda "kelvin"');
+    // (21/12) la ✅ que pone el PROPIO bot (id 3EB0) al pasar un RST ya cobrado en COBRAR MAÑANA: no se anota (si no, el cobro
+    // quedaria a nombre de "kelvin" y no de quien lo cobro). La ❌ del bot (NO COBRAR) si sigue contando.
+    const b = (emoji, id) => new Function('$input', code(mayor, 'Entender Cobro'))({ first: () => ({ json: { grupo: DESTINOS[1], data: { key: { remoteJid: ID('GUAYAQUIL'), fromMe: true, id }, message: reaccion(emoji), messageTimestamp: 1795001001 } } }) });
+    chk(b('✅', '3EB0AAAA0001').length === 0, 'la ✅ que pone el propio bot (id 3EB0) en un banco no se anota: el cobro queda a nombre de quien lo cobro');
+    chk(b('❌', '3EB0AAAA0002').length === 1 && b('❌', '3EB0AAAA0002')[0].json.cobro === 'no_cobrado', 'la ❌ del bot (NO COBRAR) sigue contando');
+    chk(b('✅', 'AB12CD34').length === 1, 'la ✅ que pone Kelvin desde su teléfono (otro id) sí cuenta');
   }
   chk(cobro({ imageMessage: { caption: '' } }) === null, 'una foto: nada');
 }
@@ -357,7 +363,8 @@ console.log('=== 6) LA MAÑANA: pide al cobrador de JEP que vaya al cajero y ano
   // un RST de 24 h con el largo mal no se pasa al banco (seccion 9)
   const GUAYAQUIL_MAL = { tipo: 'rst', banco: 'Guayaquil', monto_usd: 500, datos: { codigos: ['24031', '2790'], telefono: '0990000005' } };
   chk(armar([fila(8, [GUAYAQUIL_MAL], 12)]).every(e => e.jid === AVISOS), 'un RST de 24 h con el largo del codigo mal (si por error estaba esperando) no se pasa al banco: solo un aviso');
-  chk(!nodo(noche, 'Enviar al Banco') || noche.nodes.filter(n => /httpRequest/.test(n.type)).length === 1, 'en la mañana sigue habiendo un solo nodo que envia');
+  chk(noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name).sort().join() === 'Enviar al Banco,Enviar en Cobrar Mañana,Leer Cobrar Mañana',
+      'en la mañana: un nodo que envia al banco, uno que avisa en COBRAR MAÑANA y uno que solo LEE COBRAR MAÑANA');
 }
 
 console.log('');
@@ -403,6 +410,108 @@ console.log('=== 8) REACCION AL CLIENTE TRAS ESPERAR 1 MIN (15/12): ✅ cobrado 
   chk(res.length === 0, 'si el cobrador cambio de emoji a los 25s -> el Wait viejo se descarta solo');
   res = decidir({ marca_ts: T }, Object.assign({}, PUB, { publicar: false }), { mensaje_id: 'PUB1', cobro: 'cobrado', cobro_en: new Date(T + 1000).toISOString() });
   chk(res.length === 0, 'si el grupo del cliente esta en ensayo (publicar=false) -> no reacciona');
+}
+
+console.log('');
+console.log('=== 9) COBRAR MAÑANA (21/12): "➡️ Pasado a X" y los ya cobrados se pasan con ✅ y suman en el corte de hoy ===');
+{
+  const ahoraMs = Date.parse('2026-12-22T14:05:00Z');            // martes 9:05 am en Ecuador
+  const hace = h => new Date(ahoraMs - h * 3600000).toISOString();
+  const CM = ID('COBRAR MAÑANA');
+  const fila = (id, regs) => ({ id, creado: hace(12), fecha_mensaje: hace(12), cliente_nombre: 'Cliente Prueba', grupo_jid: GRUPO_CLIENTE.grupo_jid, mensaje_id: 'MSGCLI' + id, estado: 'en_cobrar_manana', texto: '', datos: { registros: regs } });
+  const GYE = { tipo: 'rst', banco: 'Guayaquil', monto_usd: 500, datos: { codigos: ['2403', '2790'], telefono: '0990000005' } };
+  const PRODU = { tipo: 'rst', banco: 'Produbanco', monto_usd: 170, datos: { codigos: ['123456'], cedula: '1700000006' } };
+  const RCT_GYE = { tipo: 'rct', banco: 'Guayaquil', monto_usd: 80, datos: { titular: 'Tarjeta Prueba', ultimos: '1234', clave: '1111' } };
+  const pub = (id, banco) => ({ grupo_jid: CM, mensaje_id: id, destino: 'COBRAR MAÑANA', banco });
+  let t = 1797000000;
+  const yo = 'COBRA'; // quien marca: un cobrador inventado
+  const reac = (obj, emoji, o) => { t++; const x = o || {}; return { key: { remoteJid: CM, fromMe: !!x.fromMe, id: x.id || ('RX' + t), participant: '9@lid', participantAlt: (x.num || '593990000007') + '@s.whatsapp.net' }, pushName: x.nombre || 'Cobrador Prueba', messageTimestamp: t, message: { reactionMessage: { key: { id: obj }, text: emoji } } }; };
+  const resp = (obj, texto, arriba) => { t++; return { key: { remoteJid: CM, fromMe: false, id: 'TX' + t, participant: '9@lid', participantAlt: '593990000007@s.whatsapp.net' }, pushName: 'Cobrador Prueba', messageTimestamp: t,
+    contextInfo: arriba ? { stanzaId: obj } : undefined, message: arriba ? { conversation: texto } : { extendedTextMessage: { text: texto, contextInfo: { stanzaId: obj } } } }; };
+  // corre "Claves Cobrar Mañana" y "Armar Envios" de verdad, con Redis y Evolution simulados
+  const claves = filas => new Function('$', code(noche, 'Claves Cobrar Mañana'))(n => {
+    if (n === 'Leer Grupos Destino') return { all: () => DESTINOS.map(json => ({ json })) };
+    if (n === 'Leer RST en Espera') return { all: () => filas.map(json => ({ json })) };
+    throw new Error('nodo inesperado: ' + n); }).map(i => i.json);
+  const armar = (filas, redis, marcas, o) => { const real = Date.now; Date.now = () => ahoraMs; try {
+    const cl = claves(filas);
+    return new Function('$', code(noche, 'Armar Envios').replace("const MODO = 'ensayo'", "const MODO = 'real'"))(n => {
+      if (n === 'Leer Grupos Destino') return { all: () => DESTINOS.map(json => ({ json })) };
+      if (n === 'Leer RST en Espera') return { all: () => filas.map(json => ({ json })) };
+      if (n === 'Claves Cobrar Mañana') return { all: () => cl.map(json => ({ json })) };
+      if (n === 'Redis Leer Cobrar Mañana') return { all: () => cl.map(c => ({ json: Object.assign({}, c, { pubs: redis[c.fila_id] === undefined ? null : JSON.stringify({ pubs: redis[c.fila_id] }) }) })) };
+      if (n === 'Leer Cobrar Mañana') return { first: () => ({ json: (o && o.errorEvo) ? { error: { message: 'Evolution no responde' } } : { messages: { total: marcas.length, records: marcas.slice().reverse() } } }) };
+      throw new Error('nodo inesperado: ' + n); }).map(i => i.json); } finally { Date.now = real; } };
+  const avisos = (envios, enviados) => new Function('$input', '$', code(noche, 'Armar Avisos Cobrar Mañana'))({ all: () => enviados.map(json => ({ json })) }, () => ({ itemMatching: i => ({ json: envios[i] }) })).map(i => i.json);
+  const vigilar = (envios, enviados) => new Function('$input', '$', code(noche, 'Armar Vigilancia'))({ all: () => enviados.map(json => ({ json })) }, () => ({ itemMatching: i => ({ json: envios[i] }) })).map(i => i.json);
+  // (21/12) cuantos retiros traia el mensaje: con "verificar" / "se dañó" el abono sale del saldo solo si era uno
+  const nRet = regs => armar([fila(990, regs)], {}, []).filter(e => e.mapa).map(e => e.mapa.n_retiros).join();
+  chk(nRet([GYE]) === '1' && nRet([GYE, PRODU]) === '2,2', 'el RST que pasa en la mañana lleva cuántos retiros traía su mensaje', '-> ' + nRet([GYE]) + ' / ' + nRet([GYE, PRODU]));
+  const ok = n => Array.from({ length: n }, (_, i) => ({ key: { id: '3EB0BANCO' + (i + 1) } }));
+
+  // la clave de Redis es la que guarda el mayor al publicar (pubCli:<grupo del cliente>:<mensaje del cliente>)
+  let c = claves([fila(10, [GYE])]);
+  chk(c.length === 1 && c[0].clave === 'pubCli:' + GRUPO_CLIENTE.grupo_jid + ':MSGCLI10' && c[0].cm_jid === CM && c[0].fila_id === 10, 'busca la publicacion de cada RST en COBRAR MAÑANA con la clave que guarda el mayor', '-> ' + JSON.stringify(c));
+  chk(claves([]).length === 0, 'sin RST esperando: no sigue');
+
+  // 1) sin marca: se pasa y en COBRAR MAÑANA se responde citandolo
+  let x = armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, []);
+  let a = avisos(x, ok(1));
+  chk(x.length === 1 && x[0].jid === ID('GUAYAQUIL') && x[0].cm_id === 'CMPUB10' && x[0].cm_jid === CM && !x[0].ya_cobrado && !x[0].vigila.yaCobrado, 'sin ✅ en COBRAR MAÑANA: se pasa a su banco como siempre', '-> ' + JSON.stringify(x.map(e => [e.jid, e.cm_id, e.ya_cobrado])));
+  chk(a.length === 1 && a[0].tipo === 'texto' && a[0].jid === CM && a[0].citar === 'CMPUB10' && a[0].texto === '➡️ Pasado a GUAYAQUIL', 'y en COBRAR MAÑANA responde citandolo: "➡️ Pasado a GUAYAQUIL"', '-> ' + JSON.stringify(a));
+  let v = vigilar(x, ok(1));
+  chk(v.length === 1 && v[0].cobro === undefined && v[0].mensaje_id === '3EB0BANCO1', 'y queda pendiente para las alertas de vencimiento', '-> ' + JSON.stringify(v));
+
+  // 2) con ✅ del cobrador en COBRAR MAÑANA: se pasa igual, ✅ en el banco, cobrado a su nombre y con la hora de hoy
+  x = armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, [reac('CMPUB10', '✅')]);
+  a = avisos(x, ok(1)); v = vigilar(x, ok(1));
+  chk(x.length === 1 && x[0].jid === ID('GUAYAQUIL') && x[0].ya_cobrado && x[0].ya_cobrado.cobrado_por === '593990000007' && x[0].ya_cobrado.cobrado_por_nombre === 'Cobrador Prueba', 'con ✅ en COBRAR MAÑANA: igual se pasa a su banco (para el corte), marcado ya cobrado por quien lo marco', '-> ' + JSON.stringify(x.map(e => e.ya_cobrado)));
+  chk(a.length === 2 && a[0].tipo === 'reaccion' && a[0].jid === ID('GUAYAQUIL') && a[0].reaccionar_id === '3EB0BANCO1' && a[0].emoji === '✅' && a[1].texto === '➡️ Pasado a GUAYAQUIL (ya estaba cobrado ✅)' && a[1].citar === 'CMPUB10',
+      'el bot le pone ✅ en el banco de una (para que el cobrador sepa) y en COBRAR MAÑANA dice que ya estaba cobrado', '-> ' + JSON.stringify(a));
+  chk(v.length === 1 && v[0].cobro === 'cobrado' && v[0].cobro_en === new Date(ahoraMs).toISOString() && v[0].cobrado_por === '593990000007' && v[0].cobrado_por_nombre === 'Cobrador Prueba' && v[0].cobro_emoji === '✅',
+      'y entra a la tabla ya COBRADO con la hora de hoy: suma en el corte de hoy, a nombre de quien lo cobro (y sin alerta)', '-> ' + JSON.stringify(v));
+
+  // 3) otras formas de marcarlo, y lo que NO cuenta
+  const cob = marcas => !!(armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, marcas)[0] || {}).ya_cobrado;
+  chk(cob([reac('CMPUB10', '👍')]) && cob([resp('CMPUB10', '✅', true)]) && cob([resp('CMPUB10', '✅')]) && cob([resp('CMPUB10', 'Cobrado')]), 'cuenta: 👍, o responderlo citandolo con ✅ o "cobrado"');
+  chk(!cob([reac('CMPUB10', '❌')]) && !cob([resp('CMPUB10', 'no se ha cobrado')]) && !cob([resp('CMPUB10', 'ok')]), 'NO cuenta: la ❌, "no se ha cobrado" ni un texto cualquiera');
+  chk(!cob([reac('CMPUB10', '✅'), reac('CMPUB10', '')]), 'si le quito la ✅, ya no cuenta');
+  chk(cob([reac('CMPUB10', '✅'), reac('CMPUB10', '', { num: '593990000008' })]), 'si OTRA persona quita su reaccion, la ✅ del cobrador sigue');
+  chk(!cob([reac('CMPUB10', '✅'), reac('CMPUB10', '❌')]) && cob([reac('CMPUB10', '❌'), resp('CMPUB10', '✅', true)]), 'gana la marca mas nueva (✅ y luego ❌ = no; ❌ y luego ✅ = sí)');
+  chk(!cob([reac('CMPUB10', '✅', { fromMe: true, id: '3EB0PROPIA1' })]), 'una ✅ que puso el propio bot no cuenta');
+  x = armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, [reac('CMPUB10', '✅', { fromMe: true, id: 'AB12CD34' })]);
+  chk(x[0].ya_cobrado && x[0].ya_cobrado.cobrado_por === 'kelvin', 'una ✅ de Kelvin desde su teléfono sí cuenta (a nombre de "kelvin")');
+  chk(!cob([reac('OTRAPUB', '✅')]), 'una ✅ en OTRO mensaje de COBRAR MAÑANA no cuenta');
+
+  // 4) dos retiros en el mismo mensaje: cada uno con su publicacion y su marca
+  x = armar([fila(11, [GYE, PRODU])], { 11: [pub('CMPUB11A', 'Guayaquil'), pub('CMPUB11B', 'Produbanco')] }, [reac('CMPUB11B', '✅')]);
+  const xg = x.find(e => e.jid === ID('GUAYAQUIL')), xp = x.find(e => e.jid === ID('PRODUBANCO'));
+  chk(x.length === 2 && xg.cm_id === 'CMPUB11A' && !xg.ya_cobrado && xp.cm_id === 'CMPUB11B' && xp.ya_cobrado, 'Guayaquil + Produbanco en un mensaje: cada uno con su publicacion; solo el marcado va cobrado', '-> ' + JSON.stringify(x.map(e => [e.grupo_destino, e.cm_id, !!e.ya_cobrado])));
+  a = avisos(x, ok(2));
+  chk(a.filter(e => e.tipo === 'reaccion').length === 1 && a.find(e => e.tipo === 'reaccion').jid === ID('PRODUBANCO') && a.filter(e => e.tipo === 'texto').map(e => e.texto).sort().join(' | ') === '➡️ Pasado a GUAYAQUIL | ➡️ Pasado a PRODUBANCO (ya estaba cobrado ✅)',
+      'y en COBRAR MAÑANA responde a cada uno', '-> ' + JSON.stringify(a.map(e => e.texto || e.emoji)));
+
+  // 5) si algo falla, se pasa como antes
+  x = armar([fila(12, [GYE])], {}, [reac('CMPUB12', '✅')]);
+  chk(x.length === 1 && x[0].jid === ID('GUAYAQUIL') && !x[0].cm_id && !x[0].ya_cobrado && avisos(x, ok(1)).length === 0, 'si no encuentro su publicacion en COBRAR MAÑANA (Redis): se pasa igual, sin responder alla');
+  x = armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, [], { errorEvo: true });
+  chk(x.length === 1 && x[0].cm_id === 'CMPUB10' && !x[0].ya_cobrado, 'si Evolution no responde: se pasa igual (sin saber si ya se cobro, como antes)');
+  x = armar([fila(10, [GYE])], { 10: [pub('CMPUB10', 'Guayaquil')] }, [reac('CMPUB10', '✅')]);
+  chk(avisos(x, [{ error: { message: 'fallo' } }]).length === 0, 'si el envio al banco fallo: no pone ✅ ni dice "pasado"');
+
+  // 6) un RCT de Guayaquil con monto: tambien entra a la tabla (solo para la caja, sin alerta), como en el mayor
+  x = armar([fila(13, [RCT_GYE])], { 13: [pub('CMPUB13', 'Guayaquil')] }, [reac('CMPUB13', '✅')]);
+  v = vigilar(x, ok(1));
+  chk(x.length === 1 && x[0].vigila && x[0].vigila.sinAlerta === true && / RCT 80\$/.test(x[0].vigila.resumen) && v.length === 1 && v[0].alerta_resultado === 'no_aplica_rct' && v[0].cobro === 'cobrado',
+      'un RCT de 24 h con monto: entra para la caja (sin alerta); si ya estaba cobrado, entra cobrado', '-> ' + JSON.stringify(v));
+
+  // 7) el cableado
+  const cn = noche.connections, sig = n => (cn[n] ? cn[n].main[0].map(z => z.node) : []).join();
+  chk(sig('Leer Grupos Destino') === 'Claves Cobrar Mañana' && sig('Claves Cobrar Mañana') === 'Redis Leer Cobrar Mañana' && sig('Redis Leer Cobrar Mañana') === 'Leer Cobrar Mañana' && sig('Leer Cobrar Mañana') === 'Armar Envios'
+      && sig('Enviar al Banco').split(',').includes('Armar Avisos Cobrar Mañana') && sig('Armar Avisos Cobrar Mañana') === 'Enviar en Cobrar Mañana', 'cableado: leer COBRAR MAÑANA antes de armar, y avisar alla despues de enviar al banco');
+  const leerCM = nodo(noche, 'Leer Cobrar Mañana').parameters, envCM = nodo(noche, 'Enviar en Cobrar Mañana').parameters;
+  chk(/\/chat\/findMessages\//.test(leerCM.url) && nodo(noche, 'Leer Cobrar Mañana').executeOnce === true && nodo(noche, 'Leer Cobrar Mañana').onError === 'continueRegularOutput', '"Leer Cobrar Mañana" solo LEE (findMessages), una vez, y si falla sigue');
+  chk(/sendReaction/.test(envCM.url) && /sendText/.test(envCM.url) && !/sendMedia|sendSticker/.test(envCM.url) && nodo(noche, 'Redis Leer Cobrar Mañana').parameters.operation === 'get', '"Enviar en Cobrar Mañana" solo manda la ✅ y el texto; Redis solo lee');
 }
 
 console.log('');

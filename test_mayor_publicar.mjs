@@ -437,7 +437,8 @@ console.log('=== 11) EL WORKFLOW DE LA MAÑANA: pasa de COBRAR MAÑANA a su banc
   const filtro = nodo(noche, 'Leer RST en Espera').parameters.filterString;
   chk(/estado=eq\.en_cobrar_manana/.test(filtro), 'solo lee lo que esta "en_cobrar_manana"', '-> ' + filtro);
   const envia = noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name);
-  chk(JSON.stringify(envia) === JSON.stringify(['Enviar al Banco']) && /\$json\.jid/.test(nodo(noche, 'Enviar al Banco').parameters.jsonBody) && !/@g\.us/.test(JSON.stringify(nodo(noche, 'Enviar al Banco').parameters)), 'un solo nodo envia, y su destino sale de "Armar Envios" (sin ids escritos)');
+  // (21/12) ademas del banco: 'Leer Cobrar Mañana' solo LEE y 'Enviar en Cobrar Mañana' responde alla ("➡️ Pasado a X"); ninguno con ids escritos
+  chk(JSON.stringify(envia.slice().sort()) === JSON.stringify(['Enviar al Banco', 'Enviar en Cobrar Mañana', 'Leer Cobrar Mañana']) && /\$json\.jid/.test(nodo(noche, 'Enviar al Banco').parameters.jsonBody) && envia.every(e => !/@g\.us/.test(JSON.stringify(nodo(noche, e).parameters))), 'envia al banco y responde en COBRAR MAÑANA; los destinos salen de los datos (sin ids escritos)');
   const tiposN = [...new Set(noche.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tiposN.every(t => ['stickyNote', 'scheduleTrigger', 'code', 'redis', 'supabase', 'httpRequest'].includes(t)), 'y ningun otro tipo de nodo', '-> ' + tiposN);
   const delMayor = code('Decidir Publicacion'), delNoche = codN('Armar Envios');

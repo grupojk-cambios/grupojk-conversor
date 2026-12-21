@@ -4144,6 +4144,9 @@ if (msg.reactionMessage){
   const objetivo = r.key && r.key.id;
   if (!objetivo) return [];
   const emoji = String(r.text || '').trim();
+  // (21/12) La ✅ que pone el PROPIO bot (la mañana, al pasar a su banco un RST que ya se cobro en COBRAR MAÑANA) es solo para que el
+  // cobrador la vea: ese cobro ya quedo anotado a nombre de quien lo cobro. Si se anotara, quedaria a nombre de "kelvin". La ❌ del bot si cuenta.
+  if (esPropiaBot && emoji && !esX(emoji)) return [];
   return salida(objetivo, !emoji ? 'pendiente' : (esX(emoji) ? 'no_cobrado' : 'cobrado'), emoji);
 }
 
