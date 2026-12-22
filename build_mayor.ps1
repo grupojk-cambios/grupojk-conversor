@@ -1068,20 +1068,18 @@ function esRecibido(grupo, fila){
 // (10/12) La SUMA que escribe el cobrador despues de su "corte" / "cierre del dia" en el grupo de un BANCO: "1.490$ ✅🚛", "2,160$",
 // "2.581,25$", "6,126.25$$". Solo el monto (con $ o ✅) y nada mas: "140$ Luis" o "-6$ ligas" (un gasto) no son su suma.
 // Devuelve el monto, o null. (Kelvin, la operadora y los de operadores_caja no son cobradores.)
-// (21/12) En COBROS tambien vale en negativo y con ✅ ("-9,735.20$ ✅"): es el NETO despues de una entrega. (Sin el ✅ sigue siendo un gasto.)
 function sumaDelCobrador(grupo, fila){
   if (!grupo || grupo.tipo !== 'destino' || !fila || puedeConfirmarCaja(grupo, fila)) return null;
   const d = fila.datos || {};
   if (d.editado_id || d.borrado_id || ['rst', 'rct', 'mixto', 'beneficiario', 'captura'].indexOf(fila.tipo) !== -1) return null;
   const raw = String(fila.texto || '').trim();
-  const neg = /^[-–−]\s*\$?\s*\d/.test(raw) && /[✅✔☑]/.test(raw) && /\bcobros\b/.test(quitar(grupo.nombre));
-  if (!raw || raw.length > 30 || !/[$✅✔☑]/.test(raw) || /\p{L}/u.test(raw) || (!neg && /-\s*\$?\s*\d/.test(raw))) return null;
+  if (!raw || raw.length > 30 || !/[$✅✔☑]/.test(raw) || /\p{L}/u.test(raw) || /-\s*\$?\s*\d/.test(raw)) return null;
   const nums = raw.match(/\d[\d.,]*/g) || [];
   if (nums.length !== 1) return null;
   // formato latino o gringo: el ultimo punto/coma es decimal si le siguen 1 o 2 cifras ("311.25", "2.581,25"); con 3 son miles ("1.490")
   const s = nums[0].replace(/[.,]+$/, ''), u = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
   const v = (u === -1 || s.length - u - 1 === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, u).replace(/[.,]/g, '') + '.' + s.slice(u + 1));
-  return isNaN(v) ? null : Math.round(v * 100) / 100 * (neg ? -1 : 1);
+  return isNaN(v) ? null : Math.round(v * 100) / 100;
 }
 // "anular" / "no cayo" / "reboto" / "devuelto" / "se regreso" de Kelvin/operadora citando un pago o pedido en el grupo del cliente (01/12):
 function esAnularMovimiento(grupo, fila){
@@ -1784,8 +1782,7 @@ let CORTE = null;
 try { const c = $('Corte del Cobrador').first().json || {}; CORTE = c.error ? { error: true } : c; } catch(e){ CORTE = null; }
 // EL GRUPO COBROS (Kelvin, 21/12): sus entregas ("-4.840$ Entregado") llevan tambien plata de los BANCOS, asi que restarlas de lo cobrado en
 // COBROS daba un corte y un cierre negativos (-1.923,35$ cuando el cobrador tenia bien 9.216,65$). Con las filas cobradas de hoy ("Filas de
-// Cobros") se separa: cobrado, gastos y entregas. Se muestran las DOS cifras: lo cobrado (menos gastos) y el neto despues de entregas, y la
-// suma del cobrador cuadra si coincide con cualquiera de las dos (Kelvin, 21/12: "Mostrar los dos y aceptar ambos").
+// Cobros") se separa: cobrado, gastos y entregas. La suma de COBROS = cobrado - gastos; las entregas se muestran aparte y no se restan.
 // Devuelve null si no se pudieron leer las filas (o si no es COBROS): ahi todo queda como antes, con lo que trae la vista.
 const esGrupoCobros = g => /\bcobros\b/.test(String((g && g.nombre) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
 function desgloseCobros(desdeIso){
@@ -1820,9 +1817,7 @@ function lineasCobros(d){
   if (d.nGastos) l.push('🧾 Gastos y vales: -' + fmt2(d.gastos) + '$ (' + d.nGastos + ')');
   return l;
 }
-const netoDe = d => Math.round((d.total - d.entregas) * 100) / 100;
-const lineaEntregas = (d, b) => '📦 Entregas: -' + fmt2(d.entregas) + '$ (' + d.nEntregas + ')\n'
-  + (b ? '*Neto después de entregas:* *' + fmt2(netoDe(d)) + '$*' : 'Neto después de entregas: ' + fmt2(netoDe(d)) + '$');
+const lineaEntregas = d => '📦 Entregas (aparte, no se restan): ' + fmt2(d.entregas) + '$ (' + d.nEntregas + ')';
 const cortes = [];                 // el corte de ESTE mensaje (se guarda en cortes_cobradores: el proximo corte empieza aqui)
 const entregas = [];               // el "recibido" de ESTE mensaje (se guarda en entregas_cobradores)
 const anulaciones = [];            // pagos/pedidos citados con "no cayo" / "anular" (estado -> 'anulado' en movimientos_mayor)
@@ -2141,7 +2136,7 @@ function pedidoEnDolares(g, ped, texto, forma, por){
 // ---------- (10/12) LA SUMA DEL BOT vs LA DEL COBRADOR (Kelvin: "si hazlo") ----------
 // Despues de cada "corte" / "cierre del dia" el cobrador escribe SU suma ("1.490$ ✅🚛"). El bot anota la suya en cortesBot (llave
 // sinBanco:<grupo del banco>; se guarda cuando sale su respuesta) y, cuando llega la del cobrador, las compara: si NO cuadran, avisa en
-// el grupo de avisos; si cuadran, no dice nada (salvo en COBROS con entregas: ahi dice con cual de las dos cifras cuadro). A que corte contesta cada suma se sabe por los mensajes recientes del grupo.
+// el grupo de avisos; si cuadran, no dice nada. A que corte contesta cada suma se sabe por los mensajes recientes del grupo.
 const ult9 = s => String(s || '').replace(/\D/g, '').slice(-9);
 const tDe = r => Date.parse((r && r.fecha_mensaje) || '') || 0;
 const filasBanco = () => { try { return $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id); } catch(e){ return []; } };
@@ -2150,18 +2145,8 @@ function anotarCorteBot(e){
   cortesBot = cortesBot.filter(x => x.mensaje_id !== e.mensaje_id).concat([e]);
   redisSiempre.push({ clave: 'sinBanco:' + grupo.grupo_jid, valor: estadoSinBanco(), ttl: 24 * 3600 });
 }
-// entregas (21/12, solo COBROS): lo entregado en ese periodo. La suma del cobrador vale con lo cobrado O con el neto (cobrado - entregas).
-function avisoSumas(que, bot, detalle, suma, quien, entregas){
+function avisoSumas(que, bot, detalle, suma, quien){
   const dif = Math.round((suma - bot) * 100) / 100;
-  if (entregas > 0){
-    const neto = Math.round((bot - entregas) * 100) / 100, difN = Math.round((suma - neto) * 100) / 100;
-    const con = Math.abs(dif) <= 0.5 ? 'LO COBRADO' : Math.abs(difN) <= 0.5 ? 'EL NETO (después de entregas)' : '';
-    const cifras = '\n• Bot, cobrado: ' + fmt2(bot) + '$' + (detalle ? ' (' + detalle + ')' : '') + '\n• Bot, neto después de entregas: ' + fmt2(neto) + '$ (entregas: -' + fmt2(entregas) + '$)'
-      + '\n• ' + quien + ' escribió: ' + fmt2(suma) + '$';
-    if (con) return '✅ ' + que + ' CUADRA con ' + con + ':' + cifras;
-    return '⚠️ ' + que + ' NO CUADRA ni con lo cobrado ni con el neto:' + cifras + '\nDiferencia: ' + fmt2(Math.abs(dif)) + '$ con lo cobrado y ' + fmt2(Math.abs(difN))
-      + '$ con el neto. Revisen qué RST o entrega falta o sobra.';
-  }
   if (Math.abs(dif) <= 0.5) return '';
   return '⚠️ ' + que + ' NO CUADRA:\n• Bot: ' + fmt2(bot) + '$' + (detalle ? ' (' + detalle + ')' : '') + '\n• ' + quien + ' escribió: ' + fmt2(suma) + '$\n'
     + 'Diferencia: ' + fmt2(Math.abs(dif)) + '$ (' + (dif > 0 ? 'el cobrador tiene más' : 'el bot tiene más') + '). Revisen qué RST falta o sobra.';
@@ -3351,7 +3336,7 @@ else if (grupo.tipo === 'cliente'){
     const det = (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
     const listaCortes = Array.isArray(det.cortes) ? det.cortes : [];
     const sumaCortes = Math.round((Number(det.suma_cortes) || 0) * 100) / 100;
-    // (21/12) en COBROS, lo cobrado menos gastos; el neto despues de entregas va debajo
+    // (21/12) en COBROS, sin las entregas
     const dcDia = desgloseCobros(''), dcSin = dcDia ? (desgloseCobros(CORTE.ultimo_corte) || dcDia) : null;
     const sinCortar = dcSin ? dcSin.total : Math.round((Number(det.sin_cortar_usd) || 0) * 100) / 100;
     const sinCortarRst = dcSin ? dcSin.n : (Number(det.sin_cortar_rst) || 0);
@@ -3365,7 +3350,6 @@ else if (grupo.tipo === 'cliente'){
     // (pasa: "5,810$ ✅" y despues "Corte del día"), se compara ya; si no, cuando lo escriba. No vale la suma que contesto un corte.
     const eCierre = { tipo: 'cierre', mensaje_id: fila.mensaje_id, t: tDe(fila) || Date.now(), dia: diaHoy, autor: ult9(fila.autor_numero),
                       equipo: puedeConfirmarCaja(grupo, fila), banco: bancoNom, hora: '', total: rstDia, n: rstDiaN, detalle: 'RST cobrados hoy: ' + rstDiaN };
-    if (dcDia && dcDia.nEntregas) eCierre.entregas = dcDia.entregas;
     let avCierre = '';
     try {
       const fsC = filasBanco();
@@ -3378,7 +3362,7 @@ else if (grupo.tipo === 'cliente'){
         const contestaCorte = !!mC && !fsC.some(r => r.mensaje_id !== antes.mensaje_id && suyo(r) && esSuma(r) && tDe(r) >= tDe(mC) && tDe(r) < tDe(antes));
         if (!contestaCorte){
           eCierre.yaComparado = true;
-          avCierre = avisoSumas('El cierre del día de ' + bancoNom, rstDia, eCierre.detalle, sumaDelCobrador(grupo, antes), nombreFila(antes), eCierre.entregas);
+          avCierre = avisoSumas('El cierre del día de ' + bancoNom, rstDia, eCierre.detalle, sumaDelCobrador(grupo, antes), nombreFila(antes));
         }
       }
     } catch(e){}
@@ -3402,7 +3386,7 @@ else if (grupo.tipo === 'cliente'){
     if (dcDia){
       lineasCobros(dcDia).forEach(l => ls.push(l));
       ls.push('*Total COBROS hoy' + (dcDia.nGastos ? ' (cobrado menos gastos)' : '') + ':* *' + fmt2(rstDia) + '$*');
-      if (dcDia.nEntregas) ls.push(lineaEntregas(dcDia, true));
+      if (dcDia.nEntregas) ls.push(lineaEntregas(dcDia));
     } else ls.push('*Total RST cobrados hoy:* *' + fmt2(rstDia) + '$* (' + rstDiaN + ' RST)');
     if (Math.abs(dif) <= 0.5){
       ls.push('✅ *CUADRA EXACTO* (cortes = RST del día)');
@@ -3449,7 +3433,7 @@ else if (grupo.tipo === 'cliente'){
     const aviso = '⚠️ ' + quien + ' pidió el corte en ' + bancoNom + ', pero no pude sacarlo: ¿ya está actualizada la vista caja_consulta en Supabase (sql/mayor_cierre_dia.sql)?';
     envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   } else {
-    // (21/12) en COBROS: lo cobrado menos gastos, y debajo el neto despues de entregas (ver desgloseCobros)
+    // (21/12) en COBROS, sin las entregas: se cuentan aparte (ver desgloseCobros)
     const dc = desgloseCobros(CORTE.ultimo_corte);
     const n = dc ? dc.n : (Number(CORTE.n_rst) || 0), total = dc ? dc.total : Math.round((Number(CORTE.total_usd) || 0) * 100) / 100;
     const det = dc ? { cobradores: dc.porCobrador, n_gastos: dc.nGastos } : (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
@@ -3484,8 +3468,7 @@ else if (grupo.tipo === 'cliente'){
     envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ a ' + quien + ' en ' + bancoNom + ' (citando su mensaje):\n' + texto });
     // (10/12) la suma del bot, para compararla con la que escriba el cobrador
     anotarCorteBot({ tipo: 'corte', mensaje_id: fila.mensaje_id, t: Date.parse(hasta) || Date.now(), dia: diaEcuador(hasta), autor: ult9(fila.autor_numero),
-                     banco: bancoNom, hora: hora12(hasta), total, n, detalle: n ? cuantos(n, det.n_gastos) : 'no hay cobros en este corte',
-                     entregas: (dc && dc.nEntregas) ? dc.entregas : undefined });
+                     banco: bancoNom, hora: hora12(hasta), total, n, detalle: n ? cuantos(n, det.n_gastos) : 'no hay cobros en este corte' });
     if (n > 0 && total > 0){
       cortes.push({ hasta, cobrador: fila.autor_numero || 'desconocido', cobrador_nombre: String(datos.autor_nombre || '').slice(0, 60) || null, grupo_jid: grupo.grupo_jid,
                     n_rst: n, total_usd: total, mensaje_id: fila.mensaje_id });
@@ -3561,7 +3544,7 @@ else if (grupo.tipo === 'cliente'){
     // de pedirlo). Si el cierre lo pidio Kelvin o la operadora, vale la de cualquier cobrador.
     const vale = r => eM.equipo || ult9(r.autor_numero) === eM.autor;
     const otra = filas.some(r => r.mensaje_id !== marca.mensaje_id && vale(r) && esSuma(r) && tDe(r) >= tDe(marca) && tDe(r) < ts);
-    if (vale(fila) && !otra && !eM.yaComparado) av = avisoSumas('El cierre del día de ' + eM.banco, eM.total, eM.detalle, suma, quien, eM.entregas);
+    if (vale(fila) && !otra && !eM.yaComparado) av = avisoSumas('El cierre del día de ' + eM.banco, eM.total, eM.detalle, suma, quien);
   } else if (suma !== null && eM && eM.autor === yo){
     // el CORTE: los "corte" de este cobrador desde su ultima suma (si pidio dos seguidos, su suma es la de los dos)
     const previa = filas.filter(r => ult9(r.autor_numero) === yo && esSuma(r) && tDe(r) < ts).sort((a, b) => tDe(b) - tDe(a))[0];
@@ -3572,14 +3555,12 @@ else if (grupo.tipo === 'cliente'){
       es.sort((a, b) => a.t - b.t);
       let bot = Math.round(es.reduce((a, x) => a + (Number(x.total) || 0), 0) * 100) / 100;
       let detalle = es.length > 1 ? es.length + ' cortes: ' + es.map(x => fmt2(x.total) + '$').join(' + ') : (es[0].detalle || '');
-      // (21/12) las entregas de COBROS: un corte sin cobros no se cierra y sus entregas vuelven a salir en el siguiente (no se cuentan dos veces)
-      let ent = es.reduce((a, x, i) => a + ((i === es.length - 1 || x.total > 0) ? (Number(x.entregas) || 0) : 0), 0);
       // un corte de SOLO GASTOS ("-5$"): el cobrador los resta de su corte anterior ("3.620$" y despues "3.615$")
       if (bot <= 0 && es.some(x => x.n > 0)){
         const ant = cortesBot.filter(x => x.tipo === 'corte' && x.autor === yo && x.t < es[0].t && x.dia === es[0].dia && x.total > 0).sort((a, b) => b.t - a.t)[0];
-        if (ant){ detalle = 'corte anterior ' + fmt2(ant.total) + '$ ' + (bot < 0 ? '- ' : '+ ') + fmt2(Math.abs(bot)) + '$ de gastos'; bot = Math.round((ant.total + bot) * 100) / 100; ent += Number(ant.entregas) || 0; }
+        if (ant){ detalle = 'corte anterior ' + fmt2(ant.total) + '$ ' + (bot < 0 ? '- ' : '+ ') + fmt2(Math.abs(bot)) + '$ de gastos'; bot = Math.round((ant.total + bot) * 100) / 100; }
       }
-      av = avisoSumas('El corte de ' + es[es.length - 1].banco + ' (' + es.map(x => x.hora).join(' y ') + ')', bot, detalle, suma, quien, Math.round(ent * 100) / 100);
+      av = avisoSumas('El corte de ' + es[es.length - 1].banco + ' (' + es.map(x => x.hora).join(' y ') + ')', bot, detalle, suma, quien);
     }
   }
   if (av) envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: av, vista: av });
