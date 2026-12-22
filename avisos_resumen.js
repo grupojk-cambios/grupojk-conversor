@@ -116,11 +116,15 @@ if (crudas.bot !== null){
     for (const [b, x] of Object.entries(agrupar(rs, y => y.banco)).sort()) L.push('- ' + b + ': ' + txt(x));
     if (gastosC.length) L.push('Gastos anotados por los cobradores en esos días: ' + gastosC.length + ' por ' + usd(-suma(gastosC, montoRst)));
   }
-  if (leido('RST por cobrar', 'rstpend')){
-    const pend = de('rstpend').filter(esRst), venc = pend.filter(v => Date.parse(v.vence_en) < Date.parse(p.ahora));
-    L.push('RST POR COBRAR AHORA (recibidos en los últimos 7 días): ' + pend.length + ' por ' + usd(suma(pend, montoRst)) + (venc.length ? '. OJO: ' + venc.length + ' de esos ya pasaron su hora de vencimiento' : ''));
-    lista(pend, 25, v => limpio(v.resumen) + ' (llegó ' + horaEc(v.recibido_en) + ', ' + (venc.includes(v) ? 'venció ' : 'vence ') + horaEc(v.vence_en) + ')');
-  }
+  // (21/12, Kelvin: "yo solo le pedi los rst de hoy") por cobrar = los de los dias consultados. Los atrasados, solo si los piden.
+  const ponerPend = (que, l) => {
+    const venc = l.filter(v => Date.parse(v.vence_en) < Date.parse(p.ahora));
+    L.push(que + ': ' + l.length + ' por ' + usd(suma(l, montoRst)));
+    lista(l, 25, v => limpio(v.resumen) + ' (llegó ' + horaEc(v.recibido_en) + ', ' + (venc.includes(v) ? 'venció ' : 'vence ') + horaEc(v.vence_en) + ')');
+  };
+  if (LEIDAS.has('rst')) ponerPend('RST POR COBRAR ' + (r.desde === p.hoy ? 'DE HOY' : 'de los días consultados'), de('rst').filter(v => esRst(v) && v.cobro === 'pendiente'));
+  if (habla(/\b(tod[oa]s|atrasad[oa]s?|vencid[oa]s?|vencieron|viej[oa]s?|anteriores|acumulad[oa]s?)\b/) && leido('RST atrasados', 'rstpend'))
+    ponerPend('RST ATRASADOS por cobrar (de días anteriores, última semana)', de('rstpend').filter(v => esRst(v) && diaEc(v.recibido_en) < r.desde));
   leido('Caja de los cobradores', 'cobradores'); leido('Cortes', 'cortes'); leido('Entregas de efectivo', 'entregas');
   if (de('cobradores').length){ L.push('Caja de cada cobrador (acumulado hasta ahora):'); lista(de('cobradores'), 20, c => (c.cobrador_nombre || 'sin nombre') + ': cobrado ' + usd(c.cobrado) + ', entregado ' + usd(c.entregado) + ', le falta entregar ' + usd(c.debe_entregar)); }
   if (de('cortes').length){ L.push('Cortes en esos días: ' + de('cortes').length + ' por ' + usd(suma(de('cortes'), x => x.total_usd))); lista(de('cortes').slice(-20), 20, c => horaEc(c.hasta) + ' ' + (c.cobrador_nombre || '') + ' ' + (c.n_rst || 0) + ' RST, ' + usd(c.total_usd)); }
@@ -190,6 +194,12 @@ else {
       porDia(real.filter(x => x.type === 'egreso'), x => x.date, x => 'gastos ' + usd(suma(x, y => y.enUsd)));
       if (habla(/\b(gast|ingres|egres|pagamos|detalle|que se)/)) { L.push('Detalle:'); lista(mv.slice(-40), 40, x => x.date + ' ' + x.type + ' ' + x.category + ': ' + limpio(x.description) + ' ' + cant(x.amount, x.mon) + (x.enUsd !== null && x.mon !== 'USD' ? ' = ' + usd(x.enUsd) : '')); }
     } else L.push('Sin gastos ni ingresos anotados en esos días.');
+    // Sin cierre: la misma cuenta que hace el cierre (ventas + cripto + ingresos extra - gastos), dicha como aproximada.
+    if (!dr.length && (v.length || cr.length || mv.length) && ['cierres', 'reportes', 'ventas', 'cripto', 'movimientos', 'cuentas'].every(k => LEIDAS.has(m + '_' + k)) && !mv.some(x => x.enUsd === null)){
+      const real = mv.filter(x => x.category !== 'DINERO APARTE'), tot = tipo => suma(real.filter(x => x.type === tipo), x => x.enUsd);
+      const antes = suma(v, x => x.net_profit) + suma(cr, x => x.net_profit);
+      L.push('GANANCIA APROXIMADA del ' + m.toUpperCase() + ' (sin cierre): ' + usd(antes) + ' de ventas + ' + usd(tot('ingreso')) + ' de ingresos extra - ' + usd(tot('egreso')) + ' de gastos = ' + usd(antes + tot('ingreso') - tot('egreso')));
+    }
     hay('Servicios pagados', 'servicios'); hay('Nómina pagada', 'nomina'); hay('Empleados', 'empleados'); hay('Abonos de clientes', 'abonos'); hay('Compras a proveedores', 'compras'); hay('Saldo con proveedores', 'proveedores'); hay('Gastos fijos', 'fijos'); hay('Préstamos', 'prestamos');
     if (g('servicios').length) L.push('Servicios pagados: ' + usd(suma(g('servicios'), x => x.amount_usd)) + ' (' + g('servicios').map(x => limpio(x.category + ' ' + (x.description || '')) + ' ' + usd(x.amount_usd)).slice(0, 12).join('; ') + ')');
     if (g('nomina').length) L.push('Nómina pagada en esos días: ' + usd(suma(g('nomina'), x => x.amount_usd)) + ' (' + Object.entries(agrupar(g('nomina'), x => x.employee_name)).map(([k, x]) => k + ' ' + usd(suma(x, y => y.amount_usd))).join('; ') + ')');

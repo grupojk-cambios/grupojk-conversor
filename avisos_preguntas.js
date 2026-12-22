@@ -151,7 +151,7 @@ const TEMAS_P = [
 ];
 const SUELTAS_P = new Set(('a al y o e ni de del el la los las en por para que cual cuales cuanto cuanta cuantos cuantas es son fue fueron era hay hubo hubieron hoy ayer antier anteayer dia dias semana mes pasado pasada este esta '
   + 'ultimo ultimos ultima neta neto total mayor detal dame dime pasame me un una favor porfa bot jk cambios nos se tenemos tuvimos hicimos fue '
-  + 'falta faltan cobrar cobrado cobrados cobraron cobro pendiente pendientes quedan queda efectivo ' + MESES_P.join(' ') + ' ' + DIAS_P.join(' ')).split(' '));
+  + 'falta faltan todos todas atrasado atrasados vencido vencidos anteriores cobrar cobrado cobrados cobraron cobro pendiente pendientes quedan queda efectivo ' + MESES_P.join(' ') + ' ' + DIAS_P.join(' ')).split(' '));
 function clavesPregunta(texto, nombres, citado){
   if (citado || (nombres && nombres.length)) return null;
   const claves = new Set();
