@@ -122,16 +122,20 @@ const esDelNegocio = texto => {
   return /\b(?:ganancias?|ganamos|ganado|utilidad|perdidas?|perdimos|gastos?|gastamos|nominas?|sueldos?|salarios?|saldos?|deudas?|deudor(?:es)?|deben?|debemos|fiados?|cierres?|cobrador(?:es)?|ventas?|vendimos|operaciones|pedidos?|reportes?|resumen|contabilidad|proveedor(?:es)?|prestamos?|empleados?|abonos?|historial)\b/.test(t)
     || /\bcuant[oa]s? (?:plata |dinero |saldo |real(?:es)? )?(?:hay|tenemos|queda|quedan|quedo) en\b/.test(t) || /\bcuant[oa]s (?:clientes|rst|envios|transacciones)\b/.test(t);
 };
+// Palabras pegadas al escribir rapido: "damenombre de quien" -> "dame nombre de quien"
+const despegar = s => String(s || '').replace(/\b(dame|dime|pasame|p[aá]same|mandame|m[aá]ndame)(?=(?:el|la|los|las|nombres?|cual(?:es)?|quien(?:es)?|cuant[oa]s?|de)\b)/gi, '$1 ');
 // De quien preguntan: lo que queda al quitar las palabras comunes ("cuanto debe Juan Perez" -> juan, perez).
 const COMUNES_P = new Set(('a al algo algun alguna algunos ahi ahora aqui antes anoche ano anos asi aun bien bot bueno busca buscame cada casi como con contra cual cuales cuando cuanta cuantas cuanto cuantos '
   + 'dame dar de del desde dia dias dice dicen dime decime dinero donde dos el ella ellos en entre era es esa ese eso esos esta estaba estamos estan estar estas este esto estos explica explicame favor fue fueron gracias ha habia han hasta hay haya hace hacen hacer hacemos hecho hizo hola hora horas horario '
   + 'ir jk cambios empresa grupo la las le les lista lleva llevamos llevo lo los llega llego llegaron luego mal manda mandame mandaron mando mas me mejor menos mes mi mio mira mis monto mostrar muestra muestrame mucho muy nada necesito ni no nombre nombres nos nuestro nuestra nuevo nuevos nunca o oye otra otro para pagado pagan pagar pagaron pago pagos paga pasa pasado pasada pasame paso peor pero plata poco por porque porfa porfavor primero primera puede pueden puedes punto '
   + 'que queda quedan quedo quien quienes quiero real revisa revisame saber sabes se sea segun semana ser si sigue sin sino sobre solo somos son su sus tal tambien tanto te tenemos tengo tenia tiene tienen toca toda todas todavia todo todos total tu tus ultima ultimas ultimo ultimos un una uno unos va vamos van ve ver vez y ya yo estado funciona funcionan sirve significa diferencia regla reglas requisito requisitos pasos proceso codigo codigos digitos dura duran vence vencen vigencia minutos '
+  + 'atrasado atrasados vencido vencidos anteriores sistema contable consulta consultas consultar consultaste informacion info datos dato saca sacas sacaste sacan busca buscas leer lee lees responde respondes respondiste contesta contestas grupos aviso avisos '
   + 'hubo hubieron vendio vendieron vende cuesta cuestan vale necesita necesitan sirven puedo podemos debia debian deberia recibimos recibieron recibio hicimos hicieron salio salieron sale salen entro entraron entra abrir abren abrio cerrado cerrados alguien ninguno ninguna persona personas plazo limite tope permitido maximo minimo tiempo exactamente ambos par comparado comparar compara suma sumar dado dados cada fecha fechas numero cantidad lugar parte forma manera manda llama llaman pendiente seguro cierto verdad caso general '
   + 'lunes martes miercoles jueves viernes sabado domingo hoy ayer antier anteayer manana enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre semanal mensual pasados anterior '
   + 'abono abonos abonado abonaron adelanto adelantos app balance banco bancos caja cajas capital cierre cierres cerro cerramos cliente clientes clienta cobrado cobrados cobrador cobradores cobramos cobrar cobraron cobro contabilidad comision comisiones completa completo corte cortes cuadra cuadro cuenta cuentas debe debemos deben debo depositaron deposito depositos detal detalle detalles deuda deudas deudor deudores dolar dolares efectivo egresos empleado empleados entrega entregado entregar entregas entregaron entrego enviada enviadas enviado enviados envio envios equipo facturado falta faltan fiado fiados fijos ganado ganamos ganancia ganancias gano ganar gasta gastado gastamos gastaron gasto gastos ingreso ingresos inversion mayor mayoristas minorista moneda monedas movimientos neta neto nomina nominas operacion operaciones operadora operadoras pendiente pendientes pedido pedidos pidieron pidio perdida perdidas perdimos prestamo prestamos producido promedio proveedor proveedores rct reporte reportes resumen resultado retiro retiros rst salario salarios saldo saldos servicios sueldo sueldos tarjeta tarjetas tasa tasas transaccion transacciones usd usdt utilidad vendido vendieron vendimos venta ventas zelle binance bs cop '
   + 'ecuador peru colombia venezuela argentina uruguay chile paraguay brasil bolivia panama nicaragua honduras guatemala cuba mexico europa euros pichincha pacifico guayaquil produbanco bolivariano solidario austro internacional jep banesco mercantil').split(' '));
 function nombresPregunta(texto){
+  texto = despegar(texto);
   const w = [...new Set(palabrasP(texto).replace(/[/]/g, ' ').trim().split(' '))].filter(x => x.length >= 3 && !/\d/.test(x) && !COMUNES_P.has(x));
   if (!w.length) return [];
   if (w.length <= 3) return w;
@@ -152,8 +156,23 @@ const TEMAS_P = [
 const SUELTAS_P = new Set(('a al y o e ni de del el la los las en por para que cual cuales cuanto cuanta cuantos cuantas es son fue fueron era hay hubo hubieron hoy ayer antier anteayer dia dias semana mes pasado pasada este esta '
   + 'ultimo ultimos ultima neta neto total mayor detal dame dime pasame me un una favor porfa bot jk cambios nos se tenemos tuvimos hicimos fue '
   + 'falta faltan todos todas atrasado atrasados vencido vencidos anteriores cobrar cobrado cobrados cobraron cobro pendiente pendientes quedan queda efectivo ' + MESES_P.join(' ') + ' ' + DIAS_P.join(' ')).split(' '));
+const DEUDA_P = ['grupos', 'saldos'].concat(contaP('deudores', 'proveedores'));
+// Lo que sigue a otra pregunta ("¿cuales?", "¿de quien?") lee lo del tema citado; sin cita, lo de todas las preguntas recientes.
+const temasDe = texto => { const c = new Set(); for (const w of palabrasP(texto).trim().split(' ')){ const x = TEMAS_P.find(y => y[0].test(w)); if (x) x[1].forEach(k => c.add(k)); } return c; };
+function clavesSigue(citado, charla){
+  const c = citado ? temasDe(citado) : new Set();
+  if (!citado && charla.length && charla.every(x => x.claves)) charla.forEach(x => x.claves.forEach(k => c.add(k)));
+  return c.size ? [...c] : null;
+}
+const SIGUE_P = new Set('y pero ok bot dame dime pasame el la los las nombre nombres de a en con que son es cual cuales quien quienes cuanto cuanta cuantos cuantas cliente clientes banco monto hora eso esos ese donde cuando por'.split(' '));
+const sigueJK = texto => palabrasP(despegar(texto)).trim().split(' ').every(w => SIGUE_P.has(w));
 function clavesPregunta(texto, nombres, citado){
-  if (citado || (nombres && nombres.length)) return null;
+  if (citado) return null;
+  if (nombres && nombres.length){
+    // "cuanto debe Juan Perez": solo saldos y deudas. Con cualquier otra palabra se lee todo lo de esa persona.
+    const resto = palabrasP(texto).trim().split(' ').filter(w => nombres.indexOf(w) === -1), deuda = /^(?:debe|deben|deuda|deudas|saldo)$/;
+    return resto.some(w => deuda.test(w)) && resto.every(w => deuda.test(w) || SUELTAS_P.has(w)) ? DEUDA_P : null;
+  }
   const claves = new Set();
   for (const w of palabrasP(texto).trim().split(' ')){
     const tema = TEMAS_P.find(x => x[0].test(w));

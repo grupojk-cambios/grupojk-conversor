@@ -1596,6 +1596,7 @@ if (REGISTRO_NUEVOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
 // Y TODO lo demas (16/12, Kelvin: "agregalo todo"): cualquier respuesta de Kelvin a un mensaje del BOT en este grupo (detal,
 // registro de nuevos, vistas de ensayo...) va a aprender, para la revision. Lo unico que NO: "forzar" (la entrega del
 // comprobante que no cuadra; Kelvin: "solo forzar") y el "si"/"no" del registro (arriba). Mensajes del bot = id 3EB0.
+__ES_PREGUNTA__
 let audioA = null;
 try { audioA = (dat.message || {}).audioMessage || null; } catch(e){}
 if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === true && !loEscribioElBot && (texto || audioA)){
@@ -1624,7 +1625,7 @@ if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
       proveedor: gV ? gV.proveedor === true : false, fila_id: null, etapa: 'vigilante', texto: citadoA.slice(0, 500) });
   }
   // (21/12) una PREGUNTA que cita al bot ("¿y ayer?") no es una enseñanza: se contesta mas abajo.
-  if (!avisoMayor && stzA.indexOf('3EB0') === 0 && !/^\s*forzar\b/i.test(texto) && !/\?\s*$/.test(texto)){
+  if (!avisoMayor && stzA.indexOf('3EB0') === 0 && !/^\s*forzar\b/i.test(texto) && !/\?\s*$/.test(texto) && !esPreguntaCorta(texto)){
     const origenA = /ENSAYO \(registro|cliente nuevo|clientes nuevos/i.test(citadoA) ? 'registro' : 'general';
     avisoMayor = JSON.stringify({ grupo_jid: '', grupo_nombre: '', grupo_tipo: '', proveedor: false, fila_id: null, etapa: origenA, texto: citadoA.slice(0, 500) });
   }
@@ -1644,8 +1645,7 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   const tC = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   // (17/12) hasta 300 letras y con gentilicios, monedas y ciudades: "si te doy pesos colombianos para que me caigan 550$ en Merida..."
   // (21/12) y cualquier PREGUNTA sobre Cambios JK (avisos_es_pregunta.js), tambien citando un mensaje.
-__ES_PREGUNTA__
-  const preguntaC = !!texto && esPreguntaJK(texto);
+  const preguntaC = !!texto && esPreguntaJK(texto, !!ctxC.stanzaId);
   const pideC = texto ? (texto.length <= 300 && (
     /\b(cuentas?|ctas?|tasas?|pizarra|cotiz\w*|cambio|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega|cae|caen|queda|quedan)|cuanto\s+(?:te|le|les|me|nos)\s+(?:doy|damos|cae|caen|llega|llegan|queda|quedan|sale|salen|dan)|a\s+como\s+(?:esta|va|pagan|sale)|(?:que|cual|cuanta)\s+cantidad|para\s+que\s+(?:me\s+|le\s+|les\s+|nos\s+)?(?:recib|lleg|caig)\w*|mayor|detal|vip|rst)\b/.test(tC)
     || /\b(ecuador|peru|colombia|venezuela|vzla|argentina|uruguay|chile|paraguay|brasil|brazil|bolivia|panama|nicaragua|honduras|guatemala|cuba|mexico|costa rica|dominicana|zelle|europa|euros?|usdt|billetera)\b/.test(tC)

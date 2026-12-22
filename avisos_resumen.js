@@ -71,14 +71,14 @@ if (nombres.length){
   tit('LO QUE HAY SOBRE "' + (p.nombres || []).join(' ') + '"');
   const buscadas = ['grupos', 'saldos', 'diario', 'busca', 'buscadetal', 'buscarst', 'cobradores'].concat(crudas.conta === null ? [] : ['mayor', 'detal'].flatMap(m => ['_deudores', '_proveedores', '_cuentas', '_buscaventas', '_buscaabonos', '_empleados', '_nomina'].map(k => m + k)));
   if (S.length) lista(S, 60, x => x);
-  const sinLeer = buscadas.filter(k => !LEIDAS.has(k));
+  const sinLeer = buscadas.filter(k => pedida(k) && !LEIDAS.has(k));
   if (sinLeer.length) L.push('Parte de los datos sobre esto NO SE PUDO LEER (' + sinLeer.join(', ') + '): puede faltar información.');
-  else if (!S.length) L.push('Nada coincide con esa palabra. Si era un nombre, no aparece en los datos; si parece un error al escribir u otra palabra, no la menciones.');
+  else if (!S.length) L.push('Nadie se llama así en los datos. Solo si la pregunta es sobre esa persona, dilo. Si es una palabra mal escrita, no la menciones y contesta la pregunta con los DATOS y la CONVERSACION RECIENTE.');
 }
 
 // ---------- operacion (bot) ----------
 if (crudas.bot !== null){
-  tit('OPERACION MAYOR (lo que registró el bot en WhatsApp)', 'opmayor');
+  tit('OPERACION MAYOR (lo que registró el bot en WhatsApp)', 'opmayor', 'saldos');
   const om = de('opmayor'), di = de('diario');
   if (leido('Pedidos y retiros del mayor', 'opmayor')){
   L.push('Pedidos y retiros: ' + om.length + '. ' + Object.entries(agrupar(om, x => x.tipo)).map(([k, x]) => k + ' ' + x.length).join(', '));
@@ -117,10 +117,17 @@ if (crudas.bot !== null){
     if (gastosC.length) L.push('Gastos anotados por los cobradores en esos días: ' + gastosC.length + ' por ' + usd(-suma(gastosC, montoRst)));
   }
   // (21/12, Kelvin: "yo solo le pedi los rst de hoy") por cobrar = los de los dias consultados. Los atrasados, solo si los piden.
+  // "Mayra Bet · GUAYAQUIL 500$" lo publico el bot y trae el cliente; "GUAYAQUIL 500$" lo pego alguien a mano en el grupo del banco.
+  const conCliente = v => /^.+ · /.test(String(v.resumen || ''));
+  const duenio = v => {
+    if (conCliente(v) || v.banco === 'cobros') return '';
+    const par = de('rst').filter(x => x !== v && conCliente(x) && x.banco === v.banco && montoRst(x) > 0 && montoRst(x) === montoRst(v) && Math.abs(Date.parse(x.recibido_en) - Date.parse(v.recibido_en)) <= 2 * 3600000);
+    return ' [sin cliente anotado' + (v.origen === 'manual' ? ': lo pegaron a mano en el grupo del banco' : '') + (par.length ? '. PUEDE ser el mismo de ' + par.map(x => limpio(x.resumen) + ', ' + horaEc(x.recibido_en) + ', ' + x.cobro).join(' o ') + '; no está confirmado' : '') + ']';
+  };
   const ponerPend = (que, l) => {
     const venc = l.filter(v => Date.parse(v.vence_en) < Date.parse(p.ahora));
     L.push(que + ': ' + l.length + ' por ' + usd(suma(l, montoRst)));
-    lista(l, 25, v => limpio(v.resumen) + ' (llegó ' + horaEc(v.recibido_en) + ', ' + (venc.includes(v) ? 'venció ' : 'vence ') + horaEc(v.vence_en) + ')');
+    lista(l, 25, v => limpio(v.resumen) + duenio(v) + ' (llegó ' + horaEc(v.recibido_en) + ', ' + (venc.includes(v) ? 'venció ' : 'vence ') + horaEc(v.vence_en) + ')');
   };
   if (LEIDAS.has('rst')) ponerPend('RST POR COBRAR ' + (r.desde === p.hoy ? 'DE HOY' : 'de los días consultados'), de('rst').filter(v => esRst(v) && v.cobro === 'pendiente'));
   if (habla(/\b(tod[oa]s|atrasad[oa]s?|vencid[oa]s?|vencieron|viej[oa]s?|anteriores|acumulad[oa]s?)\b/) && leido('RST atrasados', 'rstpend'))
@@ -154,7 +161,7 @@ if (crudas.conta === null) { tit('CONTABILIDAD'); L.push('El sistema contable to
 else {
   for (const m of ['mayor', 'detal']){
     const g = k => de(m + '_' + k), enRango = x => x.date >= r.desde && x.date <= r.hasta, hay = (que, ...k) => leido(que, ...k.map(x => m + '_' + x));
-    tit('CONTABILIDAD ' + m.toUpperCase() + ' (sistema contable)', m + '_reportes');
+    tit('CONTABILIDAD ' + m.toUpperCase() + ' (sistema contable)', m + '_reportes', m + '_deudores');
     // El reporte de un dia puede repetirse: vale el ultimo. Si ese dia solo hay cierre, vale el cierre.
     const cerrados = {};
     g('cierres').forEach(c => { cerrados[c.date] = { neta: Number(c.net_profit_day), porCobrar: c.total_debtors_usd }; });

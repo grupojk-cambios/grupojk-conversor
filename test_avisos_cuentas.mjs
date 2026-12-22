@@ -355,7 +355,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   chk(pasa('eso era un pago', cita, true).accionPausa === 'aprender', '   ...pero lo que Kelvin le ENSEÑA citando sigue yendo a aprender');
 
   // --- el plan: solo lectura y sin datos sensibles ---
-  const p = await ent('¿Cuánto debe Juan Pérez?');
+  const p = await ent('¿Qué hay de Juan Pérez?');
   const plan = [];
   for (const base of ['bot', 'contabilidad']) plan.push(...await correr("const BASE = '" + base + "';\n" + readFileSync('avisos_plan.js', 'utf8'), { tablas: { 'Entender Pedido': [p] } }));
   chk(plan.length > 40 && plan.every(x => /^select=k_\w+:\w+/.test(x.filtro)), 'cada consulta trae su marca k_<clave>', plan.length);
@@ -386,7 +386,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   const res = async (pregunta, botF, contaF, falla) => { const pr = await ent(pregunta);
     const tablas = { 'Filas del Bot': leer1('bot', pr, botF, falla) }; if (contaF) tablas['Filas de Contabilidad'] = leer1('contabilidad', pr, contaF, falla);
     return (await correr(resumen, { ahora, tablas: Object.assign({ 'Entender Pedido': [pr] }, tablas) }))[0].datos; };
-  const d = await res('¿Cuánto debe Juan Pérez?', bot, conta);
+  const d = await res('¿Qué hay de Juan Pérez?', bot, conta);
   chk(d.includes('2 clientes deben en total 200.00$') && d.includes('Saldo corrido según el bot de Juan Pérez: DEBE 150.50$') && d.includes('JUAN PEREZ DEBE 80.00$'), 'saldo de un cliente: el del bot y el contable, cada uno con su nombre');
   chk(d.includes('2 clientes deben 100.00$; 1 con saldo a favor 30.00$; NETO por cobrar 70.00$'), 'por cobrar: deben, a favor y neto');
   chk(d.includes('GASTOS en dólares: 41.25$') && d.includes('100.00 USD; 5,000.00 VES'), 'gastos en dólares (no mezcla monedas, sin DINERO APARTE) y saldos por moneda');
@@ -407,10 +407,29 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   chk(!/ATRASADOS|PICHINCHA 70/.test(cob), '   ...y sin los de otros dias, que nadie pidio');
   chk(/RST ATRASADOS por cobrar [^:]*: 1 por 70\.00\$/.test(await res('¿Cuántos RST vencidos faltan por cobrar?', bot, conta)), '   ...si piden los vencidos, salen aparte');
   chk(/GANANCIA APROXIMADA del MAYOR \(sin cierre\): 0\.00\$ de ventas \+ 0\.00\$ de ingresos extra - 41\.25\$ de gastos = -41\.25\$/.test(await res('ganancia de hoy', bot, conta)) && !/APROXIMADA/.test(ayer.split('## CONTABILIDAD DETAL')[0]), 'sin cierre: la ganancia aproximada resta los gastos (y con cierre no sale)');
-  for (const [t, n] of [['Y cuantos rst faltan por cobrar?', 6], ['Cual es la ganancia de ayer?', 13], ['¿cuánto debe Juan Pérez?', 0], ['cuanto falta por cobrar?', 0], ['resumen de ayer', 0], ['ganancia de ayer y deudores', 0]]){
+  for (const [t, n] of [['Y cuantos rst faltan por cobrar?', 6], ['Cual es la ganancia de ayer?', 13], ['¿qué hay de Juan Pérez?', 0], ['¿cuánto debe Juan Pérez?', 6], ['cuanto falta por cobrar?', 0], ['resumen de ayer', 0], ['ganancia de ayer y deudores', 0]]){
     const e1 = await ent(t), cuantas = leer1('bot', e1, []).length + leer1('contabilidad', e1, []).length;
     chk(n ? cuantas === n : e1.claves === null && cuantas >= 42, '"' + t + '" -> ' + (n || 'todas las') + ' consultas', cuantas);
   }
+  // (21/12, visto en vivo) la conversacion: "Cuales?", "Pero damenombre de quien???" y "¿en donde consultas...?"
+  const RST5 = ['rst', 'rstpend', 'cobradores', 'cortes', 'entregas'], mDebe = { ts: ahora - 60000, q: 'cuanto debe lizandro araujo', a: 'x', nombres: ['lizandro', 'araujo'], claves: ['saldos'], rango: { desde: '2026-12-21', hasta: '2026-12-21', dicho: false } };
+  const mRst = Object.assign({}, mDebe, { q: 'cuantos rst faltan', nombres: [], claves: RST5 }), citaRst = '*Faltan por cobrar 2 RST por 720.00$ de hoy.*';
+  for (const [t, extra, charlaJK] of [['Cuales?', { citado: citaRst }, [mDebe]], ['Cuales', { citado: citaRst }, [mDebe]], ['Pero damenombre de quien???', {}, [mRst]], ['Cuantos rst faltan por cobrar?', {}, [mDebe]]]){
+    const e2 = await ent(t, extra, { charlaJK });
+    chk(e2 && e2.nombres.length === 0 && e2.claves && RST5.every(k => e2.claves.includes(k)), '"' + t + '"' + (extra.citado ? ' citando' : '') + ' -> los RST, sin inventar nombres', JSON.stringify(e2 && [e2.nombres, e2.claves]));
+  }
+  const dos = await ent('Cuales?', {}, { charlaJK: [mDebe, mRst] });
+  chk(dos && dos.claves.includes('saldos') && dos.claves.includes('rst'), '   ...sin cita y con dos temas recientes: lee los dos');
+  const dq = await ent('Y en donde consultas en el bot con los grupos? O en el sistema contable?');
+  chk(dq && dq.nombres.length === 0 && /De dónde saca el bot/.test(await res('Y en donde consultas en el bot con los grupos? O en el sistema contable?', bot, conta)), '"¿en donde consultas?" -> va a la IA, sin nombres y con la explicacion', JSON.stringify(dq && dq.nombres));
+  chk(!(await ent('Cuales')) && (await ent('rst atrasados')) && (await ent('rst atrasados')).nombres.length === 0 && !(await ent('rst 100$ pichincha')), '"Cuales" suelto se calla; "rst atrasados" se contesta; un retiro no es pregunta');
+  const deb = await ent('Cuanto debe lizandro araujo?');
+  chk(deb.nombres.join() === 'lizandro,araujo' && deb.claves.length === 6, '"cuanto debe X" lee solo saldos y deudas', JSON.stringify([deb.nombres, deb.claves]));
+  const debR = await res('Cuanto debe Juan Pérez?', bot, conta);
+  chk(/DEBE 150\.50\$/.test(debR) && /JUAN PEREZ DEBE 80\.00\$/.test(debR) && !/NO SE PUDO LEER/.test(debR), '   ...y da los dos saldos', debR.slice(0, 1200));
+  const par = bot.concat({ k_rst: 'z', banco: 'guayaquil', resumen: 'Prueba Dos · GUAYAQUIL 500$', cobro: 'cobrado', recibido_en: '2026-12-21T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' });
+  chk(/GUAYAQUIL 500\$ \[sin cliente anotado.*PUEDE ser el mismo de Prueba Dos/.test(await res('¿Cuántos RST faltan por cobrar?', par, conta)), 'un RST sin cliente lo dice, y señala el posible repetido');
+  chk(pasa('Cuales', cita, true).accionPausa === 'cuentas' && pasa('Cuales', cita).accionPausa === 'cuentas' && pasa('eso era un pago', cita, true).accionPausa === 'aprender', 'bot principal: "Cuales" citando se contesta (no va a aprender)');
   const vacio = await res('ganancia de ayer', [], []);
   chk(/Ventas anotadas: 0/.test(vacio) && !/NO SE PUDO LEER/.test(vacio), '   ...y una tabla vacia SI es cero');
   const seg = await ent('Ni mayor ni detal?', {}, { charlaJK: [{ ts: ahora - 60000, q: 'ganancia de ayer', a: 'x', nombres: [], rango: { desde: '2026-12-20', hasta: '2026-12-20', dicho: true } }] });
