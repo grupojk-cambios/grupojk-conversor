@@ -76,6 +76,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   (`build_mayor.ps1`) y también el detal (`build_ia_atencion.ps1` y `build_operacion_publicar.ps1`),
   y correr `test_mayor_parser.mjs` y `test_detal_paises.mjs`. No renombrar esas dos funciones.
 - **Horario de atención (habitual y eventual):** vive SOLO en `horario_jk.js` (el navideño y los de otras temporadas van en
-  `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 7 workflows que lo copian:
-  `build_debounce_admin`, `build_ia_atencion`, `build_mayor`, `build_mayor_alertas`, `build_mayor_noche`, `build_liberar_noche`
-  y `build_apertura_cierre`, y correr `test_horario.mjs` y `test_horario_eventual.mjs`.
+  `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 8 workflows que lo copian:
+  `build_debounce_admin`, `build_ia_atencion`, `build_mayor`, `build_mayor_alertas`, `build_mayor_noche`, `build_liberar_noche`,
+  `build_apertura_cierre` y `build_avisos_cuentas`, y correr `test_horario.mjs` y `test_horario_eventual.mjs`.
+- **Preguntas en el grupo de avisos:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
+  pregunta, en `avisos_es_pregunta.js` (lo copian `build_avisos_cuentas` y `build_v12`: si cambia, se despliegan los dos).
+  Por ahí el bot solo LEE Supabase. Prueba: `test_avisos_cuentas.mjs`.

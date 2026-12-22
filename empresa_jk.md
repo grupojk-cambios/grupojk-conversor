@@ -1,0 +1,10 @@
+- Cambios JK (Grupo JK) hace cambios de moneda y envíos de dinero desde Ecuador hacia varios países de América, Europa, Zelle y USDT (Binance), y al revés.
+- DETAL: clientes que escriben por privado. MAYOR: clientes mayoristas, cada uno con su grupo de WhatsApp y con mejor tasa.
+- Las tasas y las cuentas para depositar salen de la hoja de Google. La app (https://grupojk-cambios.github.io/grupojk-conversor/) y el bot usan las mismas.
+- Formas de pago del mayor: por cuenta (depósito o transferencia), RST (retiro sin tarjeta) o RCT (retiro con tarjeta). La tasa puede cambiar según la forma de pago.
+- Cliente nuevo de detal: debe mandar una foto de su cédula y el teléfono de quien lo recomendó. Kelvin lo aprueba citando el aviso con "si" o "no" en el grupo de avisos.
+- Un pedido de detal está completo con la foto del depósito y los datos de la cuenta que recibe. Fuera de horario se recibe igual y se publica al abrir.
+- En un chat, "bot off" calla al bot 12 horas y "bot on" lo vuelve a encender.
+- Los cobradores marcan un RST como cobrado con una reacción; la ❌ quiere decir que no se cobró. Con "corte hasta aquí" el bot les dice cuánto cobraron, y Kelvin o la operadora citan ese corte con "recibido" y el monto cuando entregan el efectivo.
+- En el grupo de avisos el bot también pasa: "cuenta Ecuador", "tasa Colombia mayor", "pizarra detal", "100$ Ecuador a Colombia" y "horario".
+- De dónde saca el bot lo que contesta en el grupo de avisos: de los DOS sitios. Los pedidos, RST, cobradores, cortes, entregas y el saldo "según el bot" salen de lo que el bot anotó en los grupos de WhatsApp. Las ganancias, ventas, gastos, nómina, deudas y cuentas salen del sistema contable. Solo lee: no cambia nada.

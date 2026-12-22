@@ -290,8 +290,8 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   const c = wf.connections;
   const sig = n => ((c[n] || {}).main || []).map(s => (s || []).map(x => x.node));
   chk(JSON.stringify(sig('¿Es Audio?')) === JSON.stringify([['Descargar Audio'], ['Entender Pedido']]), '¿Es Audio? -> si: Descargar Audio / no: Entender Pedido');
-  chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
-      && sig('Consultar Cuentas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
+  chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === '¿Es Pregunta?' && sig('¿Es Pregunta?')[1][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
+      && sig('Consultar Cuentas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
       'la cadena completa hasta Responder en Avisos / sin Cita');
   const resp1 = nodo(wf, 'Responder en Avisos');
   chk(resp1.parameters.options.batching.batch.batchSize === 1, 'los mensajes salen de a uno y en orden (DETAL antes que MAYOR)');
@@ -308,6 +308,150 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   chk(!/__[A-Z_]{4,}__/.test(JSON.stringify(wf)), 'no quedo ningun marcador __X__ sin reemplazar');
   chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
   chk(wf.nodes.every(n => n.type !== 'n8n-nodes-base.httpRequest' || !n.credentials || n.credentials.httpHeaderAuth), 'Evolution con su credencial (sin llaves en el codigo)');
+}
+
+console.log('');
+console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
+{
+  const ahora = Date.parse('2026-12-21T19:30:00-05:00');       // lunes, ya cerrados
+  const code = nodo(wf, 'Entender Pedido').parameters.jsCode;
+  const ent = async (texto, extra = {}, memoria = {}) => (await correr(code, { entrada: Object.assign({ texto, msgId: 'P1', jid: AVISOS }, extra), ahora, memoria }))[0] || null;
+
+  // --- horario: por codigo, sin IA ---
+  const h = await ent('horario navideño');
+  chk(h && h.pedido === 'preguntar' && /HORARIO NAVIDEÑO/.test(h.pregunta) && /jueves 24 de diciembre: de 9:00 am a 4:00 pm/.test(h.pregunta) && /viernes 25 de diciembre: CERRADO/.test(h.pregunta)
+      && /vuelve el lunes 4 de enero/.test(h.pregunta), '"horario navideño" -> el horario completo, con fechas especiales y cuando vuelve el habitual', JSON.stringify(h));
+  for (const [t, esp] of [['abren el 24?', /^📅 \*jueves 24 de diciembre: de 9:00 am a 4:00 pm\*/], ['¿trabajamos en navidad?', /^📅 \*viernes 25 de diciembre: CERRADO/],
+      ['a que hora cerramos mañana', /^📅 \*martes 22 de diciembre: de 9:00 am a 7:30 pm\*/], ['¿abren el domingo?', /^📅 \*domingo 27 de diciembre: de 10:00 am a 5:00 pm\*/], ['pásame el horario', /^🕘 Hoy lunes 21/]]){
+    const r = await ent(t); chk(r && r.pedido === 'preguntar' && esp.test(r.pregunta), '"' + t + '"', JSON.stringify(r && r.pregunta));
+  }
+
+  // --- que va a la IA, con que fechas y de quien ---
+  for (const [t, desde, hasta, nombres] of [['cuánto debe Juan Pérez', '2026-12-21', '2026-12-21', 'juan,perez'], ['ganancia de ayer', '2026-12-20', '2026-12-20', ''], ['¿cuánto ganamos este mes?', '2026-12-01', '2026-12-21', ''],
+      ['gastos del 15 al 18 de diciembre', '2026-12-15', '2026-12-18', ''], ['resumen del mes pasado', '2026-11-01', '2026-11-30', ''], ['¿cuánto vendimos la semana pasada?', '2026-12-14', '2026-12-20', ''],
+      ['cuanto hay en la cuenta de Ecuador', '2026-12-21', '2026-12-21', ''], ['¿cuánto dura un RST de Pichincha?', '2026-12-21', '2026-12-21', ''], ['deudores del mayor', '2026-12-21', '2026-12-21', '']]){
+    const r = await ent(t);
+    chk(r && r.pedido === 'preguntaIA' && r.rango.desde === desde && r.rango.hasta === hasta && r.nombres.join() === nombres, '"' + t + '" -> pregunta, ' + desde + ' a ' + hasta + (nombres ? ', de ' + nombres : ''), JSON.stringify(r && [r.pedido, r.rango, r.nombres]));
+  }
+  const largo = await ent('ventas desde enero hasta diciembre?');
+  chk(largo && largo.rango.recortado && largo.rango.hasta === '2026-12-21', 'mas de 2 meses: se recorta y queda anotado', JSON.stringify(largo && largo.rango));
+  const memY = { charlaJK: [{ ts: ahora - 60000, q: 'ventas de Juan', a: 'x', nombres: ['juan'], rango: { desde: '2026-12-21', hasta: '2026-12-21', dicho: true } }] };
+  const y = await ent('¿y ayer?', {}, memY);
+  chk(y && y.nombres.join() === 'juan' && y.rango.desde === '2026-12-20' && /ventas de Juan/.test(y.charla), '"¿y ayer?" sigue hablando de lo mismo', JSON.stringify(y && [y.nombres, y.rango]));
+  for (const t of ['ya le pagué a Juan', 'ya cerré la caja', 'listo', 'ok, cuando llegue te aviso', 'pasale la cuenta a Pedro', 'el cliente ya mandó la foto', 'le pasé el horario al cliente'])
+    chk(!(await ent(t)), '"' + t + '" -> se calla');
+
+  // --- el bot principal deja pasar las preguntas, tambien citando ---
+  const sol = nodo(wfBot, 'Solo Estos Numeros').parameters.jsCode, gate = readFileSync('avisos_es_pregunta.js', 'utf8').replace(/\r\n/g, '\n').trimEnd();
+  chk(sol.replace(/\r/g, '').includes(gate) && code.replace(/\r/g, '').includes(gate), 'los dos workflows usan el MISMO avisos_es_pregunta.js (si falla: falta construir)');
+  const pasa = (texto, ctx, fromMe = false) => {
+    const items = [{ json: { body: { data: { key: { remoteJid: AVISOS, fromMe, id: 'Q1' }, messageTimestamp: Math.floor(Date.now() / 1000), message: { extendedTextMessage: { text: texto } }, contextInfo: ctx } } } }];
+    const vacio = hacer$({ 'Clientes Detal Permitidos': [], 'Perfiles Detal App': [], 'Redis Leer Pausa': [{}], 'Redis Leer Aviso': [{}], 'Grupos Mayor': [], 'Redis Leer Registro': [{}], 'Redis Leer Registro Aviso': [{}], 'Redis Leer Aviso Mayor': [{}] });
+    return new Function('$input', '$', sol)({ all: () => [{ json: {} }] }, n => n === 'Webhook Evolution API' ? { all: () => items, first: () => items[0] } : vacio(n)).map(i => i.json)[0] || {};
+  };
+  chk(pasa('horario navideño').accionPausa === 'cuentas' && pasa('¿Cuánto debe Juan Pérez?').accionPausa === 'cuentas', 'el bot principal pasa "horario navideño" y "¿Cuánto debe Juan Pérez?"');
+  const cita = { stanzaId: '3EB0AAAA', quotedMessage: { conversation: 'Juan debe 10$' } };
+  chk(pasa('¿y ayer?', cita).citado === 'Juan debe 10$' && pasa('¿y ayer?', cita, true).accionPausa === 'cuentas', '   ...y una pregunta citando la respuesta del bot, tambien la de Kelvin (con lo citado)');
+  chk(pasa('eso era un pago', cita, true).accionPausa === 'aprender', '   ...pero lo que Kelvin le ENSEÑA citando sigue yendo a aprender');
+
+  // --- el plan: solo lectura y sin datos sensibles ---
+  const p = await ent('¿Qué hay de Juan Pérez?');
+  const plan = [];
+  for (const base of ['bot', 'contabilidad']) plan.push(...await correr("const BASE = '" + base + "';\n" + readFileSync('avisos_plan.js', 'utf8'), { tablas: { 'Entender Pedido': [p] } }));
+  chk(plan.length > 40 && plan.every(x => /^select=k_\w+:\w+/.test(x.filtro)), 'cada consulta trae su marca k_<clave>', plan.length);
+  chk(!plan.some(x => /telefono|phone|identification|account_number|cedula|datos|clave|payment_details/.test(x.filtro)), 'nunca pide telefonos, cedulas, cuentas ni claves');
+  chk(wf.nodes.filter(n => n.type === 'n8n-nodes-base.supabase').every(n => n.parameters.operation === 'getAll'), 'los nodos de Supabase solo LEEN');
+
+  // --- el resumen: las sumas las hace el codigo ---
+  const resumen = nodo(wf, 'Armar Resumen').parameters.jsCode;
+  const bot = [{ k_grupos: 'g1', nombre: 'Juan Pérez', tipo: 'cliente', activo: true, forma_pago: 'rst' }, { k_grupos: 'g2', nombre: 'Prueba Dos', tipo: 'cliente', activo: true },
+    { k_saldos: 'g1', saldo_corrido: '-150.50' }, { k_saldos: 'g2', saldo_corrido: '-49.50' }, ...[['guayaquil', 'GUAYAQUIL 500$', 'pendiente'], ['guayaquil', 'GUAYAQUIL 220$', 'pendiente'], ['pichincha', 'PICHINCHA 100$', 'cobrado'], ['cobros', 'COBROS -11$ (-11$ / Monedas)', 'cobrado'], ['cobros', 'COBROS ENTREGA -7840$ (-7840$ Entregado X)', 'pendiente'], ['pichincha', 'PICHINCHA 70$', 'pendiente', '2026-12-19']]
+      .flatMap(([banco, resumen, cobro, viejo], i) => (viejo ? [] : ['k_rst']).concat(cobro === 'pendiente' ? 'k_rstpend' : []).map(k => ({ [k]: 'v' + i, banco, resumen, cobro, recibido_en: (viejo || '2026-12-21') + 'T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' })))];
+  const conta = [{ k_mayor_cuentas: 'a1', name: 'EFECTIVO', currency: 'USD', current_balance: 100 }, { k_mayor_cuentas: 'a2', name: 'BANCO BS', currency: 'VES', current_balance: 5000 },
+    { k_mayor_deudores: 'd1', client_name: 'JUAN PEREZ', current_debt: 80 }, { k_mayor_deudores: 'd2', client_name: 'OTRO', current_debt: 20 }, { k_mayor_deudores: 'd3', client_name: 'FAVOR', current_debt: -30 },
+    { k_mayor_movimientos: 'm1', date: '2026-12-21', type: 'egreso', category: 'GASTOS', amount: 40, account_id: 'a2', notes: '[MON:USD|USD:40]' },
+    { k_mayor_movimientos: 'm2', date: '2026-12-21', type: 'egreso', category: 'GASTOS', amount: 1000, account_id: 'a2', notes: '[MON:VES|USD:1.25]' },
+    { k_mayor_movimientos: 'm3', date: '2026-12-21', type: 'egreso', category: 'DINERO APARTE', amount: 9, account_id: 'a1', notes: '' },
+    { k_mayor_reportes: 'r1', date: '2026-12-20', cuadra: true, ganancia_neta: 12.5, ganancia: { neta: 12.5, regionales: 20, gastos: 7.5 } }];
+  // Las filas pasan por el codigo real de "Anotar" (una consulta por vuelta). falla = claves cuya consulta da error.
+  const anotar = readFileSync('avisos_anotar.js', 'utf8');
+  const leer1 = (base, pr, filas, falla = []) => {
+    const lista = new Function('$', "const BASE = '" + base + "';\n" + readFileSync('avisos_plan.js', 'utf8'))(hacer$({ 'Entender Pedido': [pr] }));
+    return lista.map((c, i) => {
+      const suyas = falla.includes(c.json.clave) || falla.includes('todas') ? [{ error: 'failed to parse order' }] : filas.filter(f => ('k_' + c.json.clave) in f);
+      const its = (suyas.length ? suyas : [{}]).map(json => ({ json }));
+      return new Function('$', '$input', '$runIndex', "const PLAN = 'Plan';\n" + anotar)(() => ({ all: () => lista }), { all: () => its }, i)[0].json;
+    });
+  };
+  const res = async (pregunta, botF, contaF, falla) => { const pr = await ent(pregunta);
+    const tablas = { 'Filas del Bot': leer1('bot', pr, botF, falla) }; if (contaF) tablas['Filas de Contabilidad'] = leer1('contabilidad', pr, contaF, falla);
+    return (await correr(resumen, { ahora, tablas: Object.assign({ 'Entender Pedido': [pr] }, tablas) }))[0].datos; };
+  const d = await res('¿Qué hay de Juan Pérez?', bot, conta);
+  chk(d.includes('2 clientes deben en total 200.00$') && d.includes('Saldo corrido según el bot de Juan Pérez: DEBE 150.50$') && d.includes('JUAN PEREZ DEBE 80.00$'), 'saldo de un cliente: el del bot y el contable, cada uno con su nombre');
+  chk(d.includes('2 clientes deben 100.00$; 1 con saldo a favor 30.00$; NETO por cobrar 70.00$'), 'por cobrar: deben, a favor y neto');
+  chk(d.includes('GASTOS en dólares: 41.25$') && d.includes('100.00 USD; 5,000.00 VES'), 'gastos en dólares (no mezcla monedas, sin DINERO APARTE) y saldos por moneda');
+  chk(/El MAYOR no tiene cierre hecho en ningún día consultado.*Último cierre: 2026-12-20: ganancia neta 12\.50\$/.test(d), 'un día sin cierre lo dice y da el último');
+  const ayer = await res('ganancia de ayer', bot, conta);
+  chk(/OJO: las ventas de ese día cambiaron/.test(ayer) && /GANANCIA NETA del MAYOR en los días cerrados \(1\): 12\.50\$/.test(ayer) && /El DETAL no tiene cierre hecho/.test(ayer), 'ganancia: dice de cuál es (mayor o detal) y, si corrigieron ventas después del cierre, lo avisa', ayer.slice(0, 1500));
+  const sin = await res('ganancia de ayer', bot);
+  chk(/todavía NO está conectado/.test(sin), 'sin la credencial de contabilidad: lo dice (no inventa)');
+  const err = await res('ganancia de ayer', bot, conta, ['todas']);
+  const cuerpo = err.slice(0, err.indexOf('## LA EMPRESA'));
+  chk(/Ventas: NO SE PUDO LEER/.test(cuerpo) && /Cierres y ganancia neta: NO SE PUDO LEER/.test(cuerpo) && !/\d\.\d\d\$|ningún día consultado|: 0/.test(cuerpo), 'si Supabase falla: "NO SE PUDO LEER", sin un solo cero', cuerpo);
+  const parte = await res('ganancia de ayer', bot, conta, ['mayor_cierres']);
+  chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /Ventas anotadas: 0/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
+  // (21/12, visto en vivo) una entrega de efectivo salio como RST por cobrar: "COBROS ENTREGA -7840$"
+  const cob = await res('¿Cuántos RST faltan por cobrar?', bot, conta);
+  chk(/RST POR COBRAR DE HOY: 2 por 720\.00\$/.test(cob) && /TOTAL RST [^:]*: 3 RST por 820\.00\$; cobrados 1 \(100\.00\$\), pendientes 2 \(720\.00\$\)/.test(cob) && !/7,?840/.test(cob) && /Gastos anotados por los cobradores[^:]*: 1 por 11\.00\$/.test(cob), 'RST por cobrar: sin contar entregas ni gastos de los cobradores', cob.slice(0, 1500));
+  chk(!/CONTABILIDAD|OPERACION|NO SE PUDO LEER/.test(cob.slice(0, cob.indexOf('## LA EMPRESA'))), '   ...y no menciona lo que no se consultó', cob.slice(0, 1500));
+  chk(!/ATRASADOS|PICHINCHA 70/.test(cob), '   ...y sin los de otros dias, que nadie pidio');
+  chk(/RST ATRASADOS por cobrar [^:]*: 1 por 70\.00\$/.test(await res('¿Cuántos RST vencidos faltan por cobrar?', bot, conta)), '   ...si piden los vencidos, salen aparte');
+  chk(/GANANCIA APROXIMADA del MAYOR \(sin cierre\): 0\.00\$ de ventas \+ 0\.00\$ de ingresos extra - 41\.25\$ de gastos = -41\.25\$/.test(await res('ganancia de hoy', bot, conta)) && !/APROXIMADA/.test(ayer.split('## CONTABILIDAD DETAL')[0]), 'sin cierre: la ganancia aproximada resta los gastos (y con cierre no sale)');
+  for (const [t, n] of [['Y cuantos rst faltan por cobrar?', 6], ['Cual es la ganancia de ayer?', 13], ['¿qué hay de Juan Pérez?', 0], ['¿cuánto debe Juan Pérez?', 6], ['cuanto falta por cobrar?', 0], ['resumen de ayer', 0], ['ganancia de ayer y deudores', 0]]){
+    const e1 = await ent(t), cuantas = leer1('bot', e1, []).length + leer1('contabilidad', e1, []).length;
+    chk(n ? cuantas === n : e1.claves === null && cuantas >= 42, '"' + t + '" -> ' + (n || 'todas las') + ' consultas', cuantas);
+  }
+  // (21/12, visto en vivo) la conversacion: "Cuales?", "Pero damenombre de quien???" y "¿en donde consultas...?"
+  const RST5 = ['rst', 'rstpend', 'cobradores', 'cortes', 'entregas'], mDebe = { ts: ahora - 60000, q: 'cuanto debe lizandro araujo', a: 'x', nombres: ['lizandro', 'araujo'], claves: ['saldos'], rango: { desde: '2026-12-21', hasta: '2026-12-21', dicho: false } };
+  const mRst = Object.assign({}, mDebe, { q: 'cuantos rst faltan', nombres: [], claves: RST5 }), citaRst = '*Faltan por cobrar 2 RST por 720.00$ de hoy.*';
+  for (const [t, extra, charlaJK] of [['Cuales?', { citado: citaRst }, [mDebe]], ['Cuales', { citado: citaRst }, [mDebe]], ['Pero damenombre de quien???', {}, [mRst]], ['Cuantos rst faltan por cobrar?', {}, [mDebe]]]){
+    const e2 = await ent(t, extra, { charlaJK });
+    chk(e2 && e2.nombres.length === 0 && e2.claves && RST5.every(k => e2.claves.includes(k)), '"' + t + '"' + (extra.citado ? ' citando' : '') + ' -> los RST, sin inventar nombres', JSON.stringify(e2 && [e2.nombres, e2.claves]));
+  }
+  const dos = await ent('Cuales?', {}, { charlaJK: [mDebe, mRst] });
+  chk(dos && dos.claves.includes('saldos') && dos.claves.includes('rst'), '   ...sin cita y con dos temas recientes: lee los dos');
+  const dq = await ent('Y en donde consultas en el bot con los grupos? O en el sistema contable?');
+  chk(dq && dq.nombres.length === 0 && /De dónde saca el bot/.test(await res('Y en donde consultas en el bot con los grupos? O en el sistema contable?', bot, conta)), '"¿en donde consultas?" -> va a la IA, sin nombres y con la explicacion', JSON.stringify(dq && dq.nombres));
+  chk(!(await ent('Cuales')) && (await ent('rst atrasados')) && (await ent('rst atrasados')).nombres.length === 0 && !(await ent('rst 100$ pichincha')), '"Cuales" suelto se calla; "rst atrasados" se contesta; un retiro no es pregunta');
+  const deb = await ent('Cuanto debe lizandro araujo?');
+  chk(deb.nombres.join() === 'lizandro,araujo' && deb.claves.length === 6, '"cuanto debe X" lee solo saldos y deudas', JSON.stringify([deb.nombres, deb.claves]));
+  const debR = await res('Cuanto debe Juan Pérez?', bot, conta);
+  chk(/DEBE 150\.50\$/.test(debR) && /JUAN PEREZ DEBE 80\.00\$/.test(debR) && !/NO SE PUDO LEER/.test(debR), '   ...y da los dos saldos', debR.slice(0, 1200));
+  const par = bot.concat({ k_rst: 'z', banco: 'guayaquil', resumen: 'Prueba Dos · GUAYAQUIL 500$', cobro: 'cobrado', recibido_en: '2026-12-21T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' });
+  chk(/GUAYAQUIL 500\$ \[sin cliente anotado.*PUEDE ser el mismo de Prueba Dos/.test(await res('¿Cuántos RST faltan por cobrar?', par, conta)), 'un RST sin cliente lo dice, y señala el posible repetido');
+  chk(pasa('Cuales', cita, true).accionPausa === 'cuentas' && pasa('Cuales', cita).accionPausa === 'cuentas' && pasa('eso era un pago', cita, true).accionPausa === 'aprender', 'bot principal: "Cuales" citando se contesta (no va a aprender)');
+  const vacio = await res('ganancia de ayer', [], []);
+  chk(/Ventas anotadas: 0/.test(vacio) && !/NO SE PUDO LEER/.test(vacio), '   ...y una tabla vacia SI es cero');
+  const seg = await ent('Ni mayor ni detal?', {}, { charlaJK: [{ ts: ahora - 60000, q: 'ganancia de ayer', a: 'x', nombres: [], rango: { desde: '2026-12-20', hasta: '2026-12-20', dicho: true } }] });
+  chk(seg && seg.rango.desde === '2026-12-20', '"Ni mayor ni detal?" sigue hablando de ayer', JSON.stringify(seg && seg.rango));
+  for (const b of ['del Bot', 'de Contabilidad']){
+    const cc = wf.connections, a = n => ((cc[n] || {}).main || []).map(x => (x || []).map(q => q.node).join()).join('|');
+    chk(a('Una por Una ' + b) === 'Filas ' + b + '|Datos ' + b && a('Datos ' + b) === 'Anotar ' + b && a('Anotar ' + b) === 'Una por Una ' + b && a('Plan ' + b) === 'Una por Una ' + b, 'Supabase recibe UNA consulta por vuelta (' + b + ')');
+  }
+  const proto = await res('¿Cuánto dura un RST de Pichincha?', []);
+  chk(/Banco Pichincha\*\* \| 4 horas/.test(proto), '"¿Cuánto dura un RST de Pichincha?" -> lleva la tabla del protocolo');
+  chk(proto.length < 60000 && !/\d{9,}/.test(proto.replace(/https?:\S+/g, '')), '   ...sin numeros largos');
+
+  // --- la respuesta de la IA ---
+  const armarIa = nodo(wf, 'Armar Respuesta IA').parameters.jsCode, mem = {};
+  const ia = (salidaIa, memoria = {}) => correr(armarIa, { entrada: salidaIa, ahora, memoria, tablas: { 'Entender Pedido': [p] } });
+  const buena = await ia({ text: '**Juan** debe 80$' }, mem);
+  chk(buena[0].texto === '*Juan* debe 80$' && buena[0].msgId === 'P1' && buena[0].jid === AVISOS && mem.charlaJK.length === 1, 'la respuesta sale citando la pregunta y se recuerda');
+  chk((await ia({ text: '[SILENCIO]' })).length === 0, 'charla del equipo ([SILENCIO]) -> no se manda nada');
+  chk(/No pude armar la respuesta/.test((await ia({ error: 'x' }))[0].texto), 'si OpenAI falla: lo dice');
+  const s = n => ((wf.connections[n] || {}).main || []).map(x => (x || []).map(q => q.node).join());
+  chk(s('¿Es Pregunta?').join('|') === 'Plan del Bot|Consultar Tasas' && s('Armar Resumen')[0] === 'Responder con IA' && s('Responder con IA')[0] === 'Armar Respuesta IA' && s('Armar Respuesta IA')[0] === 'Mensajes a Enviar'
+      && wf.connections['Modelo OpenAI'].ai_languageModel[0][0].node === 'Responder con IA', 'el camino de las preguntas esta completo');
 }
 
 console.log('');
