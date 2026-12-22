@@ -88,6 +88,33 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
     waitBetweenTries = 1000
     alwaysOutputData = $true
   }
+  # La cuenta que el equipo dijo para HOY en avisos ("hoy pasa la internacional de Dario", 22/12). Lo guarda "Avisos: pasar cuentas y tasas".
+  ,[ordered]@{
+    parameters = [ordered]@{
+      operation = 'get'
+      key = 'monedasJK'
+      keyType = 'string'
+      propertyName = 'monedas'
+      options = @{}
+    }
+    type = 'n8n-nodes-base.redis'
+    typeVersion = 1
+    position = @(
+      ,1690
+      ,480
+    )
+    id = 'f8a9b0c1-6789-4d54-9e66-rgetcuenta01'
+    name = 'Redis Leer Monedas'
+    executeOnce = $true
+    onError = 'continueRegularOutput'
+    alwaysOutputData = $true
+    credentials = [ordered]@{
+      redis = [ordered]@{
+        id = 'SKkvpS5A65SOcmJs'
+        name = 'Redis memoria para Cambios JK'
+      }
+    }
+  }
   ,[ordered]@{
     parameters = [ordered]@{
       tableId = 'perfiles_mayor'
@@ -325,6 +352,7 @@ if (cuentasBuenas(cuentasCsv)){
   cuentasCsv = String(memoria.csvCuentas); respaldo.cuentas = true;
 }
 const cuentasTodas = [];
+const cuentasEnNo = [];   // las que estan en NO: solo para poder decirlo en avisos, nunca se entregan
 const cuentasPropiasTexto = [];
 if (cuentasCsv) {
   const filasC = parseCSV(cuentasCsv);
@@ -341,7 +369,7 @@ if (cuentasCsv) {
     const datos = (row[3]||'').trim();
     if (!pais || !datos) continue;
     cuentasPropiasTexto.push(datos); // todas nuestras cuentas (activas o no) para nunca confundirlas con destino
-    if (!/^s/i.test((row[2]||'').trim())) continue; // solo Disponible = Si
+    if (!/^s/i.test((row[2]||'').trim())) { cuentasEnNo.push({ Pais: pais, Metodo: (row[1]||'').trim(), Datos: datos }); continue; } // solo Disponible = Si
     // A que tarifa aplica esta cuenta. Por defecto (columna ausente o vacia) sirve para AMBAS.
     let esDetal = true, esMayor = true;
     if (iTipo !== -1) {
@@ -424,6 +452,25 @@ for (const k in porPais) {
 
   const idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...
   cuentas.push(arr[idx]);
+}
+
+// ===== LA CUENTA QUE EL EQUIPO DIJO PARA HOY (Kelvin, 22/12) =====
+// "hoy pasa la internacional de Dario", escrito en el grupo de avisos (cuenta_hoy_jk.js), queda en Redis (monedasJK) y ese dia le
+// gana al turno, tambien en fin de semana. Solo en el MAYOR, solo ese dia y solo si la cuenta sigue en SI en la hoja; si no, el turno.
+const idCuentaJK = c => { const m = String(c.Datos || '').match(/\d[\d\s-]{4,}\d/); return normTxt(c.Metodo) + '|' + (m ? m[0].replace(/\D/g, '') : normTxt(c.Datos).slice(0, 80)); };
+if (modo === 'mayor') {
+  let dichas = {};
+  try {
+    const crudoC = $('Redis Leer Monedas').first().json.monedas, vC = typeof crudoC === 'string' ? JSON.parse(crudoC) : crudoC;
+    if (vC && vC.cuentas && vC.dia === new Date(Date.now() - 5*3600000).toISOString().slice(0, 10)) dichas = vC.cuentas;
+  } catch(e){}
+  for (const k in dichas) {
+    const fija = (porPais[k] || []).find(c => idCuentaJK(c) === (dichas[k] || {}).id);
+    if (!fija) continue;
+    const donde = cuentas.findIndex(c => normTxt(c.Pais) === k);
+    if (donde === -1) cuentas.push(fija); else cuentas[donde] = fija;
+    if (k === 'ecuador') avisosCuentas.length = 0;   // el unico aviso es "no hay cuenta de Ecuador para el fin de semana"
+  }
 }
 
 // ===== FECHA DE HOY EN LA CUENTA =====
@@ -3197,6 +3244,17 @@ $connections = [ordered]@{
     )
   }
   'Consultar Cuentas' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Redis Leer Monedas'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Redis Leer Monedas' = [ordered]@{
     main = @(
       ,@(
         ,[ordered]@{
