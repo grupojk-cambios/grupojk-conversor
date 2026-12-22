@@ -206,7 +206,7 @@ console.log('=== 5) El workflow del mayor ===');
       && JSON.stringify(sale('Cobro de lo Publicado')) === '["Redis Leer Sin Banco"]'
       && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Formas de Pago Vistas"]'
       && JSON.stringify(sale('Formas de Pago Vistas')) === '["Saldo del Cliente"]' && JSON.stringify(sale('Saldo del Cliente')) === '["Corte del Cobrador"]'
-      && JSON.stringify(sale('Corte del Cobrador')) === '["¿Foto de Pago?"]'
+      && JSON.stringify(sale('Corte del Cobrador')) === '["Filas de Cobros"]' && JSON.stringify(sale('Filas de Cobros')) === '["¿Foto de Pago?"]'
       && JSON.stringify(sale('Leer Pago')) === '["Decidir Publicacion"]',
       'el orden es Grupos Destino -> Retiros Recientes -> (borrados) -> Redis Leer Sin Banco -> Leer Tasas -> Formas de Pago Vistas -> Saldo del Cliente -> ¿Foto de Pago? -> Decidir Publicacion');
   // el saldo (Parte B): lee la vista saldo_mayor y anota en movimientos_mayor, sin caerse si la tabla no esta
@@ -251,6 +251,29 @@ console.log('=== 5) El workflow del mayor ===');
   const sb = nodo(mayor, 'Redis Leer Sin Banco');
   chk(sb.executeOnce === true && sb.alwaysOutputData === true && sb.onError === 'continueRegularOutput' && !!sb.credentials && sb.parameters.operation === 'get'
       && /sinBanco:/.test(sb.parameters.key), '"Redis Leer Sin Banco": una sola lectura (sinBanco:<grupo>), con credencial, y si falla no se cae');
+  // (21/12) COBROS fila por fila: solo en su corte / cierre; con lo demas no trae nada
+  const evalua = (expr, datos) => new Function('$', '$json', 'return ' + expr.replace(/^=\{\{/, '(').replace(/\}\}$/, ')'))(n2 => ({ first: () => ({ json: datos[n2] || {} }) }), {});
+  const fc = nodo(mayor, 'Filas de Cobros');
+  const cons = (motivo, nombre) => evalua(fc.parameters.filterString, { 'Hace Falta Publicar?': { motivo }, 'Cuando lo Llama el Bot': { grupo: { nombre } }, 'Decidir': { grupo_jid: 'G@g.us', fecha_mensaje: '2026-12-22T00:30:57.000Z' } });
+  chk(fc.parameters.tableId === 'vigilancia_rst_mayor' && fc.parameters.operation === 'getAll' && fc.executeOnce === true && fc.alwaysOutputData === true && fc.onError === 'continueRegularOutput' && !!fc.credentials
+      && cons('cierre_dia', '🪪COBROS💳') === 'grupo_jid=eq.G@g.us&cobro=eq.cobrado&cobro_en=gte.2026-12-21T05:00:00.000Z&cobro_en=lt.2026-12-22T05:00:00.000Z' && cons('corte', 'COBROS') === cons('cierre_dia', 'COBROS')
+      && cons('corte', 'PICHINCHA') === 'id=eq.-1' && cons('cliente', 'COBROS') === 'id=eq.-1',
+      '"Filas de Cobros": lo cobrado hoy (dia de Ecuador), solo en el corte / cierre de COBROS', '-> ' + cons('cierre_dia', 'COBROS'));
+  // (21/12) la suma del cobrador espera a que se guarde el corte; los demas mensajes no esperan
+  const ramas = n2 => ((mayor.connections[n2] || {}).main || []).map(r => (r || []).map(c => c.node).join());
+  chk(JSON.stringify(sale('Hace Falta Publicar?')) === '["¿Es la Suma del Cobrador?"]' && ramas('¿Es la Suma del Cobrador?').join('|') === 'Esperar el Corte|Redis Leer Publicacion' && ramas('Esperar el Corte').join() === 'Redis Leer Publicacion'
+      && /motivo === "suma_cobrador"/.test(JSON.stringify(nodo(mayor, '¿Es la Suma del Cobrador?').parameters).replace(/\\"/g, '"')) && nodo(mayor, 'Esperar el Corte').parameters.amount === 15 && nodo(mayor, 'Esperar el Corte').parameters.unit === 'seconds',
+      'la suma del cobrador espera 15 s a que se guarde su corte; lo demas sigue de una');
+  // (21/12) el ✅ que llega antes de que el mensaje este anotado: se reintenta una vez, sin pisar una marca mas nueva
+  const mc = nodo(mayor, 'Marcar Cobro'), mr = nodo(mayor, 'Marcar Cobro (Reintento)');
+  chk(mc.alwaysOutputData === true && JSON.stringify(sale('Marcar Cobro')) === '["¿Cobro Anotado?"]' && ramas('¿Cobro Anotado?').join('|') === '¿Avisar Cobro Cliente?|Esperar para Reintentar'
+      && ramas('Esperar para Reintentar').join() === 'Marcar Cobro (Reintento)' && ramas('Marcar Cobro (Reintento)').join() === '¿Avisar Cobro Cliente?' && !mr.alwaysOutputData && mr.onError === 'continueRegularOutput' && !!mr.credentials
+      && nodo(mayor, 'Esperar para Reintentar').parameters.amount === 20 && nodo(mayor, 'Esperar para Reintentar').parameters.unit === 'seconds',
+      'el ✅ que llega antes que la fila: espera 20 s y lo intenta una vez mas');
+  const marcaTs = Date.parse('2026-12-22T01:33:39.100Z');
+  const fr = cobro => evalua(mr.parameters.filterString, { 'Entender Cobro': { grupo_jid: 'G@g.us', mensaje_id: 'M1', cobro, soloPendiente: cobro !== 'cobrado', marca_ts: marcaTs } });
+  chk(fr('cobrado') === 'grupo_jid=eq.G@g.us&mensaje_id=eq.M1&or=(cobro_en.is.null,cobro_en.lt.2026-12-22T01:33:39.100Z,cobro_emoji.like.*⏱)' && /cobro=not\.in\.\(verificar,danado\)/.test(fr('no_cobrado')),
+      '...el reintento no pisa una marca mas nueva ni un "verificar"', '-> ' + fr('no_cobrado'));
   // el lienzo en orden de proceso (de izquierda a derecha)
   const x = n => nodo(mayor, n).position[0];
   const fila = ['Hace Falta Publicar?', 'Redis Leer Publicacion', 'Redis Leer Temporal', 'Grupos Destino', 'Retiros Recientes', 'Redis Leer Sin Banco', 'Leer Tasas', 'Formas de Pago Vistas', 'Saldo del Cliente', 'Corte del Cobrador', '¿Foto de Pago?', 'Descargar Foto', 'Foto a Binario', 'Leer Pago', 'Decidir Publicacion', 'Enviar', 'Fallo la Cita?'];
