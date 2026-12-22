@@ -43,8 +43,8 @@ $evoHttpCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution
 $supaCred    = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambios JK' } }
 # El sistema contable esta en OTRO Supabase. Kelvin (21/12): lo puede preguntar cualquiera del grupo de avisos. Necesita su propia
 # credencial en n8n; vacio = sin contabilidad (el bot lo dice y no inventa). La llave NUNCA va en este archivo, solo el id.
-$CONTA_CRED_ID   = ''
-$CONTA_CRED_NAME = 'Supabase Contabilidad JK'
+$CONTA_CRED_ID   = '5DuFQYDTRdfAzpxd'
+$CONTA_CRED_NAME = 'Supabase Sistema Contable'
 $HOJA = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?'
 
 # ===================== PIEZAS COPIADAS (una sola fuente) =====================
@@ -591,7 +591,7 @@ $nota = @'
 
 **Lo llama:** el bot principal (nodo "Avisos Cuentas y Tasas").
 
-**Necesita:** credenciales OpenAI "cambios jk para n8n" (audios y preguntas), Evolution apikey Kelvin 0380, Supabase Cambios JK y, para la contabilidad, "Supabase Contabilidad JK".
+**Necesita:** credenciales OpenAI "cambios jk para n8n" (audios y preguntas), Evolution apikey Kelvin 0380, Supabase Cambios JK y, para la contabilidad, "Supabase Sistema Contable".
 
 **Se arma con** build_avisos_cuentas.ps1 (no editar a mano: el próximo despliegue lo pisa).
 '@
