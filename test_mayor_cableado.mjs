@@ -141,7 +141,7 @@ console.log('=== 4) QUIEN PUEDE MANDAR MENSAJES (Fase 2: solo 2 nodos, y a un de
   const ENVIA = /sendText|sendMedia|sendSticker|sendWhatsAppAudio|sendReaction|sendPoll|sendList|sendButtons|message\/send/i;
   const tipoEnvia = n => /evolutionApi|telegram|slack|whatsApp|gmail|emailSend|sendEmail/i.test(n.type) || (/httpRequest/.test(n.type) && ENVIA.test(JSON.stringify(n.parameters)));
   const enviaMayor = mayor.nodes.filter(tipoEnvia).map(n => n.name).sort();
-  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'solo cuatro nodos mandan a WhatsApp: "Enviar", "Enviar Resumen a Cobros", "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + enviaMayor);
+  chk(JSON.stringify(enviaMayor) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Enviar Saldo Disponible', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'solo cinco nodos mandan a WhatsApp: "Enviar", "Enviar Resumen a Cobros", "Enviar Saldo Disponible" (21/12), "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + enviaMayor);
   // el destino de cada mensaje sale SIEMPRE del item que armo "Decidir Publicacion" (nunca un id escrito a mano)
   const enviar = nodo(mayor, 'Enviar').parameters, reenviar = nodo(mayor, 'Reenviar sin Cita').parameters;
   chk(/\$json\.jid/.test(enviar.jsonBody) && !/@g\.us|@s\.whatsapp\.net/.test(JSON.stringify(enviar)), '"Enviar": el destino sale del item (json.jid), sin ids escritos a mano');
@@ -266,14 +266,21 @@ console.log('=== 5) El workflow del mayor ===');
       'la suma del cobrador espera 15 s a que se guarde su corte; lo demas sigue de una');
   // (21/12) el ✅ que llega antes de que el mensaje este anotado: se reintenta una vez, sin pisar una marca mas nueva
   const mc = nodo(mayor, 'Marcar Cobro'), mr = nodo(mayor, 'Marcar Cobro (Reintento)');
-  chk(mc.alwaysOutputData === true && JSON.stringify(sale('Marcar Cobro')) === '["¿Cobro Anotado?"]' && ramas('¿Cobro Anotado?').join('|') === '¿Avisar Cobro Cliente?|Esperar para Reintentar'
-      && ramas('Esperar para Reintentar').join() === 'Marcar Cobro (Reintento)' && ramas('Marcar Cobro (Reintento)').join() === '¿Avisar Cobro Cliente?' && !mr.alwaysOutputData && mr.onError === 'continueRegularOutput' && !!mr.credentials
+  chk(mc.alwaysOutputData === true && JSON.stringify(sale('Marcar Cobro')) === '["¿Cobro Anotado?"]' && ramas('¿Cobro Anotado?').join('|') === '¿Avisar Cobro Cliente?,Entrega Anotada|Esperar para Reintentar'
+      && ramas('Esperar para Reintentar').join() === 'Marcar Cobro (Reintento)' && ramas('Marcar Cobro (Reintento)').join() === '¿Avisar Cobro Cliente?,Entrega Anotada' && !mr.alwaysOutputData && mr.onError === 'continueRegularOutput' && !!mr.credentials
       && nodo(mayor, 'Esperar para Reintentar').parameters.amount === 20 && nodo(mayor, 'Esperar para Reintentar').parameters.unit === 'seconds',
       'el ✅ que llega antes que la fila: espera 20 s y lo intenta una vez mas');
   const marcaTs = Date.parse('2026-12-22T01:33:39.100Z');
   const fr = cobro => evalua(mr.parameters.filterString, { 'Entender Cobro': { grupo_jid: 'G@g.us', mensaje_id: 'M1', cobro, soloPendiente: cobro !== 'cobrado', marca_ts: marcaTs } });
   chk(fr('cobrado') === 'grupo_jid=eq.G@g.us&mensaje_id=eq.M1&or=(cobro_en.is.null,cobro_en.lt.2026-12-22T01:33:39.100Z,cobro_emoji.like.*⏱)' && /cobro=not\.in\.\(verificar,danado\)/.test(fr('no_cobrado')),
       '...el reintento no pisa una marca mas nueva ni un "verificar"', '-> ' + fr('no_cobrado'));
+  // (21/12) el saldo disponible al anotar una entrega
+  const cadS = ['Entrega Anotada', 'Contar Saldo', 'Cortes de Hoy', 'Cobrado de Hoy', 'Cierres de Hoy', 'Nombres de Grupos', 'Armar Saldo Disponible', 'Enviar Saldo Disponible'];
+  const fS = n2 => evalua(nodo(mayor, n2).parameters.filterString, { 'Entrega Anotada': { desde: '2026-12-21T05:00:00.000Z' } });
+  chk(cadS.every((n2, i) => i === cadS.length - 1 || ramas(n2).join() === cadS[i + 1]) && ramas('Anotar Vigilancia Manual').join() === 'Entrega Anotada'
+      && cadS.slice(2, 6).every(n2 => { const q = nodo(mayor, n2); return q.parameters.operation === 'getAll' && q.executeOnce === true && q.alwaysOutputData === true && q.onError === 'continueRegularOutput' && !!q.credentials; })
+      && fS('Cortes de Hoy') === 'hasta=gte.2026-12-21T05:00:00.000Z' && fS('Cobrado de Hoy') === 'cobro=eq.cobrado&cobro_en=gte.2026-12-21T05:00:00.000Z' && /^fecha_mensaje=gte\.2026-12-21T05:00:00\.000Z&or=\(/.test(fS('Cierres de Hoy'))
+      && !!nodo(mayor, 'Enviar Saldo Disponible').credentials, 'el saldo disponible: con el ✅ (directo, reintento o escrito) lee los cortes de hoy y contesta');
   // el lienzo en orden de proceso (de izquierda a derecha)
   const x = n => nodo(mayor, n).position[0];
   const fila = ['Hace Falta Publicar?', 'Redis Leer Publicacion', 'Redis Leer Temporal', 'Grupos Destino', 'Retiros Recientes', 'Redis Leer Sin Banco', 'Leer Tasas', 'Formas de Pago Vistas', 'Saldo del Cliente', 'Corte del Cobrador', '¿Foto de Pago?', 'Descargar Foto', 'Foto a Binario', 'Leer Pago', 'Decidir Publicacion', 'Enviar', 'Fallo la Cita?'];

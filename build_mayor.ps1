@@ -1110,7 +1110,7 @@ function entregaEnCobros(grupo, fila){
   if (!grupo || grupo.tipo !== 'destino' || !/\bcobros\b/.test(quitar(grupo.nombre)) || !fila) return null;
   const txt = String(fila.texto || '').trim();
   const tn = quitar(txt);
-  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?)\b/.test(tn)) return null;
+  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?|saldo disponible)\b/.test(tn)) return null;      // ("Saldo disponible" = la respuesta del bot, 21/12)
   if (!/\b(entreg[ao]s?|entregad[ao]s?|entregue)\b/.test(tn)) return null;
   const aNum = raw => {
     const s = String(raw || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
@@ -1138,6 +1138,22 @@ function entregaEnCobros(grupo, fila){
   const destL = mDest ? mDest[1].replace(/\s+/g, ' ').trim() : '';
   const dest = (destL && destL.toLowerCase() !== 'a') ? destL : 'JK / Proveedor';      // "Entrega a @<mencion>" -> sin nombre
   return { monto, destinatario: dest, nota: txt.replace(/\s+/g, ' ').slice(0, 120) };
+}
+// El nombre del banco para los resumenes. (Lo usan "Decidir Publicacion" y "Armar Saldo Disponible".)
+function nombreBancoBonito(nom){
+  const q = quitar(String(nom || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/pichincha/.test(q)) return 'Pichincha';
+  if (/guayaquil/.test(q)) return 'Guayaquil';
+  if (/produbanco/.test(q)) return 'Produbanco';
+  if (/pacifico/.test(q)) return 'Pacífico';
+  if (/\bjep\b/.test(q)) return 'Coop JEP';
+  if (/bolivariano/.test(q)) return 'Bolivariano';
+  if (/solidario/.test(q)) return 'Solidario';
+  if (/austro/.test(q)) return 'Austro';
+  if (/internacional/.test(q)) return 'Internacional';
+  if (/bolivares/.test(q)) return 'Bolívares';
+  if (/cobros/.test(q)) return 'Cobros';
+  return q ? q.replace(/\b\w/g, c => c.toUpperCase()) : 'Banco';
 }
 // "si", "sí", "siii", "claro", "correcto", "👍" = 'si' | "no", "nop", "negativo" = 'no' | lo demas = ''. Solo mensajes CORTOS:
 // un "no tengo el codigo todavia, ya se lo paso" no es contestar la pregunta. "no se" (no sé) tampoco.
@@ -1782,7 +1798,8 @@ let CORTE = null;
 try { const c = $('Corte del Cobrador').first().json || {}; CORTE = c.error ? { error: true } : c; } catch(e){ CORTE = null; }
 // EL GRUPO COBROS (Kelvin, 21/12): sus entregas ("-4.840$ Entregado") llevan tambien plata de los BANCOS, asi que restarlas de lo cobrado en
 // COBROS daba un corte y un cierre negativos (-1.923,35$ cuando el cobrador tenia bien 9.216,65$). Con las filas cobradas de hoy ("Filas de
-// Cobros") se separa: cobrado, gastos y entregas. La suma de COBROS = cobrado - gastos; las entregas se muestran aparte y no se restan.
+// Cobros") se separa: cobrado, gastos y entregas. La suma de COBROS = cobrado - gastos; las entregas no entran en el corte (se hacen despues de
+// comparar, Kelvin 21/12): se restan en el "Saldo disponible" que el bot contesta a cada entrega ("Armar Saldo Disponible").
 // Devuelve null si no se pudieron leer las filas (o si no es COBROS): ahi todo queda como antes, con lo que trae la vista.
 const esGrupoCobros = g => /\bcobros\b/.test(String((g && g.nombre) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
 function desgloseCobros(desdeIso){
@@ -1817,7 +1834,7 @@ function lineasCobros(d){
   if (d.nGastos) l.push('🧾 Gastos y vales: -' + fmt2(d.gastos) + '$ (' + d.nGastos + ')');
   return l;
 }
-const lineaEntregas = d => '📦 Entregas (aparte, no se restan): ' + fmt2(d.entregas) + '$ (' + d.nEntregas + ')';
+const lineaEntregas = d => '📦 Entregas de hoy: ' + fmt2(d.entregas) + '$ (' + d.nEntregas + ')';
 const cortes = [];                 // el corte de ESTE mensaje (se guarda en cortes_cobradores: el proximo corte empieza aqui)
 const entregas = [];               // el "recibido" de ESTE mensaje (se guarda en entregas_cobradores)
 const anulaciones = [];            // pagos/pedidos citados con "no cayo" / "anular" (estado -> 'anulado' en movimientos_mayor)
@@ -2180,21 +2197,6 @@ try { VIG_PUB = $('Cobro de lo Publicado').all().map(i => i.json).filter(v => v 
 const noCobrarVig = [];        // las publicaciones viejas que pasan a 'verificar' en vigilancia_rst_mayor ("Armar No Cobrar")
 const montosVig = [];          // montos citados en grupos de banco para actualizar resumen en vigilancia_rst_mayor (16/12)
 let consolidadoCobros = null;  // (Kelvin, 16/12) corte/cierre de banco para el resumen consolidado en COBROS (5 min sin cortes nuevos, 17/12)
-function nombreBancoBonito(nom){
-  const q = quitar(String(nom || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/pichincha/.test(q)) return 'Pichincha';
-  if (/guayaquil/.test(q)) return 'Guayaquil';
-  if (/produbanco/.test(q)) return 'Produbanco';
-  if (/pacifico/.test(q)) return 'Pacífico';
-  if (/\bjep\b/.test(q)) return 'Coop JEP';
-  if (/bolivariano/.test(q)) return 'Bolivariano';
-  if (/solidario/.test(q)) return 'Solidario';
-  if (/austro/.test(q)) return 'Austro';
-  if (/internacional/.test(q)) return 'Internacional';
-  if (/bolivares/.test(q)) return 'Bolívares';
-  if (/cobros/.test(q)) return 'Cobros';
-  return q ? q.replace(/\b\w/g, c => c.toUpperCase()) : 'Banco';
-}
 function publicadoDe(o){
   let ps = (Array.isArray(RB.pubs) ? RB.pubs : []).filter(p => p && p.grupo_jid);
   if (!ps.length && o && o.grupo_destino){
@@ -3433,7 +3435,7 @@ else if (grupo.tipo === 'cliente'){
     const aviso = '⚠️ ' + quien + ' pidió el corte en ' + bancoNom + ', pero no pude sacarlo: ¿ya está actualizada la vista caja_consulta en Supabase (sql/mayor_cierre_dia.sql)?';
     envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
   } else {
-    // (21/12) en COBROS, sin las entregas: se cuentan aparte (ver desgloseCobros)
+    // (21/12) en COBROS, sin las entregas (ver desgloseCobros)
     const dc = desgloseCobros(CORTE.ultimo_corte);
     const n = dc ? dc.n : (Number(CORTE.n_rst) || 0), total = dc ? dc.total : Math.round((Number(CORTE.total_usd) || 0) * 100) / 100;
     const det = dc ? { cobradores: dc.porCobrador, n_gastos: dc.nGastos } : (CORTE.detalle && typeof CORTE.detalle === 'object') ? CORTE.detalle : {};
@@ -3463,7 +3465,6 @@ else if (grupo.tipo === 'cliente'){
     }
     // (los GASTOS ya vienen restados: van en negativo, 03/12) Si en este corte solo hay gastos (total en 0 o menos), NO se cierra: el
     // gasto pasa al proximo corte, como lo hace el cobrador ("-11$" a las 2:51 pm lo resto en su reporte de la noche: 1.140 - 11 = 1.129).
-    if (dc && dc.nEntregas) texto += '\n' + lineaEntregas(dc);
     if (n > 0 && total <= 0) texto += '\n(Solo gastos: ' + fmt2(total) + '$. Se restan en el próximo corte.)';
     envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ a ' + quien + ' en ' + bancoNom + ' (citando su mensaje):\n' + texto });
     // (10/12) la suma del bot, para compararla con la que escriba el cobrador
@@ -4268,6 +4269,69 @@ return salida(cita, cobro, soloEmoji ? texto.slice(0, 16) : '');
 '@
 $entenderCobroCode = $entenderCobroCode.Replace('__PUBLICAR_COMUN__', $publicarJs)
 
+# ===================== CODIGO: SALDO DISPONIBLE (21/12) =====================
+$entregaAnotadaCode = @'
+// (Kelvin, 21/12) El cobrador compara el corte, entrega el efectivo y despues escribe la entrega en COBROS ("-7840$ Entregado Jose" ✅).
+// Cuando esa entrega queda ANOTADA con su ✅ (por la reaccion, por el reintento o por el ✅ escrito en el mensaje), el bot contesta
+// el "Saldo disponible". Aqui solo se mira si la fila que se acaba de anotar es una entrega de HOY; lo demas no sigue.
+const MODO = '__MODO__';
+const grupo = ($('Cuando lo Llama el Bot').first().json || {}).grupo || {};
+if (MODO !== 'real' || grupo.publicar !== true) return [];
+const r = ($input.first() || {}).json || {};
+if (!r.id || !r.mensaje_id || !r.grupo_jid || r.cobro !== 'cobrado' || !/^COBROS\s+ENTREGA\b/i.test(String(r.resumen || ''))) return [];
+const diaDe = ms => new Date(ms - 5 * 3600000).toISOString().slice(0, 10);
+const t = Date.parse(r.recibido_en || '');
+if (!(t > 0) || diaDe(t) !== diaDe(Date.now())) return [];
+return [{ json: { jid: String(r.grupo_jid), mensaje_id: String(r.mensaje_id), desde: diaDe(t) + 'T05:00:00.000Z', clave: 'saldoEntrega:' + r.mensaje_id } }];
+'@
+$armarSaldoCode = @'
+// (Kelvin, 21/12) SALDO DISPONIBLE = los cortes de hoy de TODOS los grupos (bancos, bolivares, COBROS) - las entregas de hoy.
+//   - Un corte cuenta por lo que dio (cortes_cobradores). Lo cobrado despues del ultimo corte solo cuenta si ya pidieron el CIERRE de ese grupo.
+//   - Los gastos que todavia no entraron en un corte se restan (ese efectivo ya no esta).
+//   - Las entregas cuentan solo con su ✅, igual que en el resumen de todos los bancos.
+__PUBLICAR_COMUN__
+__SI_NO__
+const E = $('Entrega Anotada').first().json;
+// la misma entrega puede recibir varios ✅: se contesta una sola vez
+const veces = Number(($('Contar Saldo').first().json || {})[E.clave]);
+if (veces > 1) return [];
+const filasDe = n => $(n).all().map(i => i.json || {});
+const cortes = filasDe('Cortes de Hoy'), cobrados = filasDe('Cobrado de Hoy'), cierres = filasDe('Cierres de Hoy'), grupos = filasDe('Nombres de Grupos');
+if ([cortes, cobrados, cierres].some(l => l.some(r => r.error)))
+  return [{ json: { jid: '__GRUPO_AVISOS__', texto: '⚠️ Anotaron una entrega en COBROS, pero no pude sacar el saldo disponible (no pude leer los cortes en Supabase).' } }];
+const r2 = x => Math.round(x * 100) / 100;
+const fmt = v => (Number.isInteger(r2(v)) ? String(r2(v)) : r2(v).toFixed(2)) + '$';
+const ms = x => Date.parse(x || '') || 0;
+const montoDe = res => { const m = String(res || '').match(/(-?\d+(?:\.\d+)?)\s*\$/), v = m ? parseFloat(m[1]) : 0; return Math.abs(v) > 100000 ? 0 : v; };
+const G = new Map();
+const de = jid => { if (!G.has(jid)) G.set(jid, { total: 0, ultimo: 0, cierre: 0 }); return G.get(jid); };
+for (const c of cortes){ if (!c.grupo_jid) continue; const g = de(c.grupo_jid); g.total = r2(g.total + (Number(c.total_usd) || 0)); g.ultimo = Math.max(g.ultimo, ms(c.hasta)); }
+for (const f of cierres){ if (f.grupo_jid && esCierreDia({ tipo: 'destino' }, f)){ const g = de(f.grupo_jid); g.cierre = Math.max(g.cierre, ms(f.fecha_mensaje)); } }
+let entregado = 0, nEnt = 0, gastos = 0;
+for (const r of cobrados){
+  const v = montoDe(r.resumen);
+  if (!v || !r.grupo_jid || r.cobro !== 'cobrado') continue;
+  if (/^COBROS\s+ENTREGA\b/i.test(String(r.resumen))){ if (ms(r.recibido_en) >= ms(E.desde)){ entregado = r2(entregado + Math.abs(v)); nEnt++; } continue; }
+  const g = G.get(r.grupo_jid), t = ms(r.cobro_en);
+  if (g && t <= g.ultimo) continue;                                   // ya esta en un corte
+  if (g && t <= g.cierre) g.total = r2(g.total + v);                  // entro en el cierre del dia
+  else if (v < 0 && (g || r.grupo_jid === E.jid)) gastos = r2(gastos - v);
+}
+const nombre = jid => nombreBancoBonito((grupos.find(x => x.grupo_jid === jid) || {}).nombre || (jid === E.jid ? 'COBROS' : ''));
+const lista = [...G.entries()].map(([jid, g]) => ({ nombre: nombre(jid), total: g.total, cobros: jid === E.jid })).filter(x => x.total)
+                              .sort((a, b) => (a.cobros - b.cobros) || (b.total - a.total));
+const total = r2(lista.reduce((a, x) => a + x.total, 0)), saldo = r2(total - gastos - entregado);
+const ls = [saldo < -0.5 ? '⚠️ *Saldo disponible: ' + fmt(saldo) + '* (se entregó ' + fmt(-saldo) + ' de más que los cortes)'
+          : saldo <= 0.5 ? '💰 *Saldo disponible: 0$* ✅ todo entregado' : '💰 *Saldo disponible: ' + fmt(saldo) + '*', '',
+            'Cortes de hoy: ' + fmt(total)];
+for (const x of lista) ls.push('• ' + x.nombre + ': ' + fmt(x.total));
+if (gastos) ls.push('Gastos sin cortar: -' + fmt(gastos));
+ls.push('Entregas de hoy: -' + fmt(entregado) + ' (' + nEnt + ')');
+return [{ json: { jid: E.jid, texto: ls.join('\n'), citar: E.mensaje_id } }];
+'@
+$entregaAnotadaCode = $entregaAnotadaCode.Replace('__MODO__', $MAYOR_MODO)
+$armarSaldoCode = $armarSaldoCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs).Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
+
 # ===================== CODIGO: DECIDIR REACCION AL CLIENTE (tras esperar 1 min, 15/12) =====================
 $decidirReaccionClienteCode = @'
 // Tras esperar 1 minuto desde que el cobrador marco un RST en el banco:
@@ -4341,7 +4405,7 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   const tn = txt.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   // (la SUMA del cobrador despues de su corte, "1,724$ ✅🚛": solo monto y emojis, sin palabras, no es un cobro. Un mensaje CON palabras
   // y un ✅ si lo es: "995$ / Apertura del día ✅", 10/12)
-  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?)\b/.test(tn) || (/[✅🚛]/u.test(txt) && !/\p{L}/u.test(txt))) return [];
+  if (!txt || /\b(corte|reporte|cierre|recibid[oa]s?|saldo disponible)\b/.test(tn) || (/[✅🚛]/u.test(txt) && !/\p{L}/u.test(txt))) return [];
   // Lee montos en formato ingles (8,511.25), latino (8.511,25) o miles enteros (8,500 / 8.500).
   const aNumCobro = raw => {
     const s = String(raw || '').replace(/[^0-9.,]/g, '').replace(/[.,]+$/, '');
@@ -4467,6 +4531,8 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 **Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en "Leer Pago") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker "Verificando su depósito" (de noche no). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.
 
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
+
+**Saldo disponible** (21/12): cuando una entrega de COBROS ("-7840$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS no resta entregas.
 
 **Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow "Mayor: alertas de vencimiento" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.
 
@@ -4963,6 +5029,59 @@ $nodes = @(
     id = 'c1d2e3f4-0084-4b00-8b00-mayor0000084'; name = 'Marcar Cobro (Reintento)'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(928,1080)
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
+  # ----- SALDO DISPONIBLE (21/12): la respuesta del bot a cada entrega anotada en COBROS -----
+  [ordered]@{
+    parameters = @{ jsCode = $entregaAnotadaCode }
+    id = 'c1d2e3f4-0088-4b00-8b00-mayor0000088'; name = 'Entrega Anotada'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1144,1260)
+  },
+  [ordered]@{
+    # Cuantas veces se marco esta entrega: solo se contesta la primera.
+    parameters = @{ operation = 'incr'; key = '={{ $json.clave }}'; expire = $true; ttl = 172800 }
+    id = 'c1d2e3f4-0089-4b00-8b00-mayor0000089'; name = 'Contar Saldo'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1320,1260)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    # Los cortes de hoy de todos los grupos.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'cortes_cobradores'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "hasta=gte." + $("Entrega Anotada").first().json.desde }}' }
+    id = 'c1d2e3f4-0090-4b00-8b00-mayor0000090'; name = 'Cortes de Hoy'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1496,1260)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Lo cobrado hoy en todos los grupos: de aqui salen las entregas, los gastos y lo que entro en un cierre sin corte.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'vigilancia_rst_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "cobro=eq.cobrado&cobro_en=gte." + $("Entrega Anotada").first().json.desde }}' }
+    id = 'c1d2e3f4-0091-4b00-8b00-mayor0000091'; name = 'Cobrado de Hoy'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1672,1260)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Los mensajes que piden el cierre del dia ("Armar Saldo Disponible" descarta los demas).
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "fecha_mensaje=gte." + $("Entrega Anotada").first().json.desde + "&or=(texto.ilike.*cierre*,texto.ilike.*corte*,texto.ilike.*reporte*)" }}' }
+    id = 'c1d2e3f4-0092-4b00-8b00-mayor0000092'; name = 'Cierres de Hoy'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1848,1260)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # El nombre de cada grupo, para el desglose.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'grupos_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = 'tipo=eq.destino' }
+    id = 'c1d2e3f4-0093-4b00-8b00-mayor0000093'; name = 'Nombres de Grupos'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2024,1260)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $armarSaldoCode }
+    id = 'c1d2e3f4-0094-4b00-8b00-mayor0000094'; name = 'Armar Saldo Disponible'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2200,1260)
+  },
+  [ordered]@{
+    # Contesta en COBROS citando la entrega.
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify(Object.assign({ number: $json.jid, text: $json.texto }, $json.citar ? { quoted: { key: { id: $json.citar } } } : {})) }}'
+                    options = @{ timeout = 60000 } }
+    id = 'c1d2e3f4-0095-4b00-8b00-mayor0000095'; name = 'Enviar Saldo Disponible'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2376,1260)
+    onError = 'continueRegularOutput'; credentials = $evoHeaderCred
+  },
   [ordered]@{
     # Solo inicia la espera de 1 min si es cobrado o no_cobrado (no si quito la reaccion o la puso el propio bot, 15/12).
     parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$("Entender Cobro").first().json.debeReaccionar }}'; value2 = '={{true}}' } ) } }
@@ -5034,9 +5153,18 @@ $connections = [ordered]@{
   'Entender Cobro'         = @{ main = @( ,@( @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
   'Marcar Cobro'           = @{ main = @( ,@( @{ node='¿Cobro Anotado?'; type='main'; index=0 } ) ) }
   # true (se anoto) -> como siempre. false (el mensaje todavia no estaba anotado) -> espera y reintenta una vez (21/12).
-  '¿Cobro Anotado?'        = @{ main = ( @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 } ) ) + @( ,@( @{ node='Esperar para Reintentar'; type='main'; index=0 } ) ) ) }
+  '¿Cobro Anotado?'        = @{ main = ( @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 }, @{ node='Entrega Anotada'; type='main'; index=0 } ) ) + @( ,@( @{ node='Esperar para Reintentar'; type='main'; index=0 } ) ) ) }
   'Esperar para Reintentar' = @{ main = @( ,@( @{ node='Marcar Cobro (Reintento)'; type='main'; index=0 } ) ) }
-  'Marcar Cobro (Reintento)' = @{ main = @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 } ) ) }
+  'Marcar Cobro (Reintento)' = @{ main = @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 }, @{ node='Entrega Anotada'; type='main'; index=0 } ) ) }
+  # (21/12) una entrega con el ✅ escrito en el mismo mensaje se anota ya cobrada
+  'Anotar Vigilancia Manual' = @{ main = @( ,@( @{ node='Entrega Anotada'; type='main'; index=0 } ) ) }
+  'Entrega Anotada' = @{ main = @( ,@( @{ node='Contar Saldo'; type='main'; index=0 } ) ) }
+  'Contar Saldo' = @{ main = @( ,@( @{ node='Cortes de Hoy'; type='main'; index=0 } ) ) }
+  'Cortes de Hoy' = @{ main = @( ,@( @{ node='Cobrado de Hoy'; type='main'; index=0 } ) ) }
+  'Cobrado de Hoy' = @{ main = @( ,@( @{ node='Cierres de Hoy'; type='main'; index=0 } ) ) }
+  'Cierres de Hoy' = @{ main = @( ,@( @{ node='Nombres de Grupos'; type='main'; index=0 } ) ) }
+  'Nombres de Grupos' = @{ main = @( ,@( @{ node='Armar Saldo Disponible'; type='main'; index=0 } ) ) }
+  'Armar Saldo Disponible' = @{ main = @( ,@( @{ node='Enviar Saldo Disponible'; type='main'; index=0 } ) ) }
   '¿Avisar Cobro Cliente?' = @{ main = @( ,@( @{ node='Esperar 1 Minuto'; type='main'; index=0 } ) ) }
   'Esperar 1 Minuto'       = @{ main = @( ,@( @{ node='Leer Pub Cobro'; type='main'; index=0 } ) ) }
   'Leer Pub Cobro'         = @{ main = @( ,@( @{ node='Verificar Cobro Actual'; type='main'; index=0 } ) ) }

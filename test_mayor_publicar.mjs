@@ -2753,13 +2753,13 @@ console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12
 
   // 1) el corte de las 7:30 pm: la vista daba -9735.20$
   let p = correr('Corte', O({ corte: vista(5, -9735.2, 2), filasCobros: FILAS.concat(NOCHE) })), t = banco(p);
-  chk(/Total corte: 1404\.80\$ \(3 RST\)/.test(t) && /📦 Entregas \(aparte, no se restan\): 11140\$ \(2\)/.test(t) && !/-9735|Solo gastos|-11140/.test(t), 'corte de COBROS: 1404.80$ y las entregas aparte (antes -9735.20$)', '-> ' + JSON.stringify(t));
+  chk(/Total corte: 1404\.80\$ \(3 RST\)/.test(t) && !/Entregas|9735|Solo gastos|11140/.test(t), 'corte de COBROS: solo lo cobrado, 1404.80$ (las entregas no entran)', '-> ' + JSON.stringify(t));
   chk(p.envios.flatMap(e => e.cortes || []).some(c => c.total_usd === 1404.8 && c.n_rst === 3), '...el corte se cierra con 1404.80$', '-> ' + JSON.stringify(p.envios.map(e => e.cortes)));
   chk((bot(p)[0] || {}).total === 1404.8, '...y esa es la suma que se compara con la del cobrador', '-> ' + JSON.stringify(bot(p)));
 
   // 2) solo entregas (7:28 pm): no hay cobros, no se cierra, y el resumen igual sale (para "Menos entregas")
   p = correr('Corte', O({ corte: vista(2, -11140, 2), filasCobros: FILAS })); t = banco(p);
-  chk(/= 0\$: no hay cobros en este corte/.test(t) && /📦 Entregas[^\n]*11140\$ \(2\)/.test(t) && !p.envios.some(e => e.cortes) && p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$ y las entregas aparte, sin cerrar el corte', '-> ' + JSON.stringify(t));
+  chk(/= 0\$: no hay cobros en este corte/.test(t) && !/Entregas/.test(t) && !p.envios.some(e => e.cortes) && p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$, sin cerrar el corte', '-> ' + JSON.stringify(t));
 
   // 3) con gastos: se ve cobrado, gastos y total
   p = correr('Corte', O({ corte: Object.assign(vista(2, 6311.85, 1), { ultimo_corte: null }), filasCobros: FILAS.slice(0, 2) })); t = banco(p);
@@ -2786,6 +2786,65 @@ console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12
   chk(/Total corte: 920\$ \(2 RST \+ 1 gasto\)/.test(banco(p)), 'sin las filas (Supabase no contesto): usa la vista, como antes', '-> ' + JSON.stringify(banco(p)));
   p = correr('Corte', Object.assign(O({ corte: vista(3, 920, 1), filasCobros: FILAS }), { grupo: Object.assign({}, BANCO_GRUPO, { publicar: true }) }));
   chk(/Total corte: 920\$/.test(banco(p)) && !/Entregas/.test(banco(p)), 'en un BANCO no cambia nada', '-> ' + JSON.stringify(banco(p)));
+}
+
+console.log('=== SALDO DISPONIBLE AL PASAR LA ENTREGA EN COBROS (Kelvin, 21/12) ===');
+{
+  // El dia 21/12 (montos reales; ids, telefonos y nombres inventados). Horas en UTC: Ecuador = -5.
+  const g = i => '12036300000000098' + i + '@g.us';
+  const COB = g(0), PIC = g(1), GUA = g(2), PRO = g(3), PAC = g(4), BOL = g(5);
+  const NOMBRES = [[COB, '🪪COBROS💳'], [PIC, 'PICHINCHA'], [GUA, 'GUAYAQUIL'], [PRO, 'PRODUBANCO'], [PAC, 'PACIFICO'], [BOL, 'BOLIVARES EFECTIVO']].map(([grupo_jid, nombre]) => ({ grupo_jid, nombre, tipo: 'destino' }));
+  const c = (grupo_jid, total_usd, hasta) => ({ id: 1, grupo_jid, total_usd, hasta });
+  const v = (mensaje_id, grupo_jid, resumen, cuando) => ({ id: 1, mensaje_id, grupo_jid, resumen, cobro: 'cobrado', cobro_en: cuando, recibido_en: cuando });
+  const MANANA = [c(COB, 6311.85, '2026-12-21T16:04:20Z')];
+  const TARDE = [c(PIC, 1490, '2026-12-21T22:09:08Z'), c(GUA, 1050, '2026-12-21T22:09:28Z'), c(PRO, 500, '2026-12-21T22:09:42Z'), c(COB, 1500, '2026-12-21T22:10:05Z'), c(PAC, 300, '2026-12-21T22:10:23Z')];
+  const NOCHE = [c(BOL, 780, '2026-12-22T00:26:23Z'), c(GUA, 1520, '2026-12-22T00:27:04Z'), c(PIC, 3640, '2026-12-22T00:28:17Z'), c(COB, 1404.8, '2026-12-22T00:36:00Z')];
+  const E1 = v('E1', COB, 'COBROS ENTREGA -6300$ (Entregado -6.300$)', '2026-12-21T22:43:00Z'), E2 = v('E2', COB, 'COBROS ENTREGA -4840$ (Entregado -4.840$)', '2026-12-21T22:43:30Z');
+  const E3 = v('E3', COB, 'COBROS ENTREGA -7840$ (-7840$ Entregado)', '2026-12-22T01:33:59Z');
+  const TARDIO = v('P9', PIC, 'PICHINCHA 500$ (RST)', '2026-12-22T01:50:00Z');
+  const cierre = (grupo_jid, fecha_mensaje, texto) => ({ id: 1, grupo_jid, fecha_mensaje, texto: texto || 'Cierre del día' });
+  const correrNodo = (nombre, entrada, mapa, ahora) => {
+    class Reloj extends Date { constructor(...a){ super(...(a.length ? a : [ahora])); } static now(){ return Date.parse(ahora); } }
+    const de = n => (Array.isArray(mapa[n]) ? mapa[n] : [mapa[n] || {}]).map(json => ({ json }));
+    return new Function('$input', '$', 'Date', code(nombre))({ first: () => ({ json: entrada }), all: () => [{ json: entrada }] }, n => ({ first: () => de(n)[0], all: () => de(n) }), Reloj).map(i => i.json);
+  };
+  const G_COB = { grupo_jid: COB, nombre: '🪪COBROS💳', tipo: 'destino', publicar: true };
+  // recorre los dos codigos: la fila anotada -> el mensaje del saldo
+  const saldo = (ent, cortes, cobrados, cierres, o) => {
+    o = o || {};
+    const e = correrNodo('Entrega Anotada', ent, { 'Cuando lo Llama el Bot': { grupo: o.grupo || G_COB } }, o.ahora || ent.cobro_en);
+    if (!e.length) return null;
+    return correrNodo('Armar Saldo Disponible', {}, { 'Entrega Anotada': e[0], 'Contar Saldo': { [e[0].clave]: o.veces || 1 }, 'Cortes de Hoy': cortes, 'Cobrado de Hoy': cobrados, 'Cierres de Hoy': cierres || [{}], 'Nombres de Grupos': NOMBRES }, o.ahora || ent.cobro_en)[0] || null;
+  };
+  let r = saldo(E1, MANANA.concat(TARDE), [E1]);
+  chk(r && r.jid === COB && r.citar === 'E1' && /^💰 \*Saldo disponible: 4851\.85\$\*/.test(r.texto) && /Cortes de hoy: 11151\.85\$/.test(r.texto) && /• Cobros: 7811\.85\$/.test(r.texto) && /Entregas de hoy: -6300\$ \(1\)$/.test(r.texto),
+      '1ra entrega (6300$): cortes de todos los grupos 11151.85$ -> quedan 4851.85$, citando la entrega', '-> ' + JSON.stringify(r));
+  r = saldo(E2, MANANA.concat(TARDE), [E1, E2]);
+  chk(r && /^💰 \*Saldo disponible: 11\.85\$\*/.test(r.texto) && /-11140\$ \(2\)/.test(r.texto), '2da entrega (4840$): quedan 11.85$', '-> ' + JSON.stringify(r && r.texto));
+  const TODOS = MANANA.concat(TARDE, NOCHE);
+  r = saldo(E3, TODOS, [E1, E2, E3]);
+  chk(r && /^⚠️ \*Saldo disponible: -483\.35\$\* \(se entregó 483\.35\$ de más que los cortes\)/.test(r.texto), 'a las 8:34 pm (sin el RST de 500$, que se marco despues): dice que se entrego de mas', '-> ' + JSON.stringify(r && r.texto));
+  const CIERRE = [cierre(PIC, '2026-12-22T02:03:00Z'), cierre(COB, '2026-12-22T02:04:00Z')];
+  r = saldo(E3, TODOS, [E1, E2, E3, TARDIO], CIERRE, { ahora: '2026-12-22T02:10:00Z' });
+  chk(r && /^💰 \*Saldo disponible: 16\.65\$\*/.test(r.texto) && /Cortes de hoy: 18996\.65\$/.test(r.texto) && /• Pichincha: 5630\$/.test(r.texto) && /-18980\$ \(3\)/.test(r.texto), 'con el cierre de las 9:04 pm: 18996.65$ - 18980$ = 16.65$', '-> ' + JSON.stringify(r && r.texto));
+  r = saldo(E3, TODOS, [E1, E2, E3, TARDIO], [cierre(PIC, '2026-12-22T02:03:00Z', 'Corte')], { ahora: '2026-12-22T02:10:00Z' });
+  chk(r && /-483\.35\$/.test(r.texto), 'lo cobrado despues del ultimo corte no cuenta hasta el proximo corte o el cierre');
+  const todo = v('E9', COB, 'COBROS ENTREGA -2790$ (Entregado)', '2026-12-21T23:00:00Z'), CORT = [c(PIC, 1490, '2026-12-21T22:09:08Z'), c(COB, 1300.3, '2026-12-21T22:10:05Z')];
+  r = saldo(todo, CORT, [todo]);
+  chk(r && /^💰 \*Saldo disponible: 0\$\* ✅ todo entregado/.test(r.texto), 'entrega que deja 0$ (30 centavos de diferencia): "todo entregado"', '-> ' + JSON.stringify(r && r.texto));
+  r = saldo(todo, CORT, [todo, v('G1', COB, 'COBROS -20$ (parqueo)', '2026-12-21T22:30:00Z'), v('G0', COB, 'COBROS -9$ (ligas)', '2026-12-21T22:00:00Z')]);
+  chk(r && /-19\.70\$/.test(r.texto) && /Gastos sin cortar: -20\$/.test(r.texto), 'un gasto despues del corte se resta; el que ya entro en el corte no se resta otra vez', '-> ' + JSON.stringify(r && r.texto));
+  // lo que NO contesta
+  chk(!saldo(E1, TARDE, [E1], null, { veces: 2 }), 'un segundo ✅ en la misma entrega: no contesta otra vez');
+  chk(!saldo(Object.assign({}, E1, { cobro: 'no_cobrado' }), TARDE, [E1]) && !saldo(v('X', COB, 'COBROS 500$ (Juan)', E1.cobro_en), TARDE, [E1]) && !saldo(v('X', COB, 'COBROS -20$ (vale)', E1.cobro_en), TARDE, [E1]), 'con ❌, un cobro o un gasto: no contesta');
+  chk(!saldo(E1, TARDE, [E1], null, { ahora: '2026-12-22T15:00:00Z' }), 'el ✅ a una entrega de AYER: no contesta');
+  chk(!saldo(E1, TARDE, [E1], null, { grupo: Object.assign({}, G_COB, { publicar: false }) }), 'grupo en ensayo: no contesta');
+  r = saldo(E1, [{ error: 'caido' }], [E1]);
+  chk(r && r.jid !== COB && !r.citar && /no pude sacar el saldo/.test(r.texto), 'si Supabase no contesta: avisa en el grupo de avisos, no inventa un saldo en COBROS', '-> ' + JSON.stringify(r));
+  // la respuesta del bot no se lee como otra entrega
+  const txt = saldo(E1, MANANA.concat(TARDE), [E1]).texto, propio = correr(txt, { modo: 'real', grupo: G_COB, destinos: DESTINOS.concat([G_COB]), extra: { jid: COB } });
+  const vig = new Function('$input', '$', code('Vigilar Vencimiento'))({ first: () => ({ json: {} }) }, n2 => ({ first: () => ({ json: n2 === 'Decidir' ? { grupo_jid: COB, mensaje_id: 'BOT1', texto: txt, fecha_mensaje: new Date().toISOString(), datos: { registros: [] } } : n2 === 'Guardar en Supabase' ? { id: 1 } : { grupo: G_COB } }) }));
+  chk(!vig.length && !propio.envios.length, 'el mensaje "Saldo disponible" del bot no se anota como entrega ni como cobro', '-> ' + JSON.stringify([vig, propio.envios]));
 }
 
 console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera (17/12) + menos gastos ===');
