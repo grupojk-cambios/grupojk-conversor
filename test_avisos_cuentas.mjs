@@ -291,7 +291,7 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   const sig = n => ((c[n] || {}).main || []).map(s => (s || []).map(x => x.node));
   chk(JSON.stringify(sig('¿Es Audio?')) === JSON.stringify([['Descargar Audio'], ['Entender Pedido']]), '¿Es Audio? -> si: Descargar Audio / no: Entender Pedido');
   chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === '¿Es Pregunta?' && sig('¿Es Pregunta?')[1][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
-      && sig('Consultar Cuentas')[0][0] === 'Redis Leer Monedas' && sig('Redis Leer Monedas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === '¿Es Moneda?'
+      && sig('Consultar Cuentas')[0][0] === 'Redis Leer Monedas' && sig('Redis Leer Monedas')[0][0] === 'Pedidos de Moneda' && sig('Pedidos de Moneda')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === '¿Es Moneda?'
       && sig('¿Es Moneda?')[0][0] === 'Redis Guardar Monedas' && sig('¿Es Moneda?')[1][0] === 'Mensajes a Enviar' && sig('Redis Guardar Monedas')[0][0] === 'Confirmar Moneda' && sig('Confirmar Moneda')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
       'la cadena completa hasta Responder en Avisos / sin Cita');
   const resp1 = nodo(wf, 'Responder en Avisos');

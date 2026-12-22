@@ -431,7 +431,20 @@ __DISPONIBILIDAD__
   const j0 = ($('Redis Leer Monedas').first() || {}).json || {};
   const m = Object.assign({}, monedasDeHoy(j0.monedas, ahoraM));
   for (const d of (p.pedido === 'moneda' ? p.dicho : [])) m[d.id] = { e: d.e, max: d.max || null, t: ahoraM };
-  const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].max ? ' (hasta ' + m[id].max + '$)' : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
+  // (22/12) lo que queda: al limite se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js)
+  const itemsM = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return [{ error: 'x' }]; } })();
+  const falloM = itemsM.some(f => f && f.error);
+  const gasto = gastadoJK(m, itemsM, (() => { try { return String($('Consultar Tasas').first().json.data || ''); } catch(e){ return ''; } })());
+  const restaDe = id => {
+    const g = gasto[id], recien = m[id].t === ahoraM;
+    if (!g) return ' (hasta ' + m[id].max + '$)';
+    if (recien) return ' (hasta ' + m[id].max + '$, y voy restando lo que pasen a ' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ')';
+    if (falloM) return ' (hasta ' + m[id].max + '$; ahorita no pude leer cuánto queda)';
+    const queda = Math.round((m[id].max - g.usado) * 100) / 100;
+    return (queda > 0 ? ' · quedan *' + queda + '$* de ' + m[id].max + '$' : ' · según mi cuenta *ya se agotó* (' + g.usado + '$ de ' + m[id].max + '$), no les digo que hay') + ' (' + g.pedidos + (g.pedidos === 1 ? ' pedido' : ' pedidos') + ')'
+      + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
+  };
+  const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
   if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
     : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.'))];
   const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._',
@@ -612,7 +625,7 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
 }
 return salidas;
 '@
-$armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd())
+$armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd() + "`n" + (Leer-Texto 'saldo_moneda.js').TrimEnd())
 $armarCode = $armarCode.Replace('__PARSE_CSV__', $parseCsvJs).Replace('__APP_HOJA__', $appHojaJs).Replace('__MOTOR_JK__', $motorJs)
 $armarCode = $armarCode.Replace('__FORMATEAR_TASA__', $formatearTasaJs).Replace('__PIZARRA__', $pizarraJs).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasJs)
 if($armarCode -match '__(DISPONIBILIDAD|PARSE_CSV|APP_HOJA|MOTOR_JK|FORMATEAR_TASA|PIZARRA|BLOQUE_CUENTAS)__'){ throw 'Quedo un marcador sin reemplazar en Armar Respuesta.' }
@@ -628,7 +641,7 @@ $nota = @'
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
-- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado.
+- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.
 
@@ -716,6 +729,15 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
+    # Lo que ha ido en los grupos de los paises desde que anotaron "hay bs hasta 3000": con eso se saca cuanto queda (22/12, saldo_moneda.js).
+    # Trae tambien los borrados (un pedido borrado no resta). Sin ningun limite anotado hoy busca id = -1 y no trae nada. SOLO LEE.
+    # (el mismo filtro va en build_mayor.ps1 y build_avisos_cuentas.ps1: test_saldo_moneda.mjs revisa que sean iguales)
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ (() => { try { const v0 = $("Redis Leer Monedas").first().json.monedas, v = (typeof v0 === "string") ? JSON.parse(v0) : v0; const ts = Object.values(v.m || []).filter(x => x.e === "si" && x.max > 0 && x.t).map(x => x.t); if (v.dia !== new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10) || !ts.length) return "id=eq.-1"; return ["fecha_mensaje=gte." + new Date(Math.min(...ts)).toISOString(), "or=(" + ["venezuela", "banesco", "binance", "zelle", "colombia", "per", "chile", "argentina", "brasil", "paraguay", "xico"].map(g => "datos->>grupo_nombre.ilike.*" + g + "*").join(",") + ",mensaje_id.like.BORRADO-*)", "order=id.asc"].join("&"); } catch(e) { return "id=eq.-1"; } })() }}' }
+    id = ($P + '0034-4a00-8a00-ctapedmone01'); name = 'Pedidos de Moneda'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2040, ($y + 320))
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
     parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.guardar }}'; value2 = '={{true}}' } ) } }
     id = ($P + '0031-4a00-8a00-ctaesmoneda1'); name = '¿Es Moneda?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2280, -60)
   },
@@ -784,7 +806,8 @@ $connections = [ordered]@{
   'Armar Respuesta IA'     = (C 'Mensajes a Enviar')
   'Consultar Tasas'        = (C 'Consultar Cuentas')
   'Consultar Cuentas'      = (C 'Redis Leer Monedas')
-  'Redis Leer Monedas'     = (C 'Armar Respuesta')
+  'Redis Leer Monedas'     = (C 'Pedidos de Moneda')
+  'Pedidos de Moneda'      = (C 'Armar Respuesta')
   'Armar Respuesta'        = (C '¿Es Moneda?')
   '¿Es Moneda?'            = (C2 'Redis Guardar Monedas' 'Mensajes a Enviar')
   'Redis Guardar Monedas'  = (C 'Confirmar Moneda')

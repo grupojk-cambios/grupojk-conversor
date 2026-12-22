@@ -1321,6 +1321,8 @@ if (grupo.tipo === 'destino' && d.cita_id && pideTemporal(fila.texto)) return [{
 // Un SALUDO del cliente (21/12, Kelvin): "Decidir Publicacion" se lo devuelve, como el detal. Un mensaje largo no (no es solo un saludo).
 if (grupo.tipo === 'cliente' && delCliente && grupo.proveedor !== true && String(fila.texto || '').length <= 160 && saludoDelCliente(fila.texto))
   return [{ json: { motivo: 'saludo', cabecera: cabeceraCliente } }];
+// (22/12) Un pedido pasado al grupo de un pais: "Decidir Publicacion" mira si con el se acabo la moneda que anotaron ("hay bs hasta 3000").
+if (grupo.tipo === 'destino' && monedaDelGrupoJK(grupo.nombre) && pedidoDeFilaJK(fila, monedaDelGrupoJK(grupo.nombre), 0)) return [{ json: { motivo: 'pedido_moneda', cabecera: '' } }];
 return [];
 '@
 $hacePublicarCode = $hacePublicarCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
@@ -2451,6 +2453,12 @@ else if (motivoHF === 'rst_sin_monto'){
   const bancoNom = String(grupo.nombre || 'BANCO').toUpperCase();
   const avisoS = '⚠️ RST sin monto en ' + bancoNom + ' (no sumará en el corte): cítalo en el grupo con el monto (ej. 300) para que sume.';
   envios.push({ etapa: 'aviso', siempre: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoS, vista: avisoS });
+}
+else if (motivoHF === 'pedido_moneda'){
+  // ---------- ¿SE AGOTO LA MONEDA? (Kelvin, 22/12) ---------- solo avisa el pedido que cruza el limite que anotaron en avisos.
+  real = MODO === 'real';
+  const avisoG = avisoAgotadaJK(MONEDAS_DICHAS, FILAS_MONEDA, CSV_MONEDA, Object.assign({}, fila, { id: filaId }));
+  if (avisoG) envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoG, estado_fila: 'visto', vista: avisoG });
 }
 else if (esLiberarTasa(grupo, fila)){
   // ---------- LIBERAR TASA CERRADA (Kelvin / operadora) ----------
@@ -3851,7 +3859,8 @@ $bloqueCuentasDetal = Cortar-Js $iaTxt '// ===== CUENTAS con ROTACION DIARIA' '/
 $lectorDetal = "$('Consultar Cuentas')"
 if(-not $bloqueCuentasDetal.Contains($lectorDetal) -or $bloqueCuentasDetal -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal cambio: revisa build_mayor.ps1' }
 $bloqueCuentasDetal = $bloqueCuentasDetal.Replace($lectorDetal, "$('Leer Tasas')")
-$disponibilidadJs = (Leer-Js 'disponibilidad_jk.js').TrimEnd()
+$soloDisponibilidadJs = (Leer-Js 'disponibilidad_jk.js').TrimEnd()
+$disponibilidadJs = $soloDisponibilidadJs + "`n" + (Leer-Js 'saldo_moneda.js').TrimEnd()
 $hacePublicarCode = $hacePublicarCode.Replace('__DISPONIBILIDAD__', $disponibilidadJs)
 $respuestasJs = $disponibilidadJs + "`n" + (Leer-Js 'mayor_respuestas.js').TrimEnd().Replace('__PARSE_CSV__', $parseCsvDetal).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasDetal)
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__RESPUESTAS_CLIENTE__', $respuestasJs)
@@ -4781,6 +4790,15 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
+    # Lo que ha ido en los grupos de los paises desde que anotaron "hay bs hasta 3000": con eso se saca cuanto queda (22/12, saldo_moneda.js).
+    # Trae tambien los borrados (un pedido borrado no resta). Sin ningun limite anotado hoy busca id = -1 y no trae nada. SOLO LEE.
+    # (el mismo filtro va en build_mayor.ps1 y build_avisos_cuentas.ps1: test_saldo_moneda.mjs revisa que sean iguales)
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ (() => { try { const v0 = $("Redis Leer Monedas").first().json.monedas, v = (typeof v0 === "string") ? JSON.parse(v0) : v0; const ts = Object.values(v.m || []).filter(x => x.e === "si" && x.max > 0 && x.t).map(x => x.t); if (v.dia !== new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10) || !ts.length) return "id=eq.-1"; return ["fecha_mensaje=gte." + new Date(Math.min(...ts)).toISOString(), "or=(" + ["venezuela", "banesco", "binance", "zelle", "colombia", "per", "chile", "argentina", "brasil", "paraguay", "xico"].map(g => "datos->>grupo_nombre.ilike.*" + g + "*").join(",") + ",mensaje_id.like.BORRADO-*)", "order=id.asc"].join("&"); } catch(e) { return "id=eq.-1"; } })() }}' }
+    id = 'c1d2e3f4-0089-4b00-8b00-mayor0000089'; name = 'Pedidos de Moneda'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1936,120)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
     # ¿Como pasa la operadora los pedidos de ESTE cliente en los grupos de paises? ("NOMBRE / RST" o "NOMBRE / CUENTA", 27/11).
     # Busca las cabeceras de los ultimos 45 dias que tengan la 1ra palabra del nombre del cliente ("Hace Falta Publicar?" la
     # saca); "Decidir Publicacion" se queda solo con las que son de verdad de este cliente.
@@ -5276,7 +5294,8 @@ $connections = [ordered]@{
   'Cobro de lo Publicado'  = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
   'Redis Leer Sin Banco'   = @{ main = @( ,@( @{ node='Leer Tasas'; type='main'; index=0 } ) ) }
   'Leer Tasas'             = @{ main = @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) }
-  'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
+  'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Pedidos de Moneda'; type='main'; index=0 } ) ) }
+  'Pedidos de Moneda'      = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }
   'Saldo del Cliente'      = @{ main = @( ,@( @{ node='Corte del Cobrador'; type='main'; index=0 } ) ) }
   'Corte del Cobrador'     = @{ main = @( ,@( @{ node='Filas de Cobros'; type='main'; index=0 } ) ) }

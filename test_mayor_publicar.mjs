@@ -98,6 +98,7 @@ function correr(texto, opciones) {
       if (nombre === 'Redis Leer Sin Banco') return { first: () => ({ json: { sinBanco: o.sinBanco ? JSON.stringify(o.sinBanco) : null } }) };
       if (nombre === 'Leer Tasas' && hfRes[0] && hfRes[0].json.motivo === 'cuenta_dia') return { first: () => ({ json: { data: o.cuentas === undefined ? CSV_CUENTAS : o.cuentas } }) };
       if (nombre === 'Redis Leer Monedas') return { first: () => ({ json: { monedas: o.monedas ? JSON.stringify(o.monedas) : null } }) };
+      if (nombre === 'Pedidos de Moneda') return { all: () => (o.filasMoneda || [{}]).map(json => ({ json })) };
       if (nombre === 'Leer Tasas') return { first: () => ({ json: { data: o.sinTasas ? '' : (o.tasas || CSV_TASAS) } }) };
       if (nombre === 'Formas de Pago Vistas') return { all: () => (o.vistas || []).map(json => ({ json })) };
       if (nombre === 'Saldo del Cliente') return { first: () => ({ json: o.saldo || {} }) };
@@ -3124,6 +3125,22 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   calla('hay bs en efectivo?', M({ Venezuela: { e: 'si' } }), 'el efectivo lo contesta el equipo');
   calla('Tienes Zelle 1-1', M({ ZELLE: { e: 'si' } }), 'un precio especial (1-1) lo contesta el equipo');
   va('tasa para usdt?', /Tasa Mayor — USDT[\s\S]*Ahorita no hay USDT/, 'pregunta la tasa y hoy no hay: no le pide el monto', M({ BINANCE: { e: 'no' } }));
+  // 2b) (22/12) el limite baja con los pedidos que van en los grupos del pais (saldo_moneda.js; el detalle, en test_saldo_moneda.mjs)
+  {
+    const T = Date.parse(ABIERTO) - 3600000, P = (id, usd) => ({ id, mensaje_id: 'P' + id, tipo: 'beneficiario', fecha_mensaje: new Date(T + id * 1000).toISOString(), texto: '0102' + String(id).padStart(16, '0') + SALTO + 'Persona Prueba' + SALTO + usd + '$', datos: { grupo_nombre: 'VENEZUELA' } });
+    const con = (filas, max) => Object.assign(M({ Venezuela: { e: 'si', max: max || 3000, t: T } }), { filasMoneda: filas });
+    va('hay bs?', /^Sí hay bolívares/, 'quedan 1000: dice que hay', con([P(1, 2000)]));
+    chk(!/3\.?000|1\.?000\$ (?!\+)|quedan/.test(dice('hay bs?', con([P(1, 2000)]))), '   ...y no le dice cuanto queda');
+    va('hay bs para 900$?', /Sí hay bolívares/, 'pide menos de lo que queda', con([P(1, 2000)]));
+    calla('hay bs para 1200$?', con([P(1, 2000)]), 'pide 1200 y quedan 1000: se calla');
+    calla('hay bs?', con([P(1, 2000), P(2, 1000)]), 'agotado: se calla');
+    va('tasa para venezuela?', /Venezuela[\s\S]*¿Cuánto desea\?/, 'agotado: la tasa la sigue dando', con([P(1, 3000)]));
+    const VEN = { tipo: 'destino', nombre: 'VENEZUELA', grupo_jid: '120363000000000199@g.us', operadora_whatsapp: '593990000003' };
+    const pasa = filas => correr('CLIENTE' + SALTO + 'RST' + SALTO + '01020000000000000077' + SALTO + 'Persona Prueba' + SALTO + '500$', Object.assign({ modo: 'real', grupo: VEN, extra: { jid: VEN.grupo_jid, numero: '593990000003' } }, con(filas)));
+    const cruza = pasa([P(1, 2600), P(77, 500)]).envios, falta = pasa([P(1, 1000), P(77, 500)]).envios, ya = pasa([P(1, 3000), P(77, 500)]).envios;
+    chk(cruza.length === 1 && cruza[0].jid === AVISOS && /ya se agotó: bolívares/.test(cruza[0].texto) && cruza[0].estado_fila === 'visto', 'el pedido que la agota: UN aviso, solo al grupo de avisos', JSON.stringify(cruza));
+    chk(!falta.length && !ya.length, 'antes de agotarse, o ya agotada: no avisa', JSON.stringify([falta, ya]));
+  }
   // 3) la cuenta (martes: Produbanco MAYOR; el sabado solo Pichincha/Guayaquil)
   for (const t of ['me pasas la cuenta', 'Me pasas la cuenta', 'En que cuenta te deposito? Quiero 150$', 'Mándame porfa la cuenta de hoy', 'Pásame la cta para depositarte 300$', 'cuenta para transferencia', 'Me da la cuenta para pagarle lo que debo', 'Bro la cuenta disponible?', 'Cuenta ecuador']){
     const e = alCli(real(t));

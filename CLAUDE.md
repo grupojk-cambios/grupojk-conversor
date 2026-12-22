@@ -85,4 +85,6 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **¿Hay moneda? (grupo de avisos -> clientes del mayor):** vive SOLO en `disponibilidad_jk.js`; lo copian `build_avisos_cuentas`,
   `build_v12` y `build_mayor`: si cambia, se despliegan los tres. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
   día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs` y `test_mayor_publicar.mjs`.
+- **Lo que queda de cada moneda ("hay bs hasta 3000" va bajando):** vive SOLO en `saldo_moneda.js` (suma los pedidos que van en los grupos de
+  ese país; no guarda contador); lo copian `build_avisos_cuentas` y `build_mayor`: si cambia, se despliegan los dos. Prueba: `test_saldo_moneda.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

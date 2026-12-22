@@ -8,7 +8,11 @@ const fmtMil = v => {
   const entFmt = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return dec ? (entFmt + ',' + dec) : entFmt;
 };
-const MONEDAS_HOY = (() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return {}; } })();
+// (22/12) lo que QUEDA: al limite anotado se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js).
+const MONEDAS_DICHAS = (() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return {}; } })();
+const FILAS_MONEDA = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return []; } })();
+const CSV_MONEDA = (() => { try { return String($('Leer Tasas').first().json.data || ''); } catch(e){ return ''; } })();
+const MONEDAS_HOY = (() => { try { return monedasConSaldoJK(MONEDAS_DICHAS, FILAS_MONEDA, CSV_MONEDA); } catch(e){ return MONEDAS_DICHAS; } })();
 // El precio (y, si dio un monto, la cuenta hecha) de UN destino. ok = false: no hay precio en la hoja, no se le manda al cliente.
 function textoTasaMayor(destino, m){
   const esCaja = destino === 'BINANCE' || destino === 'ZELLE' || destino === 'ECUADOR';
