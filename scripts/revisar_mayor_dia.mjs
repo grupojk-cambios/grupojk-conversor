@@ -94,6 +94,8 @@ const wf = JSON.parse(fs.readFileSync(path.join(raiz, 'workflow_mayor.json'), 'u
 const codigo = n => wf.nodes.find(x => x.name === n).parameters.jsCode;
 const CODIGO_ENTENDER = codigo('Entender Mensaje'), CODIGO_HACE = codigo('Hace Falta Publicar?'), CODIGO_DECIDIR = codigo('Decidir Publicacion').replace(/const MODO = '\w+'/, "const MODO = 'real'");
 const destinosTabla = [...grupos.values()].filter(g => g.tipo === 'destino');
+// El horario de atención sale de horario_jk.js (habitual y eventual), igual que en el bot (21/12).
+const horarioDe = new Function(fs.readFileSync(path.join(raiz, 'horario_jk.js'), 'utf8').replace(/^\uFEFF/, '') + '\nreturn horarioDe;')();
 const nombreDe = jid => (grupos.get(jid) || {}).nombre || String(jid).slice(0, 8);
 
 function entender(grupo, m) {
@@ -101,7 +103,9 @@ function entender(grupo, m) {
   try { const r = new Function('$input', CODIGO_ENTENDER)({ first: () => ({ json: { grupo, data } }) }); return r.length ? r[0].json : null; } catch (e) { return null; }
 }
 // La hoja de tasas publicada (la misma que lee el bot en "Leer Tasas"): para simular los precios de BINANCE / ZELLE.
-const URL_TASAS = (wf.nodes.find(x => x.name === 'Leer Tasas') || { parameters: {} }).parameters.url || '';
+// (21/12: desde el 09/12 la dirección en n8n es una fórmula, ={{ "https..." + $now }}: se saca la dirección de adentro; si no, el informe se
+// quedaba sin precios.)
+const URL_TASAS = (String((wf.nodes.find(x => x.name === 'Leer Tasas') || { parameters: {} }).parameters.url || '').match(/https?:\/\/[^"'\s{}]*?output=csv/) || [''])[0];
 let CSV_TASAS = '';
 try { if (URL_TASAS) CSV_TASAS = await (await fetch(URL_TASAS, { signal: AbortSignal.timeout(30000) })).text(); } catch (e) { CSV_TASAS = ''; }
 // Que habria hecho el bot en modo REAL con este mensaje de un cliente (sin la memoria de Redis: JEP y temporal de Solidario parten de cero).
@@ -162,7 +166,7 @@ function clasificar(envios) {
 const ahora = Date.now(), desde = ahora - HORAS * 3600000;
 console.log('Bajando los grupos del mayor (' + grupos.size + ') de las ultimas ' + HORAS + ' horas...');
 const porGrupo = new Map();
-for (const g of grupos.values()) {
+async function bajarGrupo(g) {
   const recs = [];
   try {
     for (let p = 1; p <= 8; p++) {
@@ -174,6 +178,7 @@ for (const g of grupos.values()) {
   } catch (e) { console.error('  grupo saltado (' + g.nombre + '): ' + e.message); }
   porGrupo.set(g.grupo_jid, recs.filter(m => Number(m.messageTimestamp) * 1000 >= desde).sort((a, b) => a.messageTimestamp - b.messageTimestamp));
 }
+{ const cola = [...grupos.values()]; await Promise.all(Array.from({ length: 6 }, async () => { while (cola.length) await bajarGrupo(cola.shift()); })); }   // de a 6 a la vez
 // lo que salio en el grupo de avisos (vistas previas del ensayo)
 let avisos = [];
 try {
@@ -220,14 +225,22 @@ const largos = {};
 for (const x of retiros) for (const r of (x.fila.datos.registros || [])) if (r.tipo === 'rst') { const b = String(r.banco); const l = (r.datos.codigos || []).map(c => String(c).length).join('+') || 'sin codigo'; largos[b] = largos[b] || {}; largos[b][l] = (largos[b][l] || 0) + 1; }
 // bancos mencionados que no tienen grupo
 const bancosSinGrupo = contar(retiros.flatMap(x => (x.fila.datos.registros || []).filter(r => (r.tipo === 'rst' || r.tipo === 'rct') && r.banco && !['pichincha', 'guayaquil', 'produbanco', 'pacifico', 'jep', 'bolivariano', 'solidario', 'austro', 'internacional'].includes(quitar(r.banco)))), r => String(r.banco));
-const fueraHorario = retiros.filter(x => { const e = ecuador(x.ts), d = e.getUTCDay(), h = e.getUTCHours() + e.getUTCMinutes() / 60; return !(d === 0 ? (h >= 10 && h < 14) : (h >= 9 && h < 18)); }).length;
+const fueraHorario = retiros.filter(x => !horarioDe(x.ts).abierto).length;
 // RST en los grupos de los bancos y si alguien los marco como cobrados
 const enBancos = filas.filter(x => x.grupo.tipo === 'destino' && ((x.fila.datos || {}).registros || []).some(r => r.tipo === 'rst'));
-const marcados = enBancos.map(x => {
+// (21/12) y los que publico el PROPIO bot: antes solo se miraban los que pegaba el equipo a mano, que ya son los menos.
+const enBancosBot = botMsgs.filter(b => b.grupo.tipo === 'destino' && !/captur|cobrar manana/i.test(quitar(b.grupo.nombre))).map(b => {
+  const f = entender(b.grupo, Object.assign({}, b.m, { key: Object.assign({}, b.m.key, { fromMe: false, id: 'BOT' + b.m.key.id }) }));
+  return { grupo: b.grupo, fila: f || { datos: {} }, ts: b.ts, id: b.m.key.id, delBot: true };
+}).filter(x => /(^|\n)Monto:/.test(String(x.fila.texto || '')) && ((x.fila.datos || {}).registros || []).some(r => r.tipo === 'rst'));
+const marcados = enBancos.concat(enBancosBot).map(x => {
   const banco = quitar(((x.fila.datos.registros.find(r => r.tipo === 'rst') || {}).banco) || x.grupo.nombre.replace(/coop /, ''));
   const rs = (reacciones.get(x.id) || []).filter(r => r.emoji);
   const buenas = rs.filter(r => !/[❌✖❎🚫⛔]/u.test(r.emoji)), malas = rs.filter(r => /[❌✖❎🚫⛔]/u.test(r.emoji));
-  return { banco, vigilado: BANCOS_CON_ALERTA.includes(banco), cobrado: buenas.length > 0, conX: malas.length > 0, minutos: buenas.length ? Math.round((Math.min(...buenas.map(r => r.ts)) - x.ts) / 60000) : null, ts: x.ts };
+  // manda la ÚLTIMA marca de cada persona (Evolution guarda también las que quitó): ✅ y después ❌ = no cobrado
+  const ult = rs.slice().sort((a, b) => a.ts - b.ts).pop();
+  const esMala = !!ult && /[❌✖❎🚫⛔]/u.test(ult.emoji);
+  return { banco, delBot: !!x.delBot, vigilado: BANCOS_CON_ALERTA.includes(banco), cobrado: buenas.length > 0 && !esMala, conX: esMala, minutos: (buenas.length && !esMala) ? Math.round((Math.min(...buenas.map(r => r.ts)) - x.ts) / 60000) : null, ts: x.ts };
 });
 // ---------- ¿ACERTO? (pedido de Kelvin, 27/11) ----------
 // "Publicado" no es lo mismo que "acertado": si el cliente escribio mal el banco o le falta un dato, preguntarle es lo correcto.
@@ -270,6 +283,18 @@ const juicios = evaluados.map(o => {
   }
   return { o, ok: true, comparado: !!pub };
 });
+// (21/12, Belkis) RST que el bot NI LEYO como retiro (lo tomó por un pedido o por charla) y el equipo pasó a un banco: también es un FALLO.
+// Se reconoce porque el mensaje del cliente trae los mismos códigos (y el teléfono, si lo hay) que la publicación del equipo.
+const PERDIDOS = deClientes.filter(x => !retiros.includes(x) && x.fila.tipo !== 'captura').map(x => {
+  const nums = String(x.fila.texto || '').match(/\d+/g) || [];
+  const y = enBancos.find(y => y.ts >= x.ts - 60000 && y.ts <= x.ts + 8 * 3600000 && rstDe(y).some(r => {
+    const c = codsDe(r), tel = String((r.datos || {}).telefono || '').slice(-9);
+    return c.length > 0 && c.every(k => nums.includes(k)) && (!tel || String(x.fila.texto).replace(/\D/g, '').includes(tel));
+  }));
+  return y ? { x, y } : null;
+}).filter(Boolean);
+for (const p of PERDIDOS) juicios.push({ o: { x: p.x, c: 'no lo leyó como retiro' }, ok: false,
+  por: 'el bot NO lo leyó como retiro (lo tomó por ' + (p.x.fila.tipo === 'beneficiario' ? 'un pedido' : p.x.fila.tipo) + ') y el equipo lo pasó a ' + p.y.grupo.nombre });
 const fallosBot = juicios.filter(j => !j.ok);
 // ---------- RST REPETIDOS: ¿por que el cliente manda el mismo codigo otra vez? (Kelvin, 28/11) ----------
 // Un repetido = el mismo banco y los mismos codigos que otro RST completo del grupo en 30 min (no se publica dos veces). Se
@@ -573,7 +598,7 @@ L.push('');
 L.push('## ¿Los cobradores marcan los RST? (para saber si las alertas serán útiles)');
 if (!vigilados.length) L.push('- (ningún RST de bancos vigilados en el período)');
 else {
-  L.push('- RST en grupos de bancos con alerta: **' + vigilados.length + '**; con una reacción de cobrado: **' + vigilados.filter(m => m.cobrado).length + '** (' + pct(vigilados.filter(m => m.cobrado).length, vigilados.length) + '); con ❌: ' + vigilados.filter(m => m.conX).length);
+  L.push('- RST en grupos de bancos con alerta: **' + vigilados.length + '** (' + vigilados.filter(m => m.delBot).length + ' publicados por el bot, ' + vigilados.filter(m => !m.delBot).length + ' por el equipo); con una reacción de cobrado: **' + vigilados.filter(m => m.cobrado).length + '** (' + pct(vigilados.filter(m => m.cobrado).length, vigilados.length) + '); con ❌: ' + vigilados.filter(m => m.conX).length);
   L.push('- Tiempo hasta la reacción de cobrado: mediana **' + (mediana(tardanzas) === null ? '-' : mediana(tardanzas) + ' min') + '**, el 90% antes de **' + (p90(tardanzas) === null ? '-' : p90(tardanzas) + ' min') + '**');
   for (const [b, v] of Object.entries(porBanco)) L.push('  - ' + b + ': ' + v.cobrados + ' de ' + v.n + ' con reacción');
   L.push('- Alertas de ensayo que salieron en avisos: **' + alertasEnsayo.length + '** (si los cobradores casi nunca reaccionan, serán muchas)');

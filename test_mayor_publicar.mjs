@@ -2946,5 +2946,55 @@ console.log('=== EL BOT DEVUELVE EL SALUDO, COMO EL DETAL (Kelvin, 21/12: "que s
     chk(!txt(real(t, { hora: TARDE })).some(x => /👋/.test(x)), 'no es un saludo al principio: "' + t + '" -> no se saluda');
 }
 
+console.log('');
+console.log('=== 21/12 (revision): RST con puntos, varios RST + correo, ¿cajero dañado?, precio del USDT, ID de Binance ===');
+{
+  const hace = min => new Date((1795000000 + n) * 1000 - min * 60000).toISOString();
+  const txt = r => r.envios.map(e => e.texto || '').join(SALTO);
+  // 1) el RST en un renglon, separado con puntos
+  for (const t of ['500 Pichincha.  5478.  0990000004.  1710034065', '500 Pichincha. 5478. 0990000004.', 'Pichincha. 5478, 0990000004, 500.']){
+    const r = real(t), b = bancos(r)[0];
+    chk(!!b && b.jid === ID('PICHINCHA') && /Monto: 500\$/.test(b.texto) && /Código: 5478/.test(b.texto) && /0990000004/.test(b.texto), 'con puntos o comas se publica: "' + t + '"', '-> ' + JSON.stringify(b && b.texto));
+  }
+  chk(!bancos(real('Pichincha cuenta de ahorros 2200000004. Nombre Apellido. 50$')).length, 'una CUENTA de Pichincha con puntos sigue sin ser un RST');
+  chk(!(((entender('Pichincha 0990000004 monto 5478.50') || {}).datos || {}).registros || []).some(x => (x.datos.codigos || []).length), '"5478.50" es un monto, no un código');
+  // 2) un correo solo despues de VARIOS RST
+  const pago = (id, monto, min) => ({ id, tipo: 'pago', forma: 'rst', monto_usd: monto, detalle: 'RST Pichincha', mensaje_id: 'P' + id, fecha: hace(min) });
+  const ped = (id, monto, min) => ({ id, tipo: 'pedido', monto_usd: monto, detalle: 'BINANCE', mensaje_id: 'D' + id, fecha: hace(min) });
+  const CORREO = 'cliente.prueba@example.com';
+  const mov = r => r.envios.flatMap(e => e.movimientos || []).filter(m => m.tipo === 'pedido').map(m => m.monto_usd).join();
+  let r = real(CORREO, { saldo: { saldo_corrido: 0, hoy: [pago(1, 500, 8), pago(2, 370, 2)] } });
+  chk(mov(r) === '870' && /¿Este pedido es por los 870\$ de sus 2 RST\?/.test(txt(r)), 'RST de 500$ y de 370$ + un correo solo: pedido de 870$ y se confirma', '-> ' + mov(r) + ' ' + txt(r).slice(0, 200));
+  r = real(CORREO, { saldo: { saldo_corrido: 0, hoy: [pago(1, 500, 12), ped(3, 500, 9), pago(2, 370, 2)] } });
+  chk(mov(r) === '370' && /de su RST\?/.test(txt(r)), '...si el de 500$ ya tenía su pedido: solo 370$', '-> ' + mov(r));
+  r = real(CORREO, { saldo: { saldo_corrido: 0, hoy: [pago(1, 500, 50), pago(2, 370, 2)] } });
+  chk(mov(r) === '370', '...un RST de hace 50 min no se suma', '-> ' + mov(r));
+  chk(!r.envios.some(e => e.jid === GRUPO.grupo_jid), '...y al cliente no se le escribe nada (los pedidos siguen en ensayo)');
+  // 3) ¿es el cajero?
+  const PUBC = { cliente_jid: GRUPO.grupo_jid, cliente_nombre: 'Cliente Prueba', id_msg_cliente: 'CLI1', banco: 'Pichincha', tipo: 'rst', fila_id: 60, destino: 'PICHINCHA', n_retiros: 1 };
+  const dev = (id, cita, min, texto) => ({ id, mensaje_id: 'DEV' + id, tipo: 'otro', autor_rol: 'otro', texto: texto || 'Verificar y corregir', datos: { cita_id: cita }, fecha_mensaje: hace(min) });
+  const cob = (recientes, texto, extra) => correr(texto || 'Verificar y corregir', Object.assign({ modo: 'real', grupo: BANCO_GRUPO, pub: PUBC, recientes, extra: { cita: 'RST1', id: 'COB1', numero: '593990000009' } }, extra || {}));
+  const alCli = r => r.envios.filter(e => e.jid === GRUPO.grupo_jid);
+  r = cob([]);
+  chk(alCli(r).length === 1 && !/cajero/.test(txt(r)), 'el 1er "Verificar" sigue igual: se le pide al cliente');
+  r = cob([dev(1, 'RST2', 3)]);
+  chk(!alCli(r).length && r.envios.some(e => e.etapa === 'banco' && /otro cajero/.test(e.texto)) && r.envios.some(e => e.jid === AVISOS && /¿Cajero dañado\?.*2 RST/.test(e.texto)), 'el 2do RST distinto en 10 min: al cliente nada, al cobrador "otro cajero" y aviso a Kelvin', '-> ' + txt(r));
+  chk(!r.envios.some(e => e.anulaciones) && r.envios.every(e => e.estado_fila === 'publicado'), '...y su abono NO sale del saldo');
+  r = cob([dev(1, 'RST2', 5), dev(2, 'RST1', 3)]);
+  chk(alCli(r).length === 1 && r.envios.some(e => e.anulaciones), 'si el cobrador insiste con el MISMO RST: ahora sí se le pide al cliente y sale el abono');
+  chk(alCli(cob([dev(1, 'RST2', 25)])).length === 1, 'uno de hace 25 min no cuenta');
+  chk(alCli(cob([dev(1, 'RST2', 3, 'gracias')])).length === 1, 'otra respuesta que no es "Verificar" no cuenta');
+  chk(alCli(cob([dev(1, 'RST2', 3)], 'Se dañó')).length === 1, '"Se dañó" no espera: se le dice al cliente');
+  chk(alCli(cob([dev(1, 'RST2', 3)], null, { grupo: Object.assign({}, BANCO_GRUPO, { nombre: 'COBRAR MAÑANA' }) })).length === 1, 'en COBRAR MAÑANA (varios bancos) no aplica');
+  // 4) el precio del USDT
+  r = real('@123456789012345 rey se que no tiene usdt pero que precio me ofrece es que me habian echo esos rst y no los queria perder');
+  chk(alCli(r).length === 1 && /RST: \*3%\*/.test(alCli(r)[0].texto) && /Por cuenta: \*4\.50%\*/.test(alCli(r)[0].texto) && /¿Cuánto desea\?/.test(alCli(r)[0].texto) && !/PEDIDO/.test(txt(r)), 'pregunta el precio del USDT: primero el precio y después cuánto desea; no es un pedido', '-> ' + txt(r));
+  for (const [q, o] of [['hay usdt ?', {}], ['que precio tiene el zelle?', {}], ['tasa para colombia?', {}], ['que precio tiene el usdt?', { sinTasas: true }], ['que precio tiene el usdt?', { hora: CERRADO }], ['que precio tiene el usdt?', { grupo: Object.assign({}, GRUPO, { publicar: false }) }]])
+    chk(!alCli(real(q, o)).length, 'al cliente no se le contesta: "' + q + '" ' + JSON.stringify(Object.keys(o)));
+  // 5) el ID de Binance con el numero adelante
+  r = real(['123456789 ID', 'Usuario Fulanito', '250$'].join(SALTO));
+  chk(/iría a BINANCE/.test(txt(r)) && txt(r).indexOf('123456789' + SALTO) !== -1 && /250/.test(txt(r)) && !/A qué país/.test(txt(r)), '"123456789 ID / Usuario Fulanito / 250$" va a BINANCE con el ID', '-> ' + txt(r).slice(0, 200));
+}
+
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

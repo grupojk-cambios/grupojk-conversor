@@ -89,7 +89,9 @@ if (!textoCrudo && !esImagen && !esAudio && !editado && !ev.borrado) return [];
 // (08/12: tambien PEGADO al codigo, "1️⃣1727" / "2️⃣1329" de Julio: se leia "11727", un codigo de 5. Pegado solo si lo que sigue es un
 // digito normal y no otro emoji de numero: "1️⃣5️⃣0️⃣$" sigue siendo 150$.)
 const limpio = textoCrudo.normalize('NFKC').replace(/(^|\n)[ \t]*([12])️?⃣[ \t]*(?=\d(?!️?⃣))/g, '$1C$2: ')
-  .replace(/([0-9])️?⃣/g, '$1').replace(/[\u{1F4B0}\u{1F4B2}\u{1F4B5}]️?/gu, () => '$').replace(/[​-‏‪-‮]/g, '');
+  .replace(/([0-9])️?⃣/g, '$1').replace(/[\u{1F4B0}\u{1F4B2}\u{1F4B5}]️?/gu, () => '$').replace(/[​-‏‪-‮]/g, '')
+  // (21/12, Julio E: "@<numero> ... que precio me ofrece") en el grupo de un cliente, una @mencion NO es una cuenta: es a quien le habla
+  .replace(/(^|\s)@\d{8,}(?=\s|$)/g, (m, p) => grupo.tipo === 'cliente' ? p : m).trim();
 const minus = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const digitos = x => String(x || '').replace(/\D/g, '');
 const mismoNumero = (a, b) => { const x = digitos(a), y = digitos(b); return !!x && !!y && x.slice(-9) === y.slice(-9); };
@@ -313,7 +315,9 @@ function codigosDe(b){
 // numero suelto de 4 a 6 digitos que no es un monto, un telefono ni una hora.
 function codigosSueltosDe(b, tels){
   const t = b, out = [];
-  for (const m of t.matchAll(/(?<![\d.,:$])(\d{4,6})(?![\d.,:])/g)){
+  // (21/12, Belkis: "500 Pichincha.  5478.  0990000004.  1710034065") un punto o una coma que CIERRA el dato (despues viene otro numero
+  // o el final del renglon) no es parte del numero (en una frase, "es 919180, recuerda", sigue sin contar): antes el codigo se perdia, el RST se leia como un pedido a Ecuador y no entraba al corte.
+  for (const m of t.matchAll(/(?<![\d.,:$])(\d{4,6})(?!\d|:|[.,](?!\s+\d|\s*(?:\n|$)))/g)){
     const despues = t.slice(m.index + m[0].length, m.index + m[0].length + 4);
     if (/^\s*(\$|usd|bs)/.test(despues) || tels.some(x => x.includes(m[1]))) continue;
     out.push(m[1]);
@@ -662,7 +666,7 @@ function entenderBloque(bloque){
     }
     if (usdFinal === null){
       const sinTel = b.replace(/(?<![\d.,])(\+?593[ -]?)?0?9\d[ -]?\d{3}[ -]?\d{3,4}(?!\d)/g, ' ').replace(/(?<![\d.,])04(?:12|14|16|24|26)[ -]?\d{7}(?!\d)/g, ' ');
-      const sueltos = [...sinTel.matchAll(/(?<![\d.,:$])(\d{2,3})(?![\d.,:])/g)].map(m => m[1]).filter(x => cods.indexOf(x) === -1);
+      const sueltos = [...sinTel.matchAll(/(?<![\d.,:$])(\d{2,3})(?!\d|:|[.,](?!\s+\d|\s*(?:\n|$)))/g)].map(m => m[1]).filter(x => cods.indexOf(x) === -1);
       if (sueltos.length === 1){ usdFinal = parseFloat(sueltos[0]); montoInferido = true; }
     }
     // En el grupo de un BANCO, un mensaje que solo dice "código" no es un RST: el "Código 🚨" del cobrador, o la alerta "⚠️ ¡Pendiente!
@@ -719,8 +723,10 @@ function entenderBloque(bloque){
   const correos = correosDe(b), billetera = billeteraDe(b);
   // El ID de Binance ("ID: 123456789") con su correo, o diciendo Binance/USDT: es una cuenta de BINANCE (Angélica, 04/12: "para 300$ en
   // Usdt" y al lado "ID: ... / correo"). Solo, un "ID" podria ser otra cosa: necesita el correo o que diga Binance/USDT.
-  const idNum = (b.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:.#]?\s*(\d{6,12})(?!\d)/) || [])[1] || '';
-  const idBinance = (idNum && (correos.length || /binance|usdt|bep ?20|trc ?20/.test(b))) ? idNum : '';
+  // (21/12, Venus: "123456789 ID / Usuario Fulano / 250$": el numero ANTES de "ID" en el mismo renglon, y "Usuario" tambien vale)
+  const idNum = (b.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:.#]?\s*(\d{6,12})(?!\d)/) || [])[1]
+    || (b.match(/(?:^|\n)[ \t]*(\d{6,12})[ \t]*[-:.]?[ \t]*(?:binance[ \t]*)?id\b/) || [])[1] || '';
+  const idBinance = (idNum && (correos.length || /binance|usdt|bep ?20|trc ?20|\busuario\b/.test(b))) ? idNum : '';
   let cuentas = largos.filter(n => !cedulas.includes(n) && !tels.includes(n)).concat(ibans);
   // Peru: el Yape / Plin es un celular de 9 digitos que empieza por 9 ("900 000 000"), escrito con o sin espacios (28/11).
   if (/\byape\b|\bplin\b/.test(b)) for (const m of b.matchAll(/(?<![\d.,])9\d{2}[ ]?\d{3}[ ]?\d{3}(?![\d.,])/g)) cuentas.push(m[0].replace(/\s/g, ''));
@@ -1273,6 +1279,8 @@ const TEXTO_RST_EN_TEXTO = 'Por favor, envíe su RST solo en texto, en un solo m
 // (Kelvin, 20/12) Un RST en FOTO sin el texto escrito (o la foto y despues los datos sueltos): corto y claro.
 const TEXTO_FOTO = 'Para procesar su RST, por favor envíelo todo escrito en un solo mensaje, con el nombre del banco. No se aceptan fotos.';
 const TEXTO_BANCO_VERIFICAR = 'ok, procedo a mandar a verificar y corregir';
+const TEXTO_BANCO_CAJERO = 'Van varios RST devueltos en pocos minutos: puede ser el cajero. Por favor pruebe este en otro cajero. Si sigue sin salir, cítelo otra vez con "Verificar" y se lo pido al cliente.';
+const VENTANA_CAJERO_MIN = 10;
 const TEXTO_CLIENTE_VERIFICAR = 'Por favor verifique, corrija y envíe nuevamente todos los datos en un solo texto.';
 const TEXTO_CLIENTE_DANADO = 'Estimado cliente, su código se dañó / no pudo ser cobrado. Por favor genere un nuevo código de retiro para poder saldar el saldo pendiente.';
 const TEXTO_CLIENTE_EDITO = 'Vimos que editó su mensaje, pero WhatsApp no nos deja leer las ediciones. Por favor envíe los datos de nuevo, completos y en un solo texto.';
@@ -1884,10 +1892,15 @@ function pagoCercano(){
   const pagos = SALDO.hoy.concat(nuevos).filter(m => m && m.tipo === 'pago' && Number(m.monto_usd) > 0)
     .map(m => ({ m, ts: Date.parse(m.fecha) || 0 })).filter(x => x.ts <= ahoraMs + 1000 && ahoraMs - x.ts <= VENTANA_PAGO_MIN * 60000)
     .sort((a, b) => b.ts - a.ts);
-  if (!pagos.length) return null;
-  const p = pagos[0];
-  if (SALDO.hoy.some(m => m && m.tipo === 'pedido' && (Date.parse(m.fecha) || 0) >= p.ts)) return null;     // ese pago ya tiene su pedido
-  return { monto: Number(p.m.monto_usd), de: deQuePago(p.m), hora: horaEcu(p.m.fecha), completa: '' };
+  // solo los pagos que todavia no tienen un pedido despues. Si son VARIOS seguidos se SUMAN (Kelvin, 21/12; Mayra: RST de 500$ y de
+  // 370$ y despues solo el correo = un pedido de 870$; antes tomaba nada mas el ultimo).
+  const ultPedido = Math.max(0, ...SALDO.hoy.filter(m => m && m.tipo === 'pedido').map(m => Date.parse(m.fecha) || 0));
+  const libres = pagos.filter(x => x.ts > ultPedido);
+  if (!libres.length) return null;
+  const monto = Math.round(libres.reduce((a, x) => a + Number(x.m.monto_usd), 0) * 100) / 100;
+  const clases = [...new Set(libres.map(x => deQuePago(x.m)))];
+  const de = libres.length === 1 ? clases[0] : libres.length + ' ' + (clases.length === 1 && clases[0] !== 'pago' ? clases[0] : 'pagos');
+  return { monto, de, su: libres.length > 1 ? 'sus' : 'su', hora: horaEcu(libres[0].m.fecha), completa: '' };
 }
 // la cuenta SIN monto que el cliente mando en los ultimos 30 min y sigue esperando: es lo ultimo que mando de un pedido y despues
 // no hubo otro pago ni otro pedido (si no, ya se completo)
@@ -2024,7 +2037,9 @@ function destinosBinance(texto){
   const otra = (bep || trc) ? null : t.match(/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{26,60}\b/); if (otra) out.push({ tipo: 'billetera', valor: otra[0] });
   const correo = t.match(/[^\s@*:]+@[^\s@*]+\.[a-zA-Z]{2,}/); if (correo) out.push({ tipo: 'correo', valor: correo[0] });
   const tel = t.match(/(?:\+\d{1,3}[\s-]?)\d[\d\s-]{6,14}\d/); if (tel) out.push({ tipo: 'teléfono', valor: tel[0].replace(/[\s-]/g, '') });
-  const id = t.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:./]?\s*([A-Za-z0-9_.-]{4,30})/i); if (id) out.push({ tipo: 'ID Binance', valor: id[1] });
+  // (21/12) "123456789 ID / Usuario Fulano": el numero va ANTES de "ID"
+  const id = t.match(/(?:^|\n)[ \t]*(\d{6,12})[ \t]*[-:.]?[ \t]*(?:binance[ \t]*)?id\b/i)
+    || t.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:./]?\s*([A-Za-z0-9_.-]{4,30})/i); if (id) out.push({ tipo: 'ID Binance', valor: id[1] });
   return out;
 }
 // Un pedido a BINANCE o ZELLE (caja dolar) va en 2 mensajes (protocolo, secciones 1.4, 8 y 9; fotos de los grupos):
@@ -2478,8 +2493,17 @@ else if ((esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila)) && 
         resp = lineasT.join('\n');
       }
     }
+    // PRECIO DEL USDT (Kelvin, 21/12: "primero responderle precio y ya luego pedirle pedido o cuánto desea"): este SÍ sale al cliente (grupo
+    // en real, en horario y con el precio leido de la hoja). Las tasas de los demas paises siguen en vista previa.
+    if (destino === 'BINANCE' && /%/.test(resp) && MODO === 'real' && grupo.publicar === true && grupo.proveedor !== true && abierto){
+      real = true;
+      const textoU = resp + '\n\n¿Cuánto desea? Envíenos el monto y su billetera, correo o ID de Binance.';
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoU, citar: fila.mensaje_id, estado_fila: 'precio_usdt', vista: '➡️ al cliente (precio del USDT): "' + textoU + '"' });
+      estadoFila = 'precio_usdt';
+    } else {
     const vista = '💬 Consulta de tasa' + (seguimientoDe ? ' (respondió país)' : '') + ': "' + String(fila.texto || '').trim().slice(0, 100) + '"\n➡️ al cliente:\n' + resp;
     envios.push({ etapa: 'tasa', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
+    }
   }
 }
 else if (grupo.tipo === 'cliente'){
@@ -2994,8 +3018,8 @@ else if (grupo.tipo === 'cliente'){
     const grupoDe = p => (p.datos && p.datos.destino_sugerido) || '';
     const nombres = [...new Set(pedidos.map(grupoDe).filter(Boolean))];
     const notas = [];
-    if (porPago) notas.push('ℹ️ ' + (porPago.completa ? 'Su cuenta de las ' + porPago.completa + ' llegó sin monto: ' : 'No dice el monto: ') + 'tomé los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + ' de las ' + porPago.hora + '.'
-      + '\n➡️ al cliente (para confirmar): "¿Este pedido es por los ' + fmt2(porPago.monto) + '$ de su ' + porPago.de + '?"');
+    if (porPago) notas.push('ℹ️ ' + (porPago.completa ? 'Su cuenta de las ' + porPago.completa + ' llegó sin monto: ' : 'No dice el monto: ') + 'tomé los ' + fmt2(porPago.monto) + '$ de ' + (porPago.su || 'su') + ' ' + porPago.de + (porPago.su === 'sus' ? ' (el último, de las ' : ' de las ') + porPago.hora + (porPago.su === 'sus' ? ').' : '.')
+      + '\n➡️ al cliente (para confirmar): "¿Este pedido es por los ' + fmt2(porPago.monto) + '$ de ' + (porPago.su || 'su') + ' ' + porPago.de + '?"');
     if (porTasa) notas.push('ℹ️ No dice el país: por la tasa (' + fmtTasa(porTasa.r) + ' por $) es ' + porTasa.pais + (porTasa.hoja > 0 ? ' (en la hoja: ' + fmtTasa(porTasa.hoja) + ')' : '') + '.');
     if (cajaPorDicho) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorDicho.caja + ' porque el cliente lo dijo a las ' + cajaPorDicho.hora + ' ("' + cajaPorDicho.frase + '").');
     if (cajaPorHabito) notas.push('ℹ️ Solo trae un correo: va a ' + cajaPorHabito.caja + ' porque así lo pasa siempre el equipo (' + cajaPorHabito.veces + ' de ' + cajaPorHabito.de + ').');
@@ -3564,6 +3588,32 @@ else if (grupo.tipo === 'cliente'){
     const danado = /\bdan(o|ado)\b|salio dan|se dano/.test(t);
     const verificar = !danado && /verific|verifiq|correg|corrij/.test(t);
     if (!danado && !verificar) return [];
+    // ---------- ¿ES EL CAJERO Y NO EL CODIGO? (Kelvin, 21/12) ----------
+    // El 21/12 GUAYAQUIL devolvio 4 RST seguidos en 6 minutos y los clientes juraban que sus datos estaban bien. Desde el 2do RST DISTINTO
+    // con "Verificar" en 10 minutos en el mismo grupo, al cliente no se le pide nada todavia (ni sale su abono del saldo): se le dice al
+    // cobrador que pruebe en otro cajero y se avisa a Kelvin. Si el cobrador vuelve a citar ESE mismo RST con "Verificar", sigue lo normal.
+    // (No en COBRAR MAÑANA: ahi hay RST de varios bancos.)
+    if (verificar && !/manana/.test(quitar(grupo.nombre))){
+      const ahoraV = Date.parse(fila.fecha_mensaje) || Date.now();
+      let previos = [];
+      try { previos = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && r.mensaje_id !== fila.mensaje_id).map(r => {
+              let d = r.datos; if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
+              return { cita: String((d && d.cita_id) || ''), t: quitar(r.texto), min: (ahoraV - (Date.parse(r.fecha_mensaje) || 0)) / 60000 }; })
+            .filter(x => x.cita && x.min >= -1 && /verific|verifiq|correg|corrij/.test(x.t) && !/\bdan(o|ado)\b|salio dan|se dano/.test(x.t)); } catch(e){ previos = []; }
+      const insiste = previos.some(x => x.cita === String(datos.cita_id));
+      const otros = new Set(previos.filter(x => x.min <= VENTANA_CAJERO_MIN && x.cita !== String(datos.cita_id)).map(x => x.cita));
+      if (!insiste && otros.size >= 1){
+        const donde = String(grupo.nombre || '').toUpperCase();
+        const avisoC = '🏧 ¿Cajero dañado? En ' + donde + ' van ' + (otros.size + 1) + ' RST devueltos con "Verificar" en ' + VENTANA_CAJERO_MIN + ' min.\n'
+          + 'Al de ' + (pub.cliente_nombre || 'este cliente') + ' NO le pedí corregir todavía: le dije al cobrador que lo pruebe en otro cajero.\n'
+          + 'Si el código sí está malo, citen ese RST otra vez en ' + donde + ' con "Verificar" y se lo pido al cliente.';
+        envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BANCO_CAJERO, citar: fila.mensaje_id, vista: '' });
+        envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoC, vista: avisoC });
+        estadoFila = 'publicado';
+      }
+    }
+    const esCajero = envios.some(e => e.texto === TEXTO_BANCO_CAJERO);
+    if (!esCajero){
     if (verificar) envios.push({ etapa: 'banco', tipo: 'texto', jid: grupo.grupo_jid, texto: TEXTO_BANCO_VERIFICAR, citar: fila.mensaje_id, vista: '' });
     const textoCliente = verificar ? TEXTO_CLIENTE_VERIFICAR : TEXTO_CLIENTE_DANADO;
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: pub.cliente_jid, texto: textoCliente, citar: pub.id_msg_cliente, vista: '' });
@@ -3572,6 +3622,7 @@ else if (grupo.tipo === 'cliente'){
     // Con "se dañó" igual (Kelvin: "sí, sácalo"): ese codigo no se cobro y el cliente tiene que generar otro.
     if (pub.n_retiros === 1 && pub.id_msg_cliente) anulaciones.push({ grupo_jid: pub.cliente_jid, mensaje_id: String(pub.id_msg_cliente) });
     estadoFila = verificar ? 'verificar' : 'danado';
+    }
   }
 }
 
