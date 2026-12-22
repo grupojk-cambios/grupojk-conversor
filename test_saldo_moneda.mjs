@@ -19,6 +19,8 @@ V('Pago movil\n0102\n04240000000\nV-12345678\n100$ 105.000 bs', 100, 'pago movil
 V(CTA + '\n100$ 105.000 bs\n' + CTA2 + '\n200$ 210.000 bs', 300, 'dos cuentas: se suman'); V(CTA + '\n100$ 105.000\n' + CTA2 + '\n200$ 210.000\ntotal 300$ 315.000', 300, 'el total no se cuenta dos veces');
 V(CTA + '\n100$ 105.000\n' + CTA2 + '\n100$ 105.000', 200, 'dos cuentas con el mismo monto');
 V(c(''), null, 'sin monto: no se inventa');
+V(CTA + '\nPersona Prueba\n9123456\nBs 53,350', 50, 'cedula suelta de 7 cifras y Bs marcado'); V(CTA + '\nPersona Prueba\n9.123.456\nBs 53.350', 50, 'cedula suelta con puntos');
+V(CTA + '\nPersona Prueba\n9123456', null, 'solo la cedula: no es un monto'); V(CTA + '\nPersona Prueba\n1.067.000', 1000, 'un millon redondo sin decir Bs si');
 chk(J.dolaresDelPedidoJK('Yape 900000000\nPersona\n102 soles', 3.4) === 30, 'Peru: 102 soles / 3.4 = 30');
 chk(J.dolaresDelPedidoJK('900 000 000 Persona\nYape\n75$\nTasa 3.32\n249 soles', 3.4) === 75, 'Peru: 75$ / 249 soles');
 chk(J.dolaresDelPedidoJK('Nequi\n3000000000\nPersona\n100$\n323.369 pesos', 3410) === 100, 'Colombia: 100$ / 323.369 pesos');

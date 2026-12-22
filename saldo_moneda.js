@@ -65,7 +65,9 @@ function dolaresDelPedidoJK(texto, tasa){
   const usd = de(nums.filter(n => n.usd && !n.bs));
   if (usd !== null) return r2(usd);
   if (tasa > 0){
-    const loc = de(nums.filter(n => !n.tasa && (n.bs ? n.v >= tasa : tasa > 20 && n.v >= 5 * tasa)));
+    // Si uno dice "Bs", vale ese. Si ninguno lo dice, un numero suelto de un millon o mas que no es redondo es una cedula, no un monto (22/12).
+    const conBs = nums.filter(n => !n.tasa && n.bs && n.v >= tasa);
+    const loc = de(conBs.length ? conBs : nums.filter(n => !n.tasa && !n.bs && tasa > 20 && n.v >= 5 * tasa && !(n.v >= 1e6 && n.v % 1000)));
     if (loc !== null) return r2(loc / tasa);
   }
   const mon = nums.find(n => n.monto && !n.bs && tasa > 20 && n.v < 5 * tasa);
