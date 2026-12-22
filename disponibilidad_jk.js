@@ -44,18 +44,21 @@ function dichoDisponibilidad(texto){
     let max = null;
     r = r.replace(/\bhasta\s+\$?\s*(\d+)\s*(?:\$|usd|dolares)?/, (x, n) => { max = Number(n); return ' '; });
     // (22/12, Kelvin: "Si hay bolivares $5000") el monto sin "hasta": con $ siempre; sin $ solo en USDT y Zelle ("hay 500 usdt"), porque
-    // "quedan 954000 bs" son bolivares. "hay 2000$ mas" no se adivina (¿mas sobre que?).
-    let suelto = false;
+    // "quedan 954000 bs" son bolivares.
+    // "entraron 4000$ de bs", "hay 2000$ mas de bs" (Kelvin, 22/12): suma = true, se SUMA a lo que quedaba en vez de reemplazarlo.
+    let suelto = false, suma = false;
     if (max === null){
       const enDolar = ids.every(id => id === 'BINANCE' || id === 'ZELLE');
       r = r.replace(enDolar ? /\$?\s*\b(\d+)\b\s*(?:\$|usd|dolares)?/ : /\$\s*(\d+)\b|\b(\d+)\s*(?:\$|usd\b|dolares\b)/, (x, a, b) => { max = Number(a) || Number(/^\d+$/.test(b) ? b : 0); suelto = true; return ' '; });
-      if (suelto && (!(max > 0) || ids.length > 1 || /\bmas\b/.test(p))) return null;
+      if (suelto && (!(max > 0) || ids.length > 1)) return null;
     }
+    const RX_SUMA = /\b(?:entr(?:o|aron|an)|llego|llegaron|sum(?:a|ale|ar|en)|agreg(?:a|ale|ar|uen)|compr(?:e|amos|aron)|ped(?:i|imos)|mas)\b/g;
+    if (suelto && RX_SUMA.test(r)){ suma = true; r = r.replace(RX_SUMA, ' '); }
     const quita = re => { const v = re.test(r); r = r.replace(re, ' '); return v; };
     const porHoy = quita(/\b(?:por hoy|hasta manana|para hoy)\b/);
     const no = quita(/\b(?:no hay|no tenemos|no tengo|no queda|no quedan|no quedo|no ha llegado|no llego|no llega|ya no|se acabo|se acabaron|se termino|agotad[oa]s?|esperando|esperamos|nada de|sin|aun no|todavia no|no)\b/);
     const acabo = /se acab|se termin|agotad|ya no/.test(p);
-    const si = quita(/\b(?:si hay|ya hay|hay|tenemos|tengo|quedan?|llego|llegaron|disponibles?|si)\b/);
+    const si = quita(/\b(?:si hay|ya hay|hay|tenemos|tengo|quedan?|llego|llegaron|disponibles?|si)\b/) || suma;
     const listo = quita(/\b(?:listos?|listas?)\b/);
     r = r.replace(/\b(?:disponibles?|llego|llegaron|mas|ya|y|o|ni|de|en|el|la|los|las|moneda|hoy|ahora|ahorita|aun|todavia|nada|por|para|envios?|enviar|bastante|bueno|bien|momento|los momentos)\b/g, ' ').replace(/[$\s]+/g, '');
     if (r) return null;
@@ -64,7 +67,7 @@ function dichoDisponibilidad(texto){
     else if (no) e = (acabo || porHoy) ? 'agotado' : 'no';
     else if (si) e = 'si';
     if (!e || (suelto && e !== 'si')) return null;
-    for (const id of ids) out[id] = { id, e, max: e === 'si' ? max : null };
+    for (const id of ids) out[id] = Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {});
   }
   if (duda) return { duda };
   return Object.keys(out).map(k => out[k]);

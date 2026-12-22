@@ -342,6 +342,8 @@ if (!citadoP){
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: dichoM }) }];
   }
   const tM = palabrasP(texto);
+  if (new RegExp('^\\s*cuant[oa]s?\\s+(?:nos\\s+|me\\s+)?(?:quedan?|hay|tenemos)\\s+(?:de\\s+|en\\s+)?' + RX_MONEDA_JK + '(?:\\s+(?:hoy|ahorita|ahora))?\\s*$').test(tM))
+    return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
   if (/\b(?:que|cuales?)\s+monedas?\s+(?:hay|tenemos)\b/.test(tM) || (tM.trim().split(' ').length <= 7 && preguntaDisponibilidad(texto)))
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
 }
@@ -430,18 +432,24 @@ __DISPONIBILIDAD__
   const ahoraM = Date.now(), oido = p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '';
   const j0 = ($('Redis Leer Monedas').first() || {}).json || {};
   const m = Object.assign({}, monedasDeHoy(j0.monedas, ahoraM));
-  for (const d of (p.pedido === 'moneda' ? p.dicho : [])) m[d.id] = { e: d.e, max: d.max || null, t: ahoraM };
+  // "entraron 4000$ de bs" (22/12): se suma al limite y la cuenta sigue desde la misma hora, asi lo vendido de mas tambien se descuenta.
+  const sumado = {};
+  for (const d of (p.pedido === 'moneda' ? p.dicho : [])){
+    const a = m[d.id];
+    if (d.suma && a && a.e === 'si' && a.max > 0 && a.t){ m[d.id] = Object.assign({}, a, { max: Math.round((a.max + d.max) * 100) / 100 }); sumado[d.id] = d.max; }
+    else m[d.id] = { e: d.e, max: d.max || null, t: ahoraM };
+  }
   // (22/12) lo que queda: al limite se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js)
   const itemsM = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return [{ error: 'x' }]; } })();
   const falloM = itemsM.some(f => f && f.error);
   const gasto = gastadoJK(m, itemsM, (() => { try { return String($('Consultar Tasas').first().json.data || ''); } catch(e){ return ''; } })());
   const restaDe = id => {
-    const g = gasto[id], recien = m[id].t === ahoraM;
-    if (!g) return ' (hasta ' + m[id].max + '$)';
+    const g = gasto[id], recien = m[id].t === ahoraM, mas = sumado[id] ? ' · le sumé ' + sumado[id] + '$' : '';
+    if (!g) return mas + ' (hasta ' + m[id].max + '$)';
     if (recien) return ' (hasta ' + m[id].max + '$, y voy restando lo que pasen a ' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ')';
-    if (falloM) return ' (hasta ' + m[id].max + '$; ahorita no pude leer cuánto queda)';
+    if (falloM) return mas + ' (hasta ' + m[id].max + '$; ahorita no pude leer cuánto queda)';
     const queda = Math.round((m[id].max - g.usado) * 100) / 100;
-    return (queda > 0 ? ' · quedan *' + queda + '$* de ' + m[id].max + '$' : ' · según mi cuenta *ya se agotó* (' + g.usado + '$ de ' + m[id].max + '$), no les digo que hay') + ' (' + g.pedidos + (g.pedidos === 1 ? ' pedido' : ' pedidos') + ')'
+    return mas + (queda > 0 ? ' · quedan *' + queda + '$* de ' + m[id].max + '$' : ' · según mi cuenta *ya se agotó* (' + g.usado + '$ de ' + m[id].max + '$), no les digo que hay') + ' (' + g.pedidos + (g.pedidos === 1 ? ' pedido' : ' pedidos') + ')'
       + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
   };
   const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
@@ -641,7 +649,7 @@ $nota = @'
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
-- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay.
+- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuánto queda de bs?" lo dice.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.
 

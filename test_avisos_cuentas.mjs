@@ -462,12 +462,14 @@ console.log('=== 6) QUE MONEDA HAY HOY (21/12) ===');
   const cE = nodo(wf, 'Entender Pedido').parameters.jsCode, cA = nodo(wf, 'Armar Respuesta').parameters.jsCode, cC = nodo(wf, 'Confirmar Moneda').parameters.jsCode;
   const ent = async (texto, o = {}) => (await correr(cE, { entrada: Object.assign({ texto, msgId: 'M1', jid: AVISOS }, o), ahora: o.ahora || ahora }))[0] || null;
   const arma = async (p, guardado) => (await correr(cA, { ahora, tablas: { 'Entender Pedido': [p], 'Redis Leer Monedas': [{ monedas: guardado || null }] } }))[0];
-  const ver = async (t, esp) => { const r = await ent(t); const v = r && r.pedido === 'moneda' ? r.dicho.map(d => d.id + ':' + d.e + (d.max ? ':' + d.max : '')).join() : r && r.pedido; chk(v === esp, '"' + t + '" -> ' + esp, JSON.stringify(r)); };
+  const ver = async (t, esp) => { const r = await ent(t); const v = r && r.pedido === 'moneda' ? r.dicho.map(d => d.id + ':' + d.e + (d.max ? ':' + d.max : '') + (d.suma ? ':suma' : '')).join() : r && r.pedido; chk(v === esp, '"' + t + '" -> ' + esp, JSON.stringify(r)); };
   for (const [t, e] of [['hay usdt', 'BINANCE:si'], ['No hay bs', 'Venezuela:no'], ['usdt listo por hoy', 'BINANCE:agotado'], ['hay zelle hasta 500$', 'ZELLE:si:500'], ['hay usdt, no hay bs', 'BINANCE:si,Venezuela:no'], ['esperando usdt y bs', 'BINANCE:no,Venezuela:no'], ['Ya llegó usdt', 'BINANCE:si'],
     ['Si hay bolivares  $5000', 'Venezuela:si:5000'], ['quedan 5.000$ en bs', 'Venezuela:si:5000'], ['hay 500 usdt', 'BINANCE:si:500'],
+    ['Entraron 4.000$ de bs', 'Venezuela:si:4000:suma'], ['hay 2000$ mas en bs', 'Venezuela:si:2000:suma'], ['pedí $4000 de bolívares', 'Venezuela:si:4000:suma'], ['llegaron 500 usdt', 'BINANCE:si:500:suma'],
+    ['¿Cuánto queda de usdt?', 'moneda_ver'], ['cuanto hay de bs ahorita', 'moneda_ver'],
     ['hay usdt?', 'moneda_ver'], ['¿qué moneda hay hoy?', 'moneda_ver'], ['usdt listo', 'preguntar']]) await ver(t, e);
   for (const t of ['hay bs que pagarle a Pedro', 'Quedan 954.000bs', 'En total van 8000$ hoy en bs', 'hay un pedido de usdt pendiente', '¿cuánto hay en bolívares por cobrar?', 'cuenta Ecuador', 'tasa usdt mayor']){ const r = await ent(t); chk(!r || !/^moneda/.test(r.pedido), '"' + t + '" no es eso', JSON.stringify(r)); }
-  for (const t of ['hay 2000$ mas en bs', 'hay bs y usdt 500$', 'hay bs 200$ para Pedro']){ const r = await ent(t); chk(!r || r.pedido !== 'moneda', '"' + t + '": no esta claro, no lo anota', JSON.stringify(r)); }
+  for (const t of ['no llegaron 4000$ de bs', 'entraron 4000$ de bs a la cuenta de Pedro', 'vendí 3000$ de bs', 'hay bs y usdt 500$', 'hay bs 200$ para Pedro']){ const r = await ent(t); chk(!r || r.pedido !== 'moneda', '"' + t + '": no esta claro, no lo anota', JSON.stringify(r)); }
   const noche = await ent('hay usdt', { ahora: Date.parse('2026-12-22T02:00:00Z') });
   chk(noche.pedido === 'preguntar' && /cerrados/.test(noche.pregunta), 'despues del cierre no se anota, y lo dice', JSON.stringify(noche));
   const r1 = await arma(await ent('hay usdt')), g1 = JSON.parse(r1.guardar);

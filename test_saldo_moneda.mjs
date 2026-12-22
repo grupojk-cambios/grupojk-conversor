@@ -86,5 +86,15 @@ chk(/bolívares: \*sí hay\* · quedan \*1000\$\* de 3000\$ \(3 pedidos\)/.test(
 chk(/ya se agotó/.test(r2.texto) && /no pude leer cuánto queda/.test(r3.texto), '   ...si se agoto, o si no pudo leer', [r2.texto, r3.texto]);
 const r4 = await arma({ pedido: 'moneda', dicho: [{ id: 'Venezuela', e: 'si', max: 2000 }], texto: 'hay bs hasta 2000', msgId: 'A', jid: 'J' }, HOY, f3);
 chk(/hasta 2000\$, y voy restando lo que pasen a VENEZUELA y BANESCO/.test(r4.texto) && JSON.parse(r4.guardar).m.Venezuela.t === T0 + 3.6e6, 'anotar otra vez empieza la cuenta de nuevo', r4);
+// "entraron 4000$ de bs" (Kelvin, 22/12): 3000 - 3900 vendidos = -900; + 5000 = 4100
+const entra = (max, monedas, filas) => arma({ pedido: 'moneda', dicho: [{ id: 'Venezuela', e: 'si', max, suma: true }], texto: 'entraron', msgId: 'A', jid: 'J' }, monedas, filas);
+const f39 = [fila(ped(11, 2000), 1), fila(ped(12, 1900), 2)], r5 = await entra(5000, HOY, f39), v5 = JSON.parse(r5.guardar).m.Venezuela;
+chk(/le sumé 5000\$ · quedan \*4100\$\* de 8000\$/.test(r5.texto) && v5.max === 8000 && v5.t === T0, 'lo vendido de mas se descuenta de lo que entra', [r5.texto, v5]);
+const r6 = await entra(4000, r5.guardar, f39);
+chk(/quedan \*8100\$\* de 12000\$/.test(r6.texto), 'y lo siguiente se vuelve a sumar: 12000 en el dia', r6.texto);
+const r7 = await entra(500, HOY, f39);
+chk(/le sumé 500\$ · según mi cuenta \*ya se agotó\*/.test(r7.texto), 'si aun asi no alcanza, lo dice', r7.texto);
+const r8 = await entra(4000, null, []);
+chk(/hasta 4000\$/.test(r8.texto) && JSON.parse(r8.guardar).m.Venezuela.t === T0 + 3.6e6, 'sin nada anotado antes: empieza ahi', r8.texto);
 
 console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');

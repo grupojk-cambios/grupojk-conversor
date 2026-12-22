@@ -141,5 +141,5 @@ function avisoAgotadaJK(m, filas, csv, fila){
   if (antes.usado >= m[id].max || total.usado < m[id].max) return '';
   const corto = { Venezuela: 'bs', BINANCE: 'usdt', ZELLE: 'zelle' }[id] || llanoMonedaJK(id);
   return '🔻 Según mi cuenta ya se agotó: ' + nombreMonedaJK(id) + '.\nAnotaron ' + m[id].max + '$ y van ' + total.usado + '$ en ' + total.pedidos + (total.pedidos === 1 ? ' pedido' : ' pedidos')
-    + ' (' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ').\nYa no les digo a los clientes que sí hay.\n• Si queda más, escribe *hay ' + corto + ' hasta 2000* (lo que quede).\n• Si no, escribe *ya no hay ' + corto + '*.';
+    + ' (' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ').\nYa no les digo a los clientes que sí hay.\n• Si queda más, escribe *hay ' + corto + ' hasta 2000* (lo que quede), o *entraron 2000$ de ' + corto + '* para sumarle.\n• Si no, escribe *ya no hay ' + corto + '*.';
 }
