@@ -156,8 +156,8 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   const COB = { tipo: 'destino', nombre: '🪪COBROS💳', grupo_jid: '120363000000000990@g.us', operadora_whatsapp: '593990000003' };
   let g = vigilar(COB, ['-11$', '', 'Monedas carro y Parqueo'].join(SALTO));
   chk(g.length === 1 && /^COBROS -11\$/.test(g[0].resumen) && !g[0].cobro, 'un gasto "-11$ / Monedas carro y Parqueo": se anota en NEGATIVO y espera su emoji de cobrado, como los cobros (Kelvin, 10/12)', '-> ' + JSON.stringify(g[0] && { resumen: g[0].resumen, cobro: g[0].cobro }));
-  g = vigilar(COB, ['300$', '', 'Eduardo s'].join(SALTO));
-  chk(g.length === 1 && /^COBROS 300\$/.test(g[0].resumen) && !g[0].cobro, 'un cobro normal "300$ / Eduardo s": positivo, como antes (espera su reacción)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  g = vigilar(COB, ['300$', '', 'Ernesto s'].join(SALTO));
+  chk(g.length === 1 && /^COBROS 300\$/.test(g[0].resumen) && !g[0].cobro, 'un cobro normal "300$ / Ernesto s": positivo, como antes (espera su reacción)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
   g = vigilar(COB, 'Gasto 5$ gasolina');
   chk(g.length === 1 && /^COBROS -5\$/.test(g[0].resumen), '"Gasto 5$ gasolina" (dice gasto): también negativo');
   // las formas de escribir un gasto que dijo Kelvin (04/12)
@@ -170,14 +170,14 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   chk(g.length === 1 && /^COBROS -6\$/.test(g[0].resumen) && g[0].cobro === 'cobrado' && g[0].cobro_en, 'gasto "-6$ ligas ✅" (con su emoji): se resta ya', '-> ' + JSON.stringify(g[0]));
   g = vigilar(COB, ['995$', '', 'Apertura del día ✅'].join(SALTO));
   chk(g.length === 1 && /^COBROS 995\$/.test(g[0].resumen) && g[0].cobro === 'cobrado', '"995$ / Apertura del día ✅": suma ya (el ✅ va escrito en el mensaje)', '-> ' + JSON.stringify(g[0]));
-  g = vigilar(COB, ['200$', '', 'Eduardo 👍🏻'].join(SALTO));
-  chk(g.length === 1 && g[0].cobro === 'cobrado', '"200$ / Eduardo 👍🏻": cobrado');
-  g = vigilar(COB, ['200$', '', 'Eduardo ❌'].join(SALTO));
-  chk(g.length === 1 && g[0].cobro === 'no_cobrado', '"200$ / Eduardo ❌": sin efecto (no_cobrado)');
+  g = vigilar(COB, ['200$', '', 'Ernesto 👍🏻'].join(SALTO));
+  chk(g.length === 1 && g[0].cobro === 'cobrado', '"200$ / Ernesto 👍🏻": cobrado');
+  g = vigilar(COB, ['200$', '', 'Ernesto ❌'].join(SALTO));
+  chk(g.length === 1 && g[0].cobro === 'no_cobrado', '"200$ / Ernesto ❌": sin efecto (no_cobrado)');
   for (const txt of ['1,724$ ✅🚛', '2.581,25$ ✅🚛', '4,295.25$ ✅']) chk(vigilar(COB, txt).length === 0, 'la suma del cobrador "' + txt + '" no es un cobro');
-  chk(vigilar(COB, '23 de Julio Glendys').length === 0, '"23 de Julio Glendys" (un lugar, sin $): NO es un monto');
-  g = vigilar(COB, ['23 de Julio', '', '$140', 'Glendys'].join(SALTO));
-  chk(g.length === 1 && /^COBROS 140\$/.test(g[0].resumen), '"23 de Julio / $140 / Glendys": cobro de 140$ (no 23)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  chk(vigilar(COB, '23 de Julio Gladis').length === 0, '"23 de Julio Gladis" (un lugar, sin $): NO es un monto');
+  g = vigilar(COB, ['23 de Julio', '', '$140', 'Gladis'].join(SALTO));
+  chk(g.length === 1 && /^COBROS 140\$/.test(g[0].resumen), '"23 de Julio / $140 / Gladis": cobro de 140$ (no 23)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
   g = vigilar(COB, ['60', 'Ingreso kelvin'].join(SALTO));
   chk(g.length === 1 && /^COBROS 60\$/.test(g[0].resumen), '"60 / Ingreso kelvin": cobro de 60$ (como antes)');
   // (Kelvin, 17/12) COBROS ANOTADOS A MANO en el grupo de un BANCO, sin numero de RST: cuentan con ✅, como en COBROS

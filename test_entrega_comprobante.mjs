@@ -10,7 +10,7 @@ const _getConn = (conns, n) => {
 // envio y el bot se la hace llegar al cliente correcto.
 //
 // Como sabe el bot de quien es: cuando publica el pedido en el grupo se anota en Redis
-// "este mensaje mio es de Maigreth". La operadora RESPONDE (cita) esa publicacion con la
+// "este mensaje mio es de Marina". La operadora RESPONDE (cita) esa publicacion con la
 // foto, y el bot busca el mensaje citado en esa lista.
 //
 // Lo mas importante que se vigila aca: que citar CUALQUIER OTRA COSA no dispare una entrega.
@@ -38,7 +38,7 @@ const chk = (ok, etiqueta, detalle) => {
 };
 
 const GRUPO   = '593961230380-1601657528@g.us';
-const CLIENTE = '593962907849@s.whatsapp.net';
+const CLIENTE = '593960000849@s.whatsapp.net';
 const ID_PUBLICACION = '3EB0AAAA1111BBBB2222CC';      // mensaje que publico el bot en el grupo
 const ID_FOTO        = 'AC11223344556677889900AABBCCDDEE';  // la foto de la operadora
 const ID_CUENTA      = 'AC99887766554433221100FFEEDDCCBB';  // mensaje del cliente con su cuenta
@@ -90,7 +90,7 @@ function revisar({ guardado = null, yaEntregado = '', idFoto = ID_FOTO, fotoReco
 console.log('=== 1) LO QUE MAS IMPORTA: solo se entrega lo que publico el bot ===');
 {
   // Citar una publicacion del bot: se entrega.
-  const r = revisar({ guardado: JSON.stringify({ jid: CLIENTE, nombre: 'Maigreth', idCuenta: ID_CUENTA }) });
+  const r = revisar({ guardado: JSON.stringify({ jid: CLIENTE, nombre: 'Marina', idCuenta: ID_CUENTA }) });
   chk(r.length === 1, 'citando un pedido del bot -> se entrega', '-> ' + r.length);
   chk(r.length && r[0].json.jid === CLIENTE, 'al cliente correcto', '-> ' + (r[0] || {}).json?.jid);
 
@@ -104,20 +104,20 @@ console.log('=== 1) LO QUE MAS IMPORTA: solo se entrega lo que publico el bot ==
 console.log('');
 console.log('=== 2) No se entrega dos veces ===');
 {
-  const pedido = JSON.stringify({ jid: CLIENTE, nombre: 'Maigreth', idCuenta: ID_CUENTA });
+  const pedido = JSON.stringify({ jid: CLIENTE, nombre: 'Marina', idCuenta: ID_CUENTA });
   chk(revisar({ guardado: pedido, yaEntregado: '' }).length === 1, 'la primera vez si');
   const rep = revisar({ guardado: pedido, yaEntregado: '1' });
   chk(rep.length === 1 && rep[0].json.accion === 'repetido', 'la segunda avisa que esta repetido',
       '-> ' + (rep[0] || {}).json?.accion);
-  chk(/ya se le envio a Maigreth/i.test((rep[0] || {}).json?.aviso || ''), 'y dice a quien');
+  chk(/ya se le envio a Marina/i.test((rep[0] || {}).json?.aviso || ''), 'y dice a quien');
 }
 
 console.log('');
 console.log('=== 3) Que lleva la entrega ===');
 {
-  const r = revisar({ guardado: JSON.stringify({ jid: CLIENTE, nombre: 'Maigreth', idCuenta: ID_CUENTA }) });
+  const r = revisar({ guardado: JSON.stringify({ jid: CLIENTE, nombre: 'Marina', idCuenta: ID_CUENTA }) });
   const j = r[0].json;
-  chk(j.nombre === 'Maigreth', 'el nombre, para el aviso al grupo', '-> ' + j.nombre);
+  chk(j.nombre === 'Marina', 'el nombre, para el aviso al grupo', '-> ' + j.nombre);
   chk(j.idCuenta === ID_CUENTA, 'el mensaje a citar en el chat del cliente');
   chk(j.idFoto === ID_FOTO, 'la foto que mando la operadora');
   chk(j.stanzaId === ID_PUBLICACION, 'la publicacion a citar en el grupo');
@@ -192,10 +192,10 @@ console.log('=== 6) El id del mensaje con la cuenta viaja hasta el final ===');
     const combinado = mensajes.map(m => m.texto).join(SALTO + SALTO);
     const $ = (n) => {
       if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return { first: () => ({ json: { mensajeCombinado: combinado, mensajes, body: { data: {
-        key: { remoteJid: CLIENTE }, pushName: 'Maigre Herrera' } } } }) };
+        key: { remoteJid: CLIENTE }, pushName: 'Marina Prueba' } } } }) };
       if (n === 'Combinar' || _strip(n) === 'Combinar') return { item: { json: { mensajeCombinado: combinado, mensajes } } };
       if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return { first: () => ({ json: { body: { data: {
-        key: { remoteJid: CLIENTE }, pushName: 'Maigre Herrera' } } } }) };
+        key: { remoteJid: CLIENTE }, pushName: 'Marina Prueba' } } } }) };
       return { item: { json: {} }, first: () => ({ json: {} }) };
     };
     return new Function('$', codeIa('Detectar Aprobación'))($);
@@ -245,7 +245,7 @@ console.log('=== 7) Foto suelta y despues un punto ===');
 console.log('');
 console.log('=== 8) De donde sale la foto que se entrega ===');
 {
-  const pedido = JSON.stringify({ jid: CLIENTE, nombre: 'Maigreth', idCuenta: ID_CUENTA });
+  const pedido = JSON.stringify({ jid: CLIENTE, nombre: 'Marina', idCuenta: ID_CUENTA });
   const propia = revisar({ guardado: pedido, idFoto: ID_FOTO });
   chk(propia[0].json.idFoto === ID_FOTO, 'si cito CON la foto, se usa esa');
 
@@ -260,7 +260,7 @@ console.log('');
 console.log('=== 9) Cuentas multiples: cabecera, monto y a que mensaje citan ===');
 {
   const separar = (mensajes, nombreMostrar) => {
-    const ap = { nombreMostrar, nombre: 'Maigre Herrera', datosCuenta: 'algo', idCuenta: 'XX', mensajes };
+    const ap = { nombreMostrar, nombre: 'Marina Prueba', datosCuenta: 'algo', idCuenta: 'XX', mensajes };
     const $ = (n) => {
       if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return { first: () => ({ json: ap }), item: { json: ap } };
       return { item: { json: {} }, first: () => ({ json: {} }) };
@@ -275,10 +275,10 @@ console.log('=== 9) Cuentas multiples: cabecera, monto y a que mensaje citan ===
     'Produbanco 2300333333 Eva Diaz $15', '',
     'Banco Pacifico 2400444444 Juan Mora $35'
   ].join(SALTO) }];
-  const r1 = separar(unMensaje, 'Maigreth Herrera');
+  const r1 = separar(unMensaje, 'Marina Prueba');
   chk(r1.length === 4, 'salen las 4 cuentas', '-> ' + r1.length);
   console.log('     ' + r1[0].cuenta.split(SALTO).join(SALTO + '     '));
-  chk(r1[0].cuenta.indexOf('Maigreth Herrera - $30') === 0, 'cabecera con nombre y monto');
+  chk(r1[0].cuenta.indexOf('Marina Prueba - $30') === 0, 'cabecera con nombre y monto');
   chk(r1.every(c => c.idCuenta === 'M1'), 'las 4 citan ese mismo mensaje');
   chk(r1.map(c => c.monto).join(',') === '30,40,15,35', 'y se leyeron los montos',
       '-> ' + r1.map(c => c.monto).join(','));
@@ -290,7 +290,7 @@ console.log('=== 9) Cuentas multiples: cabecera, monto y a que mensaje citan ===
     { id: 'C', texto: 'Produbanco 2300333333 Eva $15' },
     { id: 'D', texto: 'Banco Pacifico 2400444444 Juan $35' }
   ];
-  const r2 = separar(cuatro, 'Maigreth Herrera');
+  const r2 = separar(cuatro, 'Marina Prueba');
   chk(r2.length === 4, 'tambien salen 4', '-> ' + r2.length);
   chk(r2.map(c => c.idCuenta).join(',') === 'A,B,C,D', 'cada una cita SU mensaje',
       '-> ' + r2.map(c => c.idCuenta).join(','));

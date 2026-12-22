@@ -8,7 +8,7 @@ const _getConn = (conns, n) => {
 };
 // Prueba de la aprobacion: comprobante + cuenta destino.
 //
-// El caso real del 19/11 con Maigreth, que es lo que destapo el problema:
+// El caso real del 19/11 con Marina, que es lo que destapo el problema:
 // mando la foto del pago y 36 segundos despues la cuenta en texto. Quedaron en dos
 // ejecuciones distintas y en NINGUNA estaban las dos cosas. Peor: en la del comprobante el
 // bot aprobo igual y le mando al grupo "(el cliente no escribio la cuenta en texto)".
@@ -38,10 +38,10 @@ const chk = (ok, etiqueta, detalle) => {
 function detectar(mensajeCombinado) {
   const $ = (n) => {
     if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return { first: () => ({ json: { mensajeCombinado, body: { data: {
-      key: { remoteJid: '593962907849@s.whatsapp.net' }, pushName: 'Maigre Herrera' } } } }) };
+      key: { remoteJid: '593960000849@s.whatsapp.net' }, pushName: 'Marina Prueba' } } } }) };
     if (n === 'Combinar' || _strip(n) === 'Combinar') return { item: { json: { mensajeCombinado } } };
     if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return { first: () => ({ json: { body: { data: {
-      key: { remoteJid: '593962907849@s.whatsapp.net' }, pushName: 'Maigre Herrera' } } } }) };
+      key: { remoteJid: '593960000849@s.whatsapp.net' }, pushName: 'Marina Prueba' } } } }) };
     return { item: { json: {} }, first: () => ({ json: {} }) };
   };
   return new Function('$', code('Detectar Aprobación'))($);
@@ -51,9 +51,9 @@ function detectar(mensajeCombinado) {
 const COMPROBANTE = '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $50.00, '
   + 'Banco: Banco Guayaquil, Fecha: 19/11/2026, Referencia: 0011290269]';
 const CUENTA_TEXTO = ['Datos de Cuenta', '', 'Banco Digital de los Trabajadores',
-  'Cta. Cte. Remunerada PN', '01750567030073572223', 'V-22964577', 'CARLOS MOGUEA BASSA', '$50'].join(SALTO);
+  'Cta. Cte. Remunerada PN', '01750000000000002223', 'V-20000077', 'CARLOS PRUEBA PRUEBA', '$50'].join(SALTO);
 const CUENTA_IMAGEN = '[El cliente envio una imagen con una CUENTA bancaria. Datos: '
-  + 'Bancolombia ahorro 95700004094, Glendys Rodriguez, CC 1126418505]';
+  + 'Bancolombia ahorro 95700000094, Gladis Prueba, CC 1100000505]';
 
 console.log('=== 1) EL CASO REAL: solo el comprobante, sin cuenta ===');
 {
@@ -69,8 +69,8 @@ console.log('=== 2) Comprobante + cuenta juntos: aprueba y manda la cuenta real 
   chk(r.length === 1, 'aprueba', '-> ' + r.length);
   const d = r.length ? r[0].json.datosCuenta : '';
   console.log('     ' + d.split(SALTO).join(SALTO + '     '));
-  chk(/01750567030073572223/.test(d), 'manda el numero de cuenta del cliente');
-  chk(/CARLOS MOGUEA BASSA/.test(d), 'y el titular');
+  chk(/01750000000000002223/.test(d), 'manda el numero de cuenta del cliente');
+  chk(/CARLOS PRUEBA PRUEBA/.test(d), 'y el titular');
   chk(!/Banco Guayaquil/.test(d), 'NO cuela el banco del comprobante');
   chk(!/no escribio la cuenta/.test(d), 'ya no sale la frase vieja');
   chk(!/\[El cliente envio/.test(d), 'no van las anotaciones internas del bot');
@@ -83,7 +83,7 @@ console.log('=== 3) La cuenta llego como IMAGEN, no en texto ===');
   chk(r.length === 1, 'tambien aprueba', '-> ' + r.length);
   const d = r.length ? r[0].json.datosCuenta : '';
   chk(/Cuenta \(imagen\)/.test(d), 'la marca como leida de una imagen');
-  chk(/95700004094/.test(d), 'y lleva los datos', '-> ' + d.slice(0, 60));
+  chk(/95700000094/.test(d), 'y lleva los datos', '-> ' + d.slice(0, 60));
 }
 
 console.log('');
@@ -146,7 +146,7 @@ console.log('=== 5) Cuanto espera antes de contestar ===');
   const prep = code('Prep Debounce');
   const correr = (texto) => {
     const $ = (n) => ({ first: () => ({ json: { body: { data: { key: {
-      remoteJid: '593962907849@s.whatsapp.net' } } } } }) });
+      remoteJid: '593960000849@s.whatsapp.net' } } } } }) });
     return new Function('$', '$json', prep)($, { texto })[0].json;
   };
   const conComprobante = correr(COMPROBANTE);

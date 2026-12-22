@@ -204,7 +204,7 @@ if (LEER_RESPUESTAS) try {
     if (ci.stanzaId && avisosPorId.has(String(ci.stanzaId))) aviso = avisosPorId.get(String(ci.stanzaId));
     else if (ci.stanzaId && /^3EB0/i.test(String(ci.stanzaId))) {
       // (16/12) tambien la respuesta a CUALQUIER aviso del bot en el grupo (el retiro borrado, el RST repetido...): Kelvin le
-      // respondio con audios al aviso de Julio E y no se anotaban
+      // respondio con audios al aviso de Mario E y no se anotaban
       const q = recs.find(x => String(x.m.key && x.m.key.id) === String(ci.stanzaId));
       const qm = (q && q.m.message) || ci.quotedMessage || {};
       const qt = String(qm.conversation || (qm.extendedTextMessage || {}).text || (qm.imageMessage || {}).caption || '').trim();

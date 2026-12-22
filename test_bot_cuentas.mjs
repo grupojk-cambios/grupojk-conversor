@@ -35,19 +35,19 @@ function flujo(texto, ia){
 }
 
 // Caso 1: tu mensaje de Ecuador, desordenado
-const msg1 = '/mayor\n*cuentas autorizadas para hoy*\n\n\u{1F3E6}1)  2205061301\n *Pichincha ahorro*\n0963893565\n*Dario Araujo*\n\nMOTIVO DE PAGO ES:\n*Contactanos al 0961230380*';
+const msg1 = '/mayor\n*cuentas autorizadas para hoy*\n\n\u{1F3E6}1)  2200000301\n *Pichincha ahorro*\n0960000565\n*Dario Prueba*\n\nMOTIVO DE PAGO ES:\n*Contactanos al 0961230380*';
 const r1 = flujo(msg1, { pais:'Ecuador', metodo:'Pichincha Ahorro', notas:'Pichincha Dario',
-  numeroCuenta:'2205061301', banco:'Pichincha ahorro', identificacion:'0963893565', titular:'Dario Araujo',
+  numeroCuenta:'2200000301', banco:'Pichincha ahorro', identificacion:'0960000565', titular:'Dario Prueba',
   extra:'MOTIVO DE PAGO ES:\n*Contactanos al 0961230380*' });
 
 // Caso 2: Colombia escrito de otra forma
-const msg2 = '/detal\nbancolombia de enrique\ncuenta 55458142571 ahorros\ncedula 8536509\nEnrique Rodriguez';
+const msg2 = '/detal\nbancolombia de enrique\ncuenta 55400000571 ahorros\ncedula 8500009\nEnrique Rodriguez';
 const r2 = flujo(msg2, { pais:'Colombia', metodo:'Bancolombia Ahorro', notas:'Bancolombia Enrique',
-  numeroCuenta:'55458142571', banco:'Bancolombia ahorro', identificacion:'C.I: 8536509', titular:'Enrique Rodriguez', extra:'' });
+  numeroCuenta:'55400000571', banco:'Bancolombia ahorro', identificacion:'C.I: 8500009', titular:'Enrique Prueba', extra:'' });
 
 // Caso 3: la IA PIERDE un numero -> debe guardar el original
 const r3 = flujo(msg1, { pais:'Ecuador', metodo:'Pichincha Ahorro', notas:'Pichincha Dario',
-  numeroCuenta:'220506130', banco:'Pichincha ahorro', identificacion:'0963893565', titular:'Dario Araujo', extra:'' });
+  numeroCuenta:'220000030', banco:'Pichincha ahorro', identificacion:'0960000565', titular:'Dario Prueba', extra:'' });
 
 console.log('========== CASO 1: Ecuador (mensaje desordenado) ==========');
 console.log(r1.fila.Datos);
@@ -63,8 +63,8 @@ ok(r1.fila.Datos.startsWith('*CUENTA AUTORIZADA USD*'), 'Ecuador -> titulo con U
 ok(r2.fila.Datos.startsWith('*CUENTA AUTORIZADA COP*'), 'Colombia -> titulo con COP');
 ok(r1.reordenada === true, 'caso 1 se reordeno');
 ok(r2.reordenada === true, 'caso 2 se reordeno');
-ok(r1.fila.Datos.includes('2205061301') && r1.fila.Datos.includes('0963893565') && r1.fila.Datos.includes('0961230380'), 'caso 1 conserva los 3 numeros');
-ok(r2.fila.Datos.includes('55458142571') && r2.fila.Datos.includes('8536509'), 'caso 2 conserva los numeros');
+ok(r1.fila.Datos.includes('2200000301') && r1.fila.Datos.includes('0960000565') && r1.fila.Datos.includes('0961230380'), 'caso 1 conserva los 3 numeros');
+ok(r2.fila.Datos.includes('55400000571') && r2.fila.Datos.includes('8500009'), 'caso 2 conserva los numeros');
 ok(r3.reordenada === false, 'caso 3 detecta el numero perdido');
 ok(r3.fila.Datos === msg1.replace(/^\/mayor\s*/,''), 'caso 3 guarda el ORIGINAL tal cual');
 ok(/No pude reordenarla/.test(r3.resumen), 'caso 3 te avisa');

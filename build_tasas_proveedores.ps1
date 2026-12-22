@@ -697,7 +697,7 @@ if (filas.length === filasAntes){
 
 // ===== 3) Nada reconocido: si tiene numeros, que lo lea la IA =====
 // Los "errores" NO bloquean a la IA: frases sueltas de un mensaje de proveedor
-// (ej. "Pedidos +573219343265") generaban errores falsos y tapaban el mensaje entero.
+// (ej. "Pedidos +573210000265") generaban errores falsos y tapaban el mensaje entero.
 // Se pasan igual, para mostrarlos solo si la IA tampoco encuentra nada.
 if (noEntendidos.length){
   {
@@ -762,7 +762,7 @@ if (noEntendidos.length){
       '=== RUIDO QUE HAY QUE IGNORAR (estos mensajes traen mucho texto que NO son tasas) ===',
       'Saca UNICAMENTE tasas. Todo lo demas se ignora, aunque tenga numeros. En concreto:',
       '  - FECHAS Y DIAS: "*MIERCOLES* 23/09/26", "*HOY* *lunes*", "14/09/26". Un numero de fecha NUNCA es una tasa.',
-      '  - TELEFONOS y contactos: "Pedidos +573219343265", "+57 323 3947051", "wpp", "escribeme al...".',
+      '  - TELEFONOS y contactos: "Pedidos +573210000265", "+57 323 0000051", "wpp", "escribeme al...".',
       '  - AVISOS y recordatorios, normalmente entre parentesis o guiones bajos:',
       '    "(_COLEGAS CON MONTOS PENDIENTES PONERSE AL DIA POR FAVOR_)", "horario de atencion", promociones.',
       '  - SALUDOS y encabezados: "Buen dia", "Actualizacion", "Tasa", "TASA HOY".',

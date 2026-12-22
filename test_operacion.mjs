@@ -163,12 +163,12 @@ console.log('=== 3) LO QUE NO DEBE DISPARAR NADA ===');
   const r1 = revisar([{ id: 'FOTO20', texto: captura('60.00', '555001', 'abab1212cdcd3434') }], vieja.op);
   chk(r1.estadoOperacion === 'falta_cuenta', 'una cuenta de hace 13 horas (> 12h) ya no se usa', '-> ' + r1.estadoOperacion);
 
-  // Caso real Omaira (28/11): captura a las 12:10 pm y cuenta 4h 30m despues -> sigue vigente (limite 12h)
+  // Caso real Olivia (28/11): captura a las 12:10 pm y cuenta 4h 30m despues -> sigue vigente (limite 12h)
   reloj = Date.parse('2026-11-28T17:10:00Z');
-  const capOmaira = revisar([{ id: 'F_OM', texto: captura('35.00', '888001', 'omaira1122334455') }], null);
+  const capOlivia = revisar([{ id: 'F_OM', texto: captura('35.00', '888001', 'olivia1122334455') }], null);
   pasan(270);
-  const rOmaira = revisar([{ id: 'C_OM', texto: CUENTA_VE2 }], capOmaira.op);
-  chk(rOmaira.estadoOperacion === 'completo', 'captura de hace 4.5 horas + cuenta: COMPLETO (limite 12h)', '-> ' + rOmaira.estadoOperacion);
+  const rOlivia = revisar([{ id: 'C_OM', texto: CUENTA_VE2 }], capOlivia.op);
+  chk(rOlivia.estadoOperacion === 'completo', 'captura de hace 4.5 horas + cuenta: COMPLETO (limite 12h)', '-> ' + rOlivia.estadoOperacion);
 
   const r2 = revisar([{ id: 'M1', texto: 'Listo, ya deposite en la 2200000001' }, { id: 'FOTO21', texto: captura('60.00', '555002', '') }], null);
   chk(r2.estadoOperacion === 'falta_cuenta', 'NUESTRA cuenta no cuenta como cuenta destino', '-> ' + r2.estadoOperacion);
@@ -657,7 +657,7 @@ console.log('=== 5g) CHARLA CON LA PALABRA "CUENTA" NO SE GUARDA COMO CUENTA (ca
   reloj = Date.parse('2026-11-24T21:00:00Z');   // 4:00 pm en Ecuador (abierto)
   const CAP = '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $180,00, Moneda: USD, Banco: Banco Guayaquil, Fecha: 24/11/2026, Referencia: 0013513507]';
   const CTA1 = 'pago movil' + SALTO + 'banco Venezuela' + SALTO + 'cedula 2848 731' + SALTO + 'celular 0422 34 4708' + SALTO + '$80';
-  const CTA2 = 'ANYELY Araujo' + SALTO + '0102' + SALTO + '04120449005 25425861' + SALTO + '$100';
+  const CTA2 = 'ANGELA Prueba' + SALTO + '0102' + SALTO + '04120000005 25000061' + SALTO + '$100';
 
   const r1 = revisar([{ id: 'OP1-F', texto: CAP }, { id: 'OP1-C1', texto: CTA1 }], null);
   chk(r1.estadoOperacion === 'no_cuadra', 'captura $180 + 1ra cuenta $80: no_cuadra', '-> ' + r1.estadoOperacion);
@@ -682,31 +682,31 @@ console.log('=== 5g) CHARLA CON LA PALABRA "CUENTA" NO SE GUARDA COMO CUENTA (ca
 }
 
 console.log('');
-console.log('=== 5h) CUADRE CON TASA VIP (caso real Yanetza 30/11: deposito  -> cuenta VIP ) ===');
+console.log('=== 5h) CUADRE CON TASA VIP (caso real Yamila 30/11: deposito  -> cuenta VIP ) ===');
 {
   reloj = Date.parse('2026-11-30T15:11:00Z');
   const cap100 = revisar([{ id: 'FV1', texto: '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $100, Moneda: USD, Banco: Pichincha, Fecha: nov 30, 2026, Referencia: 990011]' }], null);
   pasan(5);
-  const ctaVip99 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '99$'].join(SALTO);
+  const ctaVip99 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18000064', '04240000017', '99$'].join(SALTO);
   const rVip99 = revisar([{ id: 'CV1', texto: ctaVip99 }], cap100.op);
   chk(rVip99.estadoOperacion === 'completo', 'deposito $100 + cuenta VIP $99 (-$1 comision): COMPLETO', '-> ' + rVip99.estadoOperacion);
 
-  const ctaVip100 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '100$'].join(SALTO);
+  const ctaVip100 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18000064', '04240000017', '100$'].join(SALTO);
   const rVip100 = revisar([{ id: 'CV2', texto: ctaVip100 }], cap100.op);
   chk(rVip100.estadoOperacion === 'completo', 'deposito $100 + cuenta VIP $100: tambien COMPLETO', '-> ' + rVip100.estadoOperacion);
 
-  const ctaVip80 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '80$'].join(SALTO);
+  const ctaVip80 = ['VIP', '0102 vzla', 'SIN NOMBRE', '18000064', '04240000017', '80$'].join(SALTO);
   const rVip80 = revisar([{ id: 'CV3', texto: ctaVip80 }], cap100.op);
   chk(rVip80.estadoOperacion === 'no_cuadra', 'deposito $100 + cuenta VIP $80: sigue NO cuadra', '-> ' + rVip80.estadoOperacion);
 
-  const ctaNormal99 = ['0102 vzla', 'SIN NOMBRE', '18892564', '04244277017', '99$'].join(SALTO);
+  const ctaNormal99 = ['0102 vzla', 'SIN NOMBRE', '18000064', '04240000017', '99$'].join(SALTO);
   const rNorm99 = revisar([{ id: 'CV4', texto: ctaNormal99 }], cap100.op);
   chk(rNorm99.estadoOperacion === 'no_cuadra', 'sin VIP, deposito $100 + cuenta $99: sigue NO cuadra', '-> ' + rNorm99.estadoOperacion);
 
-  // Caso real Maigre (30/11): pide VIP en un turno, manda cuenta $34 en el siguiente y foto $35 despues
+  // Caso real Marina (30/11): pide VIP en un turno, manda cuenta $34 en el siguiente y foto $35 despues
   const t1 = revisar([{ id: 'MV1', texto: 'Voy a querer la tasa de VIP' }], null);
   pasan(1);
-  const t2 = revisar([{ id: 'MV2', texto: ['Venezuela', '12200973', '04129296852', '34$'].join(SALTO) }], t1.op);
+  const t2 = revisar([{ id: 'MV2', texto: ['Venezuela', '12000073', '04120000852', '34$'].join(SALTO) }], t1.op);
   pasan(2);
   const t3 = revisar([{ id: 'MV3', texto: '[El cliente envio un COMPROBANTE de pago. Datos leidos: Monto: $35, Moneda: USD, Banco: Pichincha, Fecha: nov 30, 2026, Referencia: 887766]' }], t2.op);
   chk(t3.estadoOperacion === 'completo', 'VIP en turno previo + cuenta $34 + foto $35: COMPLETO', '-> ' + t3.estadoOperacion);

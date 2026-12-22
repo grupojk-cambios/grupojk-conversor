@@ -413,7 +413,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
     chk(n ? cuantas === n : e1.claves === null && cuantas >= 42, '"' + t + '" -> ' + (n || 'todas las') + ' consultas', cuantas);
   }
   // (21/12, visto en vivo) la conversacion: "Cuales?", "Pero damenombre de quien???" y "¿en donde consultas...?"
-  const RST5 = ['rst', 'rstpend', 'cobradores', 'cortes', 'entregas'], mDebe = { ts: ahora - 60000, q: 'cuanto debe lizandro araujo', a: 'x', nombres: ['lizandro', 'araujo'], claves: ['saldos'], rango: { desde: '2026-12-21', hasta: '2026-12-21', dicho: false } };
+  const RST5 = ['rst', 'rstpend', 'cobradores', 'cortes', 'entregas'], mDebe = { ts: ahora - 60000, q: 'cuanto debe zutano perencejo', a: 'x', nombres: ['zutano', 'perencejo'], claves: ['saldos'], rango: { desde: '2026-12-21', hasta: '2026-12-21', dicho: false } };
   const mRst = Object.assign({}, mDebe, { q: 'cuantos rst faltan', nombres: [], claves: RST5 }), citaRst = '*Faltan por cobrar 2 RST por 720.00$ de hoy.*';
   for (const [t, extra, charlaJK] of [['Cuales?', { citado: citaRst }, [mDebe]], ['Cuales', { citado: citaRst }, [mDebe]], ['Pero damenombre de quien???', {}, [mRst]], ['Cuantos rst faltan por cobrar?', {}, [mDebe]]]){
     const e2 = await ent(t, extra, { charlaJK });
@@ -424,8 +424,8 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   const dq = await ent('Y en donde consultas en el bot con los grupos? O en el sistema contable?');
   chk(dq && dq.nombres.length === 0 && /De dónde saca el bot/.test(await res('Y en donde consultas en el bot con los grupos? O en el sistema contable?', bot, conta)), '"¿en donde consultas?" -> va a la IA, sin nombres y con la explicacion', JSON.stringify(dq && dq.nombres));
   chk(!(await ent('Cuales')) && (await ent('rst atrasados')) && (await ent('rst atrasados')).nombres.length === 0 && !(await ent('rst 100$ pichincha')), '"Cuales" suelto se calla; "rst atrasados" se contesta; un retiro no es pregunta');
-  const deb = await ent('Cuanto debe lizandro araujo?');
-  chk(deb.nombres.join() === 'lizandro,araujo' && deb.claves.length === 6, '"cuanto debe X" lee solo saldos y deudas', JSON.stringify([deb.nombres, deb.claves]));
+  const deb = await ent('Cuanto debe zutano perencejo?');
+  chk(deb.nombres.join() === 'zutano,perencejo' && deb.claves.length === 6, '"cuanto debe X" lee solo saldos y deudas', JSON.stringify([deb.nombres, deb.claves]));
   const debR = await res('Cuanto debe Juan Pérez?', bot, conta);
   chk(/DEBE 150\.50\$/.test(debR) && /JUAN PEREZ DEBE 80\.00\$/.test(debR) && !/NO SE PUDO LEER/.test(debR), '   ...y da los dos saldos', debR.slice(0, 1200));
   const par = bot.concat({ k_rst: 'z', banco: 'guayaquil', resumen: 'Prueba Dos · GUAYAQUIL 500$', cobro: 'cobrado', recibido_en: '2026-12-21T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' });

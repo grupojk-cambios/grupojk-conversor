@@ -18,4 +18,4 @@ $$;
 -- Para revisar: debe salir 200, -11 y 300.
 select public.monto_de_resumen('PICHINCHA 200$')                          as rst,
        public.monto_de_resumen('COBROS -11$ (-11$ / Monedas carro)')      as gasto,
-       public.monto_de_resumen('COBROS 300$ (300$ / Eduardo)')            as cobro;
+       public.monto_de_resumen('COBROS 300$ (300$ / Ernesto)')            as cobro;

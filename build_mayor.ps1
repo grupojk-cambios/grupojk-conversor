@@ -85,12 +85,12 @@ if (!textoCrudo && !esImagen && !esAudio && !editado && !ev.borrado) return [];
 // separado por un espacio ("1️⃣ 2403" / "2️⃣ 2790", como los manda Julio) es el ROTULO del codigo 1 y el codigo 2 de
 // Guayaquil: se vuelve "C1: 2403". Antes se volvia "1 2403" y ese 1 se tomaba como el monto ("$1", 25/11).
 // Los emojis de plata (bolsa, signo de dolar, billete) se vuelven "$": "1️⃣4️⃣8️⃣💰" es 148$. Antes el monto
-// quedaba vacio porque el 💰 no contaba como moneda (Elvis Martinez, 26/11). El euro, la libra y el yen no.
+// quedaba vacio porque el 💰 no contaba como moneda (Pablo Prueba, 26/11). El euro, la libra y el yen no.
 // (08/12: tambien PEGADO al codigo, "1️⃣1727" / "2️⃣1329" de Julio: se leia "11727", un codigo de 5. Pegado solo si lo que sigue es un
 // digito normal y no otro emoji de numero: "1️⃣5️⃣0️⃣$" sigue siendo 150$.)
 const limpio = textoCrudo.normalize('NFKC').replace(/(^|\n)[ \t]*([12])️?⃣[ \t]*(?=\d(?!️?⃣))/g, '$1C$2: ')
   .replace(/([0-9])️?⃣/g, '$1').replace(/[\u{1F4B0}\u{1F4B2}\u{1F4B5}]️?/gu, () => '$').replace(/[​-‏‪-‮]/g, '')
-  // (21/12, Julio E: "@<numero> ... que precio me ofrece") en el grupo de un cliente, una @mencion NO es una cuenta: es a quien le habla
+  // (21/12, Mario E: "@<numero> ... que precio me ofrece") en el grupo de un cliente, una @mencion NO es una cuenta: es a quien le habla
   .replace(/(^|\s)@\d{8,}(?=\s|$)/g, (m, p) => grupo.tipo === 'cliente' ? p : m).trim();
 const minus = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const digitos = x => String(x || '').replace(/\D/g, '');
@@ -121,7 +121,7 @@ const PISTA = (function(){
 })();
 
 // ---------- quien escribio ----------
-// A veces WhatsApp manda al autor SOLO con su "LID" (un numero interno "...@lid"), sin su telefono (01/12: en el grupo de José García,
+// A veces WhatsApp manda al autor SOLO con su "LID" (un numero interno "...@lid"), sin su telefono (01/12: en el grupo de Pepe Prueba,
 // José o su operadora salen asi, con el nombre "."). Por eso cliente_whatsapp / operador_extra_whatsapp / operadora_whatsapp de
 // grupos_mayor pueden traer VARIOS numeros separados por coma, y tambien ese LID (los numeros van en sql/privado, nunca aqui).
 function quienEscribio(){
@@ -139,7 +139,7 @@ function quienEscribio(){
 const autor = quienEscribio();
 
 // ---------- UN MENSAJE BORRADO (08/12) ----------
-// Caso real: Fermin borro un pedido de Binance 500 y igual se le conto en el saldo. El bot principal manda aqui el aviso de
+// Caso real: Tomas borro un pedido de Binance 500 y igual se le conto en el saldo. El bot principal manda aqui el aviso de
 // borrado de Evolution ({ key, borrado: true }). Se anota como una fila aparte (BORRADO-<id>); "Decidir Publicacion" busca que
 // era lo borrado y, si era un pedido o un RST del cliente, le pregunta si lo anulamos.
 if (ev.borrado){
@@ -182,7 +182,7 @@ function monedaDe(t){
 // son moneda local. Los numeros sin marca (telefonos, cedulas, claves, fechas) no se toman por monto.
 // "100 $ 102,900bs": el $ es del 100. "bs 112.955 $100": ese $ es del 100 que sigue, no del 112.955.
 function extraerMontos(b){
-  // "Monto:200" pegado (Andreina, 04/12): los ":" pegados al numero lo hacian parecer una hora. Se separa: "monto: 200".
+  // "Monto:200" pegado (Amelia, 04/12): los ":" pegados al numero lo hacian parecer una hora. Se separa: "monto: 200".
   b = String(b || '').replace(/\b(monto|valor|cantidad|total)\s*:\s*(?=[\d$])/g, '$1: ');
   const toks = [];
   const rx = /\d[\d.,]*\d|\d/g; let m;
@@ -196,7 +196,7 @@ function extraerMontos(b){
     if (identificador) t.ruido = true;
     // (la moneda de ANTES no salta de renglon: "270,000 pesos" y abajo "81.52 $" -> el 81.52 es en $, no en pesos; José, 04/12)
     const lb = antes.match(new RegExp('(?:^|[^a-z])(' + RX_MONEDA + ')[ \\t]*[:.]?[ \\t]*$'));
-    // La moneda DESPUES del numero nunca salta de linea ("$ 100\nBs 102185" -> el Bs es del 102185, no del 100; Adrian Prudente, 30/11),
+    // La moneda DESPUES del numero nunca salta de linea ("$ 100\nBs 102185" -> el Bs es del 102185, no del 100; Andres Prueba, 30/11),
     // y si a esa moneda le sigue otro numero ("$ 100 Bs 102185"), pertenece al numero que sigue, no al anterior.
     const la = despues.match(new RegExp('^[ \\t.]*(' + RX_MONEDA + ')(?![a-z])(?![ \\t.:]*\\d)'));
     if (/[a-z]/.test(pDespues) && !la) t.ruido = true;                                                   // 1er, 2do, 98a...
@@ -231,7 +231,7 @@ function extraerMontos(b){
     }
   }
   // "Monto: 665" sin simbolo: se guarda aparte (en dolares solo si el contexto lo dice).
-  // (10/12, plantilla de Ana Cuba: "1. Envío monto: " vacio y abajo "2. FOTO CEDULA": ese 2 es el numero del renglon, no el monto)
+  // (10/12, plantilla de Ana Prueba: "1. Envío monto: " vacio y abajo "2. FOTO CEDULA": ese 2 es el numero del renglon, no el monto)
   const mm = b.match(/mo[nm]to\s*(?:en\s*)?:?\s*\$?\s*(\d[\d.,]*\d|\d)(?![.)]\s)/);
   if (mm){
     const t = toks.find(x => x.ini >= mm.index && x.ini <= mm.index + mm[0].length);
@@ -252,10 +252,10 @@ function numerosLargos(b){
   b = String(b).split('\n').map(l => {
     const t = l.trim(), d = l.replace(/[\s.\-]/g, '');
     if (/^[\d\s.\-]+$/.test(t) && /^01\d{18}$/.test(d)) return d;
-    // Una cuenta de 10 a 13 digitos SOLA en su renglon, en bloques de 3 o 4 con espacios ("744 5011 8731", Bancolombia de Oriana,
+    // Una cuenta de 10 a 13 digitos SOLA en su renglon, en bloques de 3 o 4 con espacios ("744 5011 8731", Bancolombia de Olga,
     // 01/12): es UN numero. (Hasta 13: "9650 098 000 0456" son 14 = una clave y un telefono, y esos no se juntan.)
     if (/^\d{3,4}(?: \d{3,4}){1,3}$/.test(t) && d.length >= 10 && d.length <= 13) return d;
-    // Con pedazos de 2 ("123 4567 89 01", Bancolombia de Carlota, 18/12; Kelvin: "sí", 21/12): solo si el mensaje habla de una CUENTA y
+    // Con pedazos de 2 ("123 4567 89 01", Bancolombia de Clara, 18/12; Kelvin: "sí", 21/12): solo si el mensaje habla de una CUENTA y
     // no de un retiro, y si no es un telefono. Asi "1234 5678 50" (los 2 codigos de un Guayaquil y su monto) nunca se junta.
     if (/^\d{2,4}(?: \d{2,4}){2,5}$/.test(t) && d.length >= 10 && d.length <= 13 && !/^(?:0?9\d{8}$|04(?:12|14|16|22|24|26)|593|58)/.test(d)
         && (esBancolombia(entero) || /\b(?:cuenta|cta|ahorros?|corriente|davivienda)\b/.test(entero)) && !/\b(?:c[oó]d[a-z]*|clave|retir[a-z]*|rst|rct)\b/.test(entero)) return d;
@@ -271,7 +271,7 @@ function numerosLargos(b){
 // Telefonos de Ecuador (0990000123, 098 000 0456, +593 98 000 0789) y de Venezuela (04240000111, 0424-0000111).
 function telefonosDe(b){
   const out = [];
-  // (16/12, caso Jairo) El 0 SEPARADO con un espacio o guion ("0 98 000 1592", "0 980001592") tambien es del telefono:
+  // (16/12, caso Jaime) El 0 SEPARADO con un espacio o guion ("0 98 000 1592", "0 980001592") tambien es del telefono:
   // antes se leia solo "98 000 1592" y el retiro se publicaba sin el 0.
   const sinSep = s => String(s).replace(/[ -]/g, '');
   for (const m of b.matchAll(/(?<![\d.,])(\+?593[ -]?)?((?:0[ -]?)?9\d{8})(?!\d)/g)) out.push((m[1] ? '593' : '') + sinSep(m[2]));
@@ -315,7 +315,7 @@ function codigosDe(b){
 // numero suelto de 4 a 6 digitos que no es un monto, un telefono ni una hora.
 function codigosSueltosDe(b, tels){
   const t = b, out = [];
-  // (21/12, Belkis: "500 Pichincha.  5478.  0990000004.  1710034065") un punto o una coma que CIERRA el dato (despues viene otro numero
+  // (21/12, Berta: "500 Pichincha.  5478.  0990000004.  1710034065") un punto o una coma que CIERRA el dato (despues viene otro numero
   // o el final del renglon) no es parte del numero (en una frase, "es 919180, recuerda", sigue sin contar): antes el codigo se perdia, el RST se leia como un pedido a Ecuador y no entraba al corte.
   for (const m of t.matchAll(/(?<![\d.,:$])(\d{4,6})(?!\d|:|[.,](?!\s+\d|\s*(?:\n|$)))/g)){
     const despues = t.slice(m.index + m[0].length, m.index + m[0].length + 4);
@@ -346,11 +346,11 @@ const billeteraDe = b => (b.match(/\b(?:t[1-9a-hj-np-za-km-z]{33}|0x[a-f0-9]{40}
 const BANCOS_EC = { pichincha: 'Pichincha', guayaquil: 'Guayaquil', produbanco: 'Produbanco', pacifico: 'Pacífico', jep: 'JEP',
                     bolivariano: 'Bolivariano', solidario: 'Solidario', austro: 'Austro', internacional: 'Internacional', machala: 'Machala', loja: 'Banco de Loja' };
 const bancoEcuadorDe = b => { const m = b.match(/\b(pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|machala)\b/);
-  // "Banco de Loja" (Yexy, 16/12): solo con "banco" delante, porque Loja tambien es una ciudad.
+  // "Banco de Loja" (Yola, 16/12): solo con "banco" delante, porque Loja tambien es una ciudad.
   return m ? m[1] : /\bbanco (?:de )?loja\b/.test(b) ? 'loja' : ''; };
 // ---------- el banco escrito con UNA letra de menos, de mas o cambiada (26/11) ----------
 // "produbaco", "pichinca", "guayaqil": el cliente se come una letra (en los nombres largos, de 9 letras o mas, hasta dos).
-// Julio E mando "*produbaco*" con todo lo demas bien y el RST se perdio entero. Ahora se reconoce el banco, PERO el
+// Mario E mando "*produbaco*" con todo lo demas bien y el RST se perdio entero. Ahora se reconoce el banco, PERO el
 // retiro queda marcado (banco_dudoso) y la Fase 2 le pregunta al cliente "¿Su retiro es de Produbanco?" antes de
 // publicarlo. Si la palabra se parece a DOS bancos, no se adivina. Solo sirve para los RST/RCT (no para las cuentas).
 // JEP no entra (3 letras: cualquier palabra se le parece).
@@ -367,7 +367,7 @@ function distancia(a, c){
   }
   return d[a.length][c.length];
 }
-// "Bancalombia", "bancolonbia"... = Bancolombia (Yurley, 18/12): hasta dos letras mal. Con las cuentas no se le pregunta nada al cliente.
+// "Bancalombia", "bancolonbia"... = Bancolombia (Yadira, 18/12): hasta dos letras mal. Con las cuentas no se le pregunta nada al cliente.
 function esBancolombia(b){ return (String(b).match(/\bban[a-z]{5,10}\b/g) || []).some(w => distancia(w, 'bancolombia') <= 2); }
 function bancosParecidos(b){
   const out = new Map();
@@ -425,7 +425,7 @@ function paisDe(b, ctx){
   if (ctx.cuentaVE || ctx.pagoMovil || ctx.cuentaVEmala || /banesco|bicentenario|bancamiga|\bbnc\b|banco de venezuela|\bbdv\b|provincial/.test(b)) senales.push('Venezuela');
   // (04/12: "neki", "nequii", "nequy"... la gente escribe mal; y un celular de Colombia con +57: "+57 318 ...")
   if (/nequi|\bne(?:k|qu?)i+\b|\bnequy\b|daviplata|bancolombia|davivienda|\bcop\b|pesos colombianos|\+\s?57[ \-]?3\d{2}/.test(b) || esBancolombia(b)) senales.push('Colombia');
-  // "CC" (cedula de ciudadania, el documento de Colombia) + el monto en "pesos" = Colombia (Oriana, 01/12: "CC ... / PESOS: 79.290,62")
+  // "CC" (cedula de ciudadania, el documento de Colombia) + el monto en "pesos" = Colombia (Olga, 01/12: "CC ... / PESOS: 79.290,62")
   else if (/(?:^|\n|\s)c\.?\s?c\.?\s*[:.]?\s*\d/.test(b) && /\bpesos\b/.test(b)) senales.push('Colombia');
   if (/\bpix\b|\bbrl\b|reais|\bcpf\b/.test(b)) senales.push('Brasil');
   // (Scotiabank, DNI, Falabella y Mercado Pago estan en varios paises: son SENALES_DEBILES, 28/11)
@@ -527,7 +527,7 @@ function efectivoDe(bloque, b, x){
   // Con una cuenta, un correo, una billetera, un IBAN o un pago movil es una transferencia, no efectivo.
   if (x.cuentaVE || x.pagoMovil || x.ibans.length || correosDe(b).length || billeteraDe(b)) return null;
   const telsVE = [...new Set([...b.matchAll(RX_TEL_VE)].map(m => '0' + m[1] + m[2] + m[3] + m[4]))];
-  // (10/12, Ana Cuba: "+1 86… solo WhatsApp" de quien recibe se tomaba como una CUENTA y el pedido no salia como efectivo. Un numero
+  // (10/12, Ana Prueba: "+1 86… solo WhatsApp" de quien recibe se tomaba como una CUENTA y el pedido no salia como efectivo. Un numero
   // con "+" delante, o en un renglon que dice WhatsApp / llamada / telefono, es un telefono de cualquier pais, no una cuenta.)
   const telsOtros = String(bloque).split('\n').flatMap(l => {
     const conMas = [...l.matchAll(/\+\s?(\d[\d \-().]{6,18}\d)/g)].map(m => m[1].replace(/\D/g, ''));
@@ -557,12 +557,12 @@ function efectivoDe(bloque, b, x){
 }
 
 // ---------- un registro (un bloque del mensaje) ----------
-// (11/12: "Codig. 871984" de Yildreth en BOLIVARES EFECTIVO no se leia como RST: solo valian "codigo" y "cod". Ahora tambien "codi"
+// (11/12: "Codig. 871984" de Yesica en BOLIVARES EFECTIVO no se leia como RST: solo valian "codigo" y "cod". Ahora tambien "codi"
 // y "codig", como ya los acepta codigosDe. Con una cedula de Guayas (empieza por 09) no habia otra pista y el RST se perdio del corte.)
 const RX_ES_RST = /(\brst\b|clave|codigo|\bcod(?:i|ig)?\b|\botp\b|primero|segundo|\bc\.?\s?[12]\s*[:.]|\b[12]\s?(?:er|do)\b)/;
 // ---------- RCT: ¿QUE TARJETA se retira? (Kelvin, 10/12: "se necesita saber que tarjeta es la que se va a retirar") ----------
 // El cliente pone el nombre de la persona (la tarjeta), casi siempre entre emojis:
-//   "⚠️⚠️ PICHINCHA ⚠️⚠️ / 🙎🏽‍♂️ LUIS 🙎🏽‍♂️ / Retira con tarjeta / Monto 500$"  (Julio E, 10/12)  -> "LUIS"
+//   "⚠️⚠️ PICHINCHA ⚠️⚠️ / 🙎🏽‍♂️ LUIS 🙎🏽‍♂️ / Retira con tarjeta / Monto 500$"  (Mario E, 10/12)  -> "LUIS"
 // De cada renglon se quitan emojis, numeros, el banco y las palabras de siempre. Lo que queda es el nombre SOLO si iba en su
 // propio renglon o pegado a un emoji (asi "Necesito retirar con tarjeta..." no da un nombre), y si hay UNO solo en el mensaje.
 const NO_ES_TARJETA = new Set(('banco bco de del la el los las en con y o a al por para retira retiro retirar tarjeta rct rst monto usd dolares '
@@ -608,7 +608,7 @@ function entenderBloque(bloque){
   // RCT / RST: retiros de los bancos de Ecuador
   if (bancoRst && rct && !cuentaVE){
     let usd = mon.usd !== null ? mon.usd : mon.sinMoneda;
-    // "Retiro con tarjeta banco solidario 500" (Fermin, 08/12): el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el
+    // "Retiro con tarjeta banco solidario 500" (Tomas, 08/12): el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el
     // monto. En un RCT no hay codigos: el UNICO numero suelto que queda al quitar el telefono es el monto ("1.500" = 1500).
     let montoInferido = false;
     if (usd === null){
@@ -623,7 +623,7 @@ function entenderBloque(bloque){
   // Un telefono y un monto bastan para un RST, salvo que el mensaje hable de una CUENTA ("Banco Pichincha cuenta ahorro ...").
   const hablaDeCuenta = /\bcuenta\b|\bcta\b|ahorros?\b|corriente/.test(b);
   // Sin etiquetas ("Guayaquil / tlf / 2345 / 6543 / 500"): el banco + un telefono + numeros de codigo sueltos bastan.
-  // (o con la CEDULA sin etiqueta en vez del telefono: "Produbanco / 158331 / 1712345678 / 500$" de Javier, 08/12, se leia como una
+  // (o con la CEDULA sin etiqueta en vez del telefono: "Produbanco / 158331 / 1712345678 / 500$" de Joaquin, 08/12, se leia como una
   // cuenta de Ecuador. La cedula se reconoce por su digito verificador; el codigo es el numero suelto de 4 a 6 digitos.)
   const cedulaSuelta = numerosLargos(b).some(n => n.length === 10 && cedulaValida(n) && !/^09/.test(n));
   const hayCodigoSuelto = (!!tels.length || cedulaSuelta) && !hablaDeCuenta && codigosSueltosDe(b, tels).some(c => !cedulas.includes(c));
@@ -721,9 +721,9 @@ function entenderBloque(bloque){
   if (ef) return ef;
   // BENEFICIARIO: tiene con que identificar una cuenta (numero, correo, billetera) y pais o monto
   const correos = correosDe(b), billetera = billeteraDe(b);
-  // El ID de Binance ("ID: 123456789") con su correo, o diciendo Binance/USDT: es una cuenta de BINANCE (Angélica, 04/12: "para 300$ en
+  // El ID de Binance ("ID: 123456789") con su correo, o diciendo Binance/USDT: es una cuenta de BINANCE (Amanda, 04/12: "para 300$ en
   // Usdt" y al lado "ID: ... / correo"). Solo, un "ID" podria ser otra cosa: necesita el correo o que diga Binance/USDT.
-  // (21/12, Venus: "123456789 ID / Usuario Fulano / 250$": el numero ANTES de "ID" en el mismo renglon, y "Usuario" tambien vale)
+  // (21/12, Vera: "123456789 ID / Usuario Fulano / 250$": el numero ANTES de "ID" en el mismo renglon, y "Usuario" tambien vale)
   const idNum = (b.match(/\b(?:binance\s*)?(?:pay\s*)?id\b(?:\s*(?:de\s*)?binance)?\s*[:.#]?\s*(\d{6,12})(?!\d)/) || [])[1]
     || (b.match(/(?:^|\n)[ \t]*(\d{6,12})[ \t]*[-:.]?[ \t]*(?:binance[ \t]*)?id\b/) || [])[1] || '';
   const idBinance = (idNum && (correos.length || /binance|usdt|bep ?20|trc ?20|\busuario\b/.test(b))) ? idNum : '';
@@ -872,7 +872,7 @@ const b = minus(limpio);
 const esDestino = grupo.tipo === 'destino';
 // En los grupos de CLIENTES, nuestras cuentas, tasas y comprobantes (Kelvin / operadora) no son pedidos del cliente.
 const hablaNuestro0 = !esDestino && (autor.rol === 'kelvin' || autor.rol === 'operadora');
-// NUESTRA cuenta reenviada por el cliente (15/12): Yexy pego la "CUENTA AUTORIZADA USD ... MOTIVO DE PAGO ES: ... Contactanos al"
+// NUESTRA cuenta reenviada por el cliente (15/12): Yola pego la "CUENTA AUTORIZADA USD ... MOTIVO DE PAGO ES: ... Contactanos al"
 // que le pasamos para que nos pague, y el bot la tomo como un PEDIDO a Ecuador (y su pago de 420$ lo "completo"). Es la plantilla
 // de las cuentas de JK: nunca es la cuenta de un beneficiario. Se trata como si la hubiera escrito el equipo.
 // (solo "CUENTA AUTORIZADA": una cuenta con "MOTIVO DE PAGO / contactanos al" que escribe el cliente SI puede ser su pedido; test 8)
@@ -1157,7 +1157,7 @@ function montoCitadoEnBanco(grupo, fila){
   const v = ult === -1 ? parseFloat(s) : ((s.length - ult - 1 === 3) ? parseFloat(s.replace(/[.,]/g, '')) : parseFloat(s.slice(0, ult).replace(/[.,]/g, '') + '.' + s.slice(ult + 1)));
   return (v > 0 && v <= 50000) ? (Math.round(v * 100) / 100) : null;
 }
-// (Kelvin, 16/12) Entrega de efectivo en el grupo COBROS ("Entrega a mauricio 11770", "Entrega proveedor $5,000", "Entrega JK 2000"):
+// (Kelvin, 16/12) Entrega de efectivo en el grupo COBROS ("Entrega a marcelo 11770", "Entrega proveedor $5,000", "Entrega JK 2000"):
 // se anota en entregas_cobradores (como entrega JK/proveedor) y en vigilancia_rst_mayor como "COBROS ENTREGA -monto$" para restar en COBROS
 // y salir aparte en "Menos entregas" (NO en gastos).
 function entregaEnCobros(grupo, fila){
@@ -1226,7 +1226,7 @@ function diceYaCobrado(texto){
   if (!t || t.length > 80 || /[?¿]/.test(t)) return false;
   return /\bya\s+(?:(?:lo|la|me|se|fue|esta|estaba|ha|han|habia|habian|sido|ese|este|el|retiro)\s+)*(?:cobrad[oa]|cobraron|cobro|cobre|retirad[oa]|retiraron)\b/.test(t);
 }
-// Respuestas a "¿Lo anulamos?" que significan SI ANULALO aunque empiecen por "no" (caso Angel Herrera, 16/12: "no, ese no era para ustedes"):
+// Respuestas a "¿Lo anulamos?" que significan SI ANULALO aunque empiecen por "no" (caso Angel Prueba, 16/12: "no, ese no era para ustedes"):
 function quiereAnularBorrado(texto){
   const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   if (!t || t.length > 90) return false;
@@ -1299,7 +1299,7 @@ if (esCierreDia(grupo, fila)) return [{ json: { motivo: 'cierre_dia', cabecera: 
 if (esCorte(grupo, fila)) return [{ json: { motivo: 'corte', cabecera: '' } }];
 // Kelvin o la operadora: "recibido 4100" citando el corte de un cobrador -> se anota la entrega (27/11).
 if (esRecibido(grupo, fila)) return [{ json: { motivo: 'recibido', cabecera: '' } }];
-// Entrega de efectivo a proveedor / JK en el grupo COBROS ("Entrega a mauricio 11770", 16/12): se anota en entregas_cobradores.
+// Entrega de efectivo a proveedor / JK en el grupo COBROS ("Entrega a marcelo 11770", 16/12): se anota en entregas_cobradores.
 if (entregaEnCobros(grupo, fila)) return [{ json: { motivo: 'entrega_cobros', cabecera: '' } }];
 // Alguien cita un RST en un grupo de banco con solo el monto ("300" / "300$") para completarlo/corregirlo en el corte (16/12):
 if (montoCitadoEnBanco(grupo, fila) !== null) return [{ json: { motivo: 'monto_citado', cabecera: '' } }];
@@ -1370,7 +1370,7 @@ const TEXTO_BORRADO_REGISTRO_RST = '📝 Este es el retiro que borraste:';
 const TEXTO_BORRADO_YA_PEDIDO = 'Ese pedido ya fue procesado, por eso no se puede anular.';
 const TEXTO_BORRADO_YA_RST = 'Ese retiro ya fue pasado al banco, por eso no se puede anular.';
 // (Kelvin, 12/12) Un retiro que el bot YA publico en el banco y el cliente edita o anula: se le contesta a esa publicacion
-// en el grupo del banco para que nadie lo cobre (caso Julio E: el mismo RCT de LUIS 500$ quedo publicado dos veces en PICHINCHA).
+// en el grupo del banco para que nadie lo cobre (caso Mario E: el mismo RCT de LUIS 500$ quedo publicado dos veces en PICHINCHA).
 const TEXTO_BANCO_NO_COBRAR = '⚠️ NO COBRAR ⚠️\n{cual}\n{porque}\nSi ya lo cobraron, avisen aquí.';
 const NO_COBRAR_EDITO = 'El cliente lo editó: se le pidió que lo mande de nuevo. Cobren solo el que llegue corregido.';
 const NO_COBRAR_ANULO = 'El cliente lo anuló.';
@@ -1482,7 +1482,7 @@ let pendiente = null;
 if (respuesta){
   try {
     const delCliente = r => r.autor_rol === 'cliente' || r.autor_rol === 'operador_extra';
-    // (Kelvin, 20/12, Luis Carrillo: el RCT vino en FOTO con el texto en el pie; esa fila es 'captura' y el "si" no la encontraba,
+    // (Kelvin, 20/12, Luis Prueba: el RCT vino en FOTO con el texto en el pie; esa fila es 'captura' y el "si" no la encontraba,
     //  asi que el retiro nunca se publico. Una 'captura' que quedo esperando el "si" tambien cuenta.)
     const esRetiro = r => ['rst', 'rct', 'mixto'].indexOf(r.tipo) !== -1 || (r.tipo === 'captura' && r.estado === 'confirmar_banco');
     const ult = $('Retiros Recientes').all().map(i => i.json).filter(r => r && r.id && esRetiro(r) && delCliente(r) && dentroDe30(r))
@@ -1761,7 +1761,7 @@ function formaPorPago(){
   const forma = rst > cta ? 'RST' : cta > rst ? 'CUENTA' : (pagos[pagos.length - 1].forma === 'rst' ? 'RST' : 'CUENTA');
   return { forma, veces: forma === 'RST' ? rst : cta, de: pagos.length };
 }
-// ---------- EL CLIENTE DICE COMO PAGA (Kelvin, 03/12; Fermín: "[correo] / Monto 2.200 usdt" y al lado "Pago por retiro") ----------
+// ---------- EL CLIENTE DICE COMO PAGA (Kelvin, 03/12; Tomas: "[correo] / Monto 2.200 usdt" y al lado "Pago por retiro") ----------
 // "Pago por retiro" / "pago con RST" / "con ese RTS pago..." = RST; "pago por cuenta / transferencia / deposito / zelle" = CUENTA.
 // En este pedido o en un mensaje suyo de los 3 minutos anteriores (como ya se juntan la cuenta y el monto).
 function formaDicha(texto){
@@ -1855,8 +1855,8 @@ function monedaDeFoto(F){
 // El corte que pide un cobrador ("Corte del Cobrador" lee la vista corte_pendiente: lo que cobro desde su ultimo corte, 27/11).
 let CORTE = null;
 try { const c = $('Corte del Cobrador').first().json || {}; CORTE = c.error ? { error: true } : c; } catch(e){ CORTE = null; }
-// EL GRUPO COBROS (Kelvin, 21/12): sus entregas ("-4.840$ Entregado") llevan tambien plata de los BANCOS, asi que restarlas de lo cobrado en
-// COBROS daba un corte y un cierre negativos (-1.923,35$ cuando el cobrador tenia bien 9.216,65$). Con las filas cobradas de hoy ("Filas de
+// EL GRUPO COBROS (Kelvin, 21/12): sus entregas ("-4.480$ Entregado") llevan tambien plata de los BANCOS, asi que restarlas de lo cobrado en
+// COBROS daba un corte y un cierre negativos (-1.761,35$ cuando el cobrador tenia bien 7.918,65$). Con las filas cobradas de hoy ("Filas de
 // Cobros") se separa: cobrado, gastos y entregas. La suma de COBROS = cobrado - gastos; las entregas no entran en el corte (se hacen despues de
 // comparar, Kelvin 21/12): se restan en el "Saldo disponible" que el bot contesta a cada entrega ("Armar Saldo Disponible").
 // Devuelve null si no se pudieron leer las filas (o si no es COBROS): ahi todo queda como antes, con lo que trae la vista.
@@ -1899,7 +1899,7 @@ const entregas = [];               // el "recibido" de ESTE mensaje (se guarda e
 const anulaciones = [];            // pagos/pedidos citados con "no cayo" / "anular" (estado -> 'anulado' en movimientos_mayor)
 const nuevos = [];                 // los movimientos de ESTE mensaje (se anotan y se usan para el saldo)
 const diaEcuador = iso => new Date((Date.parse(iso) || Date.now()) - 5 * 3600000).toISOString().slice(0, 10);
-// Un PROVEEDOR (grupos_mayor.proveedor = true: Mauro C, La Loca, Pedidos JESUS...) NO lleva saldo: sus pagos y pedidos no se anotan
+// Un PROVEEDOR (grupos_mayor.proveedor = true: Marco C, La Tienda, Pedidos JONAS...) NO lleva saldo: sus pagos y pedidos no se anotan
 // (Kelvin, 10/12: "son proveedores"; sus fotos de pago se contaban como abonos de un cliente y salian "a favor").
 const PROVEEDOR = grupo.proveedor === true;
 function anotar(tipo, forma, monto, detalle, msgId){
@@ -1956,7 +1956,7 @@ function pedidoEnEuros(ped, texto, forma, por){
 // ---------- EFECTIVO EN VENEZUELA: "MONEY Venezuela" (Kelvin, 28/11; fotos del grupo MONEY) ----------
 // En la hoja hay una fila por estado: "Merida-Efectivo Venezuela" (o "Efectivo Venezuela-Merida"), con sus ciudades en la columna
 // "Ciudades" y el % del mayor en "Margen Envio Mayor" (7 -> entregar 100$ cuesta 107$). El equipo lo pasa al grupo MONEY asi:
-// 1) la foto de la cedula + los datos que mando el cliente  2) cobrado / NOMBRE / Ciudad / a entregar ("107 / LOUMAR N / Merida / 100").
+// 1) la foto de la cedula + los datos que mando el cliente  2) cobrado / NOMBRE / Ciudad / a entregar ("107 / LUMARA N / Merida / 100").
 const TEXTO_REQUISITOS_MONEY = ['🇻🇪 REQUISITOS ENTREGA 🇻🇪', 'DOLARES EN VENEZUELA'];
 const ESTADO_DE_CIUDAD = { 'san cristobal': 'tachira', 'tovar': 'merida', 'ejido': 'merida', 'el vigia': 'merida', 'maturin': 'monagas', 'cumana': 'sucre',
   'puerto ordaz': 'bolivar', 'ciudad bolivar': 'bolivar', 'los teques': 'miranda', 'guarenas': 'miranda', 'guatire': 'miranda', 'cabimas': 'zulia',
@@ -2006,7 +2006,7 @@ function pagoCercano(){
   const pagos = SALDO.hoy.concat(nuevos).filter(m => m && m.tipo === 'pago' && Number(m.monto_usd) > 0)
     .map(m => ({ m, ts: Date.parse(m.fecha) || 0 })).filter(x => x.ts <= ahoraMs + 1000 && ahoraMs - x.ts <= VENTANA_PAGO_MIN * 60000)
     .sort((a, b) => b.ts - a.ts);
-  // solo los pagos que todavia no tienen un pedido despues. Si son VARIOS seguidos se SUMAN (Kelvin, 21/12; Mayra: RST de 500$ y de
+  // solo los pagos que todavia no tienen un pedido despues. Si son VARIOS seguidos se SUMAN (Kelvin, 21/12; Marta: RST de 500$ y de
   // 370$ y despues solo el correo = un pedido de 870$; antes tomaba nada mas el ultimo).
   const ultPedido = Math.max(0, ...SALDO.hoy.filter(m => m && m.tipo === 'pedido').map(m => Date.parse(m.fecha) || 0));
   const libres = pagos.filter(x => x.ts > ultPedido);
@@ -2038,7 +2038,7 @@ function esEfectivoFila(r){
   if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ d = {}; } }
   return ((d && d.registros) || []).some(x => x.tipo === 'beneficiario' && x.datos && x.datos.efectivo);
 }
-// ---------- RECIBO A ECUADOR (Kelvin, 28/11: Elizabeth abono 160.000 COP y pide que le paguen 55,59 $ en Pichincha) ----------
+// ---------- RECIBO A ECUADOR (Kelvin, 28/11: Elisa abono 160.000 COP y pide que le paguen 55,59 $ en Pichincha) ----------
 // El cliente pago en OTRA moneda y se le paga en $ en Ecuador: NO se cobra %; el monto sale de la tasa de RECIBO de la hoja (como la
 // app). Se reconoce si el monto viene en otra moneda o si el cliente lo dice ("de los pesos", "mi abono", "págame"...). Se pasa al
 // grupo ECUADOR como los demas paises: solo el NOMBRE arriba y la cuenta tal cual, con "Monto: 160.000 COP + 55,59 $".
@@ -2299,7 +2299,7 @@ if (motivoHF === 'borrado'){
   real = (MODO === 'real') && grupo.publicar === true;
   // (Kelvin, 10/12) Mientras los PEDIDOS esten en ensayo, la pregunta "¿Lo anulamos?" no le llega al cliente y nadie contesta:
   // un pedido borrado que NO esta pasado en ningun grupo se ANULA solo (sale del saldo y de los que esperan su pago).
-  // Caso real: Julio E mando un pedido de 4100$ por error, lo borro y lo mando de nuevo por 410$; quedaron los dos en el saldo.
+  // Caso real: Mario E mando un pedido de 4100$ por error, lo borro y lo mando de nuevo por 410$; quedaron los dos en el saldo.
   if (esPedido && !RB.pasado && !(PEDIDOS_MODO === 'real' && real)){
     const movs = movsDe(o.mensaje_id);
     anulaciones.push({ grupo_jid: grupo.grupo_jid, mensaje_id: o.mensaje_id });
@@ -2652,7 +2652,7 @@ else if (grupo.tipo === 'cliente'){
     // Completo, pero con el banco mal escrito ("produbaco"): antes de publicarlo se le pregunta al cliente (mas abajo).
     if (!confirmado && reg.datos && reg.datos.banco_dudoso){ dudosos.push(reg); continue; }
     const rep = repetidoDe(reg);
-    // (Kelvin, 16/12, Julio E: Pichincha 300$ "monto malo" y a los 2 min el mismo codigo con 500$) mismo codigo con OTRO monto
+    // (Kelvin, 16/12, Mario E: Pichincha 300$ "monto malo" y a los 2 min el mismo codigo con 500$) mismo codigo con OTRO monto
     // es una CORRECCION: se publica el nuevo y al viejo se le avisa "NO COBRAR" (mas abajo, "RST CORREGIDO")
     const corrige = !!rep && rep.monto !== null && rep.monto !== undefined && reg.monto_usd !== null && reg.monto_usd !== undefined && Number(rep.monto) !== Number(reg.monto_usd);
     if (corrige) correcciones.push({ reg, viejo: rep });
@@ -2860,7 +2860,7 @@ else if (grupo.tipo === 'cliente'){
   // ---------- PAGO QUE EL BOT NO ENTENDIO -> aviso claro en el grupo de avisos (Kelvin, 15/12: "si algun pago no entiendes avisame") ----------
   // Sale aparte (no metido en la vista del saldo) y TAMBIEN en modo real. Solo fotos de un cliente (o su operador) en su grupo, sin un RST:
   //   1) la IA no pudo leer la foto;  2) parece un pago pero sin monto legible o sin la tasa de esa moneda;
-  //   3) la IA dice "otra cosa", pero ese cliente tiene pedidos de hoy esperando su pago: casi seguro es su pago (caso Lizandro 14/12).
+  //   3) la IA dice "otra cosa", pero ese cliente tiene pedidos de hoy esperando su pago: casi seguro es su pago (caso Leandro 14/12).
   //      (sin pedidos esperando no se avisa: una foto cualquiera, como una publicidad, llenaria el grupo)
   if (fila.tipo === 'captura' && !regs.length && grupo.tipo === 'cliente' && !PROVEEDOR && FOTO_INTENTO && !fotoRepetida
       && (fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')){
@@ -3075,7 +3075,7 @@ else if (grupo.tipo === 'cliente'){
     const soloCorreo = !p.pais && (d.correos || []).length > 0 && !(d.cuentas || []).length && !d.billetera && !d.pago_movil;
     if (!soloCorreo) return p;
     // si el cliente YA dijo en su grupo, en las ultimas 2 horas, si es Zelle o Binance ("tienen zelle para 800$?", "Para el zelle"),
-    // se usa eso y no se le pregunta otra vez (Danny, 03/12: el bot le habria preguntado 2 veces lo que ya habia dicho)
+    // se usa eso y no se le pregunta otra vez (Damian, 03/12: el bot le habria preguntado 2 veces lo que ya habia dicho)
     const dc = cajaDicha();
     if (dc){
       cajaPorDicho = dc;
@@ -3090,7 +3090,7 @@ else if (grupo.tipo === 'cliente'){
     return p;
   });
   // ---------- SIN PAIS, PERO LA TASA LO DICE (Kelvin, 04/12: "si con la tasa cuadra y lo puedes pasar ok; si no, que pregunte el pais") ----------
-  // Danny: "318,35$ / 1.054.400 pesos" = 3.312 pesos por $: solo cuadra con Colombia. Se compara con las tasas de cada pais en la hoja
+  // Damian: "318,35$ / 1.054.400 pesos" = 3.312 pesos por $: solo cuadra con Colombia. Se compara con las tasas de cada pais en la hoja
   // (mayor RST, por cuenta y detal, ±8%). Si dice "pesos", solo los paises de pesos. Si cuadra con UNO solo, va ahi; si no, se pregunta.
   let porTasa = null;
   pedidos = pedidos.map(p => {
@@ -3575,7 +3575,7 @@ else if (grupo.tipo === 'cliente'){
     }
   }
 } else if (motivoHF === 'entrega_cobros'){
-  // ---------- ENTREGA A PROVEEDOR / JK EN COBROS ("Entrega a mauricio 11770", Kelvin 16/12) ----------
+  // ---------- ENTREGA A PROVEEDOR / JK EN COBROS ("Entrega a marcelo 11770", Kelvin 16/12) ----------
   // Se anota en entregas_cobradores (como entrega JK / proveedor) sin mandar ruido al grupo;
   // en vigilancia_rst_mayor queda como "COBROS ENTREGA -monto$" para restar en COBROS y salir aparte en "Menos entregas".
   const ec = entregaEnCobros(grupo, fila);
@@ -3653,7 +3653,7 @@ else if (grupo.tipo === 'cliente'){
   // ---------- ENSAYO: el banco le contesta a un RST que paso el equipo (08/12) ----------
   // (sin publicacion del bot = lo paso el equipo, de un grupo en ensayo: tambien con el workflow en modo real, 10/12)
   // En ensayo el bot no publico nada, asi que no sabe de que cliente es; pero se muestra en avisos lo que haria en REAL. Caso real:
-  // el cobrador de SOLIDARIO pidio el segundo codigo por AUDIO citando el RST de Fermin, y nadie lo vio en las vistas previas.
+  // el cobrador de SOLIDARIO pidio el segundo codigo por AUDIO citando el RST de Tomas, y nadie lo vio en las vistas previas.
   const t = quitar(fila.texto);
   const temporal = pideTemporal(fila.texto);
   const danado = !temporal && /\bdan(o|ado)\b|salio dan|se dano/.test(t);
@@ -3875,7 +3875,7 @@ $decidirPublicacionCode = $decidirPublicacionCode.Replace('__MOTOR_JK__', $motor
 if($decidirPublicacionCode.Contains('__MOTOR_JK__')){ throw 'Quedo un __MOTOR_JK__ sin reemplazar en Decidir Publicacion.' }
 
 # ===================== PEDIDOS / RST BORRADOS (08/12) =====================
-# Caso real (Fermin, 08/12): borro un pedido de Binance 500 y se le siguio contando en el saldo. Kelvin: "decirle al cliente: ese
+# Caso real (Tomas, 08/12): borro un pedido de Binance 500 y se le siguio contando en el saldo. Kelvin: "decirle al cliente: ese
 # pedido que borraste ya fue anotado para despacharte, ¿lo anulamos? Si dice si, que el bot revise en el grupo correspondiente: si
 # no fue procesado que lo anule y si ya fue procesado que le envie el comprobante y el sticker de pedido pagado".
 # Este nodo junta lo que hace falta para decidir: QUE se borro ("Fila Borrada", o lo guardado en Redis cuando el cliente contesta)
@@ -3921,13 +3921,13 @@ const pubs = Array.isArray(orig.pubs) ? orig.pubs : [];
 // (en la respuesta, "orig" es la pregunta guardada: su estado es 'pregunta' y el de la fila va en estado_fila)
 const estadoOrig = String((caso === 'respuesta' ? orig.estado_fila : orig.estado) || '');
 // (12/12) Un retiro que el cliente EDITO despues de publicado (o que el banco pidio verificar) ya no vale: al editarlo se aviso
-// "NO COBRAR" y se le pidio de nuevo. Borrarlo despues no cambia nada: no se le pregunta (caso Julio E).
+// "NO COBRAR" y se le pidio de nuevo. Borrarlo despues no cambia nada: no se le pregunta (caso Mario E).
 if (esRetiro && estadoOrig === 'verificar' && orig.grupo_destino) return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
 // (16/12) Ya ANULADO (lo mando corregido con otro monto y se aviso "NO COBRAR"): borrarlo despues no cambia nada.
 if (estadoOrig === 'anulado') return [{ json: { caso, relevante: false, yaAvisado: true, orig } }];
 // (15/12) Un retiro que NUNCA quedo completo (le faltaba un dato, pedia el texto, esperaba el "si" del banco) o que el cliente edito
 // ANTES de que se publicara: borrarlo es solo una correccion (el cliente lo manda de nuevo bien). No se pregunta "¿Lo anulamos?":
-// el reenvio corregido (mismo telefono y monto) se confundia con "ya anotado para cobrarlo" (caso Yexy, 15/12 13:14 -> 13:28).
+// el reenvio corregido (mismo telefono y monto) se confundia con "ya anotado para cobrarlo" (caso Yola, 15/12 13:14 -> 13:28).
 if (esRetiro && !pubs.length && !orig.grupo_destino && (['falta_datos', 'pide_texto', 'confirmar_banco'].includes(estadoOrig) || estadoOrig === 'verificar'))
   return [{ json: { caso, relevante: false, incompleto: true, orig } }];
 // Lo publico el PROPIO bot (modo real): eso ya esta en el banco.
@@ -3981,7 +3981,7 @@ return [{ json: { caso, relevante: true, orig, esRetiro, pasado, comprobante_id:
 $revisarBorradoCode = $revisarBorradoCode.Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
 
 # ===================== AUDIOS EN LOS GRUPOS (08/12) =====================
-# Caso real (Fermin, 08/12): el cobrador de SOLIDARIO contesto el RST con una nota de voz de 10 s (pedia el segundo codigo) y el
+# Caso real (Tomas, 08/12): el cobrador de SOLIDARIO contesto el RST con una nota de voz de 10 s (pedia el segundo codigo) y el
 # bot no la oyo. Kelvin: "a veces son audios y a veces texto... ponle algo que transcriba porque hay clientes que mandan audios".
 # La nota de voz se baja de Evolution, Whisper la pasa a texto y ese texto entra a "Entender Mensaje" como si lo hubieran
 # escrito (citando lo mismo que citaba el audio). Asi todo lo que ya entiende el bot por texto (el "segundo codigo" de Solidario,
@@ -4124,7 +4124,7 @@ $armarResumenCobrosCode = @'
 // (Kelvin, 16/12) Despues de 5 minutos sin cortes nuevos (17/12; antes 1): arma el mensaje consolidado para COBROS
 // con cada banco en una linea, menos los gastos de COBROS, y el total neto.
 // (Kelvin, 21/12) El resumen de un CORTE no resta las entregas: muestra solo lo de ese corte (el saldo lo da el "Saldo disponible" que
-// el bot contesta a cada entrega). A las 7:36 pm salio "Total: -$3,795.20" por eso. El CIERRE del dia si trae "Menos entregas".
+// el bot contesta a cada entrega). A las 7:36 pm salio "Total: -$3,088.75" por eso. El CIERRE del dia si trae "Menos entregas".
 const mi = $('Agregar a Tanda Cobros').first().json || {};
 let tanda = null;
 try {
@@ -4245,7 +4245,7 @@ $armarMapaCode = @'
 // Tambien se anota lo que el envio dejaba pendiente (redisSet): el permiso de JEP del cliente ("esperando",
 // "en_cajero"...). Todo se guarda con su propio tiempo de vida (ttl, en segundos; por defecto 7 dias).
 // (12/12) Y al reves: de cada mensaje del CLIENTE, en que grupo y con que id quedo publicado (pubCli:<grupo>:<id>, 3 dias),
-// para contestarle "NO COBRAR" a esa publicacion si el cliente lo edita o lo borra (caso Julio E).
+// para contestarle "NO COBRAR" a esa publicacion si el cliente lo edita o lo borra (caso Mario E).
 const out = [], porCliente = {};
 const entradas = $input.all();
 for (let i = 0; i < entradas.length; i++){
@@ -4349,7 +4349,7 @@ $entenderCobroCode = $entenderCobroCode.Replace('__PUBLICAR_COMUN__', $publicarJ
 
 # ===================== CODIGO: SALDO DISPONIBLE (21/12) =====================
 $entregaAnotadaCode = @'
-// (Kelvin, 21/12) El cobrador compara el corte, entrega el efectivo y despues escribe la entrega en COBROS ("-7840$ Entregado Jose" ✅).
+// (Kelvin, 21/12) El cobrador compara el corte, entrega el efectivo y despues escribe la entrega en COBROS ("-7000$ Entregado Juan" ✅).
 // Cuando esa entrega queda ANOTADA con su ✅ (por la reaccion, por el reintento o por el ✅ escrito en el mensaje), el bot contesta
 // el "Saldo disponible". Aqui solo se mira si la fila que se acaba de anotar es una entrega de HOY; lo demas no sigue.
 const MODO = '__MODO__';
@@ -4460,7 +4460,7 @@ if (!(recibido > 0) || Date.now() - recibido > 30 * 60000) return [];      // un
 const regs = ((fila.datos || {}).registros || []).filter(r => r && ((r.tipo === 'rst' && ((((r.datos || {}).codigos) || []).length || (r.monto_usd !== null && r.monto_usd !== undefined))) || (r.tipo === 'rct' && r.monto_usd !== null && r.monto_usd !== undefined)));
 const gNomV = String(grupo.nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const iso = ms => new Date(ms).toISOString();
-// RST SIN BANCO en el grupo COBROS (Kelvin, 20/12): "Código 1552 / <telefono> / $280 / Glendys cte" se leia como RST, pero sin banco
+// RST SIN BANCO en el grupo COBROS (Kelvin, 20/12): "Código 1552 / <telefono> / $280 / Gladis cte" se leia como RST, pero sin banco
 // y "cobros" no tiene vigencia, asi que no se anotaba en ningun lado: el ✅ del cobrador no encontraba la fila y el cierre de COBROS
 // dio 280$ menos. Ahora se anota como cualquier cobro de COBROS ("COBROS 280$ (...)") y solo cuenta con la marca de cobrado.
 // Un RST que SI dice su banco sigue yendo a ese banco, como antes.
@@ -4477,7 +4477,7 @@ if (regs.length && /\bcobros\b/.test(gNomV) && regs.every(r => !r.banco)){
   else if (/[✅✔☑👍💵]/u.test(txtR)) Object.assign(filaR, { cobro: 'cobrado', cobro_en: iso(recibido), cobrado_por: fila.autor_numero || null, cobrado_por_nombre: String(((fila.datos || {}).autor_nombre) || '').slice(0, 60) || null });
   return [{ json: filaR }];
 }
-// Grupo COBROS (efectivo, ingresos, gastos, vales, 02/12): anota mensajes con monto (ej. "60 / Ingreso kelvin", "Recibir 8k donde Yeison") sin alerta de vencimiento.
+// Grupo COBROS (efectivo, ingresos, gastos, vales, 02/12): anota mensajes con monto (ej. "60 / Ingreso kelvin", "Recibir 8k donde Yair") sin alerta de vencimiento.
 if (!regs.length && /\bcobros\b/.test(gNomV)){
   const txt = String(fila.texto || '').trim();
   const tn = txt.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -4512,7 +4512,7 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   else if (mSuelto) mVal = aNumCobro(mSuelto[1]);
   if (!(mVal > 0 && mVal <= 100000)) return [];      // mas de 100.000$ no es un monto (20/12)
   // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
-  // ENTREGA (Kelvin, 16/12: "Entrega a mauricio 11770"): tambien va en negativo para restar en COBROS, pero marcada como "COBROS ENTREGA"
+  // ENTREGA (Kelvin, 16/12: "Entrega a marcelo 11770"): tambien va en negativo para restar en COBROS, pero marcada como "COBROS ENTREGA"
   // para salir en "Menos entregas" y NO en "Menos gastos".
   const esGasto = !esEntrega && (/(?:^|[\s\/(])[-–−]\s*\$?\s*\d/.test(txt) || /\bgastos?\b/.test(tn));
   const mFmt = Math.round(mVal * 100) / 100 * ((esGasto || esEntrega) ? -1 : 1);
@@ -4529,7 +4529,7 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   return [{ json: filaV }];
 }
 // COBRO ANOTADO A MANO en el grupo de un BANCO, sin numero de RST (Kelvin, 17/12): en BOLIVARES EFECTIVO escribieron
-// "Guayaquil / $500 / Carolina" y "Produbanco / $200 / Be", el cobrador les puso ✅ y el corte dio 0$ (no estaban anotados).
+// "Guayaquil / $500 / Camila" y "Produbanco / $200 / Be", el cobrador les puso ✅ y el corte dio 0$ (no estaban anotados).
 // Se anotan igual que en COBROS: con un monto en $ y alguna palabra (un banco, un nombre), y SOLO cuentan en el corte con la
 // marca de cobrado (la reaccion del cobrador o el ✅ escrito); con ❌ o sin marca no cuentan. Un "-70$ gasoil" es un gasto (resta).
 // Solo en los grupos de BANCO: en los de paises, Captures, Zelle... un "$500 Juan" es un pedido, no un cobro.
@@ -5090,7 +5090,7 @@ $nodes = @(
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
   [ordered]@{
-    # (21/12) El cobrador escribio "-7840$ Entregado Jose" y le puso el ✅ a los 3 segundos, pero el bot tarda unos 8 en anotar el mensaje:
+    # (21/12) El cobrador escribio "-7840$ Entregado Juan" y le puso el ✅ a los 3 segundos, pero el bot tarda unos 8 en anotar el mensaje:
     # el ✅ no encontro la fila y quedo pendiente. Si no se anoto nada, se espera y se intenta UNA vez mas.
     parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.id }}'; value2 = '={{true}}' } ) } }
     id = 'c1d2e3f4-0082-4b00-8b00-mayor0000082'; name = '¿Cobro Anotado?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(576,1080)

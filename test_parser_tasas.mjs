@@ -137,7 +137,7 @@ USDT 🌐/BRASIL 🇧🇷 4,90
 🇧🇷  5️⃣.0️⃣0️⃣ *USDT* RECIBO
 🇨🇴  3️⃣0️⃣6️⃣0️⃣ *USDT* RECIBO
 
-Pedidos +573219343265`,
+Pedidos +573210000265`,
   'Mexico retiros/depositos': `Buen día
 
 TASA HOY MÉXICO 🇲🇽
@@ -149,7 +149,7 @@ _RECIBIENDO MEXICO DEPÓSITOS_
   *18.40*📌✅
 
 ⏬⏬⏬⏬⏬
-+57 323 3947051`,
++57 323 0000051`,
   'frase suelta con 1 numero': `Actualizacion
 
 Tasa

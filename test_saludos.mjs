@@ -77,7 +77,7 @@ console.log('=== 2) SOLO DICE "HOLA": EL SALUDO ES EL DE LA HORA DE ECUADOR ==='
 }
 
 console.log('');
-console.log('=== 3) SALUDO + OTRA COSA (el caso de Cesar) ===');
+console.log('=== 3) SALUDO + OTRA COSA (el caso de Camilo) ===');
 {
   hora(10);
   const r = revisar(['Buenos días amigo. Ayúdame con ese envío por favor.']);

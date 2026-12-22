@@ -228,7 +228,7 @@ console.log('=== 5) El workflow del mayor ===');
   // Redis Leer Publicacion: en el grupo del cliente, una edicion o un borrado leen donde quedo publicado (pubCli)
   chk(/pubCli:/.test(nodo(mayor, 'Redis Leer Publicacion').parameters.key) && /jepPend:/.test(nodo(mayor, 'Redis Leer Publicacion').parameters.key),
       '"Redis Leer Publicacion": en el grupo del cliente lee pubCli con una edicion/borrado y jepPend con lo demas');
-  // Rastro en Bancos: la fecha va en ISO (con "+00:00" el + se volvia espacio en la URL y la consulta fallaba: caso Julio E 12/12)
+  // Rastro en Bancos: la fecha va en ISO (con "+00:00" el + se volvia espacio en la URL y la consulta fallaba: caso Mario E 12/12)
   chk(/toISOString\(\)/.test(nodo(mayor, 'Rastro en Bancos').parameters.filterString) && /desde = new Date\(t0\)\.toISOString\(\)/.test(nodo(mayor, 'Rastro en Bancos').parameters.filterString),
       '"Rastro en Bancos": la fecha "desde" va en ISO (sin el + que se rompia en la URL)');
   // el corte del cobrador (27/11): lee corte_pendiente SOLO si el mensaje es un corte, y guarda el corte en cortes_cobradores

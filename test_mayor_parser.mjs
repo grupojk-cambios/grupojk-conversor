@@ -91,7 +91,7 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     ['Pichincha Rst Valor 300$ Clave 8922 Teléfono 0990000005', { banco: 'Pichincha', usd: 300, cod: ['8922'], tel: '0990000005' }],
     ['Guayaquil Tlf 0990000006 Primero 8706 Segundo 9064 100$', { banco: 'Guayaquil', usd: 100, cod: ['8706', '9064'], tel: '0990000006' }],
     ['GUAYAQUIL $150 C. 1: 0360 C. 2: 9650 098 000 0007', { banco: 'Guayaquil', usd: 150, cod: ['0360', '9650'], tel: '0980000007' }],
-    // 16/12 (caso Jairo): el 0 separado con un espacio tambien es del telefono (antes salia sin el 0 en el grupo del banco)
+    // 16/12 (caso Jaime): el 0 separado con un espacio tambien es del telefono (antes salia sin el 0 en el grupo del banco)
     ['0 98 000 1592 Tlf\nCod 6911\n 500$\nPichincha', { banco: 'Pichincha', usd: 500, cod: ['6911'], tel: '0980001592', destino: 'PICHINCHA' }],
     ['Pichincha 0 980001593 cod 4411 200$', { banco: 'Pichincha', usd: 200, cod: ['4411'], tel: '0980001593' }],
     ['Pichincha 0 99 0001594 cod 4412 100$', { banco: 'Pichincha', usd: 100, cod: ['4412'], tel: '0990001594' }],
@@ -110,15 +110,15 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     ['Pichincha Tlf 0990000016 Código 5478 Monto 1️⃣0️⃣0️⃣$', { banco: 'Pichincha', usd: 100, cod: ['5478'] }],
     // 26/11 (Antonio): "codi" a medio escribir. Antes solo valian "cod" y "codigo" exactos, asi que de este
     // Guayaquil se leia SOLO el segundo codigo y el bot avisaba que faltaba uno estando los dos.
-    ['Banco Guayaquil\nMonto: 100\nprimer codi: 1648\nsegundo cod: 3394\nCel: 0963967672',
-      { banco: 'Guayaquil', usd: 100, cod: ['1648', '3394'], tel: '0963967672' }],
+    ['Banco Guayaquil\nMonto: 100\nprimer codi: 1648\nsegundo cod: 3394\nCel: 0960000672',
+      { banco: 'Guayaquil', usd: 100, cod: ['1648', '3394'], tel: '0960000672' }],
     ['Guayaquil\nmonto 80$\ncodig: 5151\ncodig: 6262\n0990000017', { banco: 'Guayaquil', usd: 80, cod: ['5151', '6262'], tel: '0990000017' }],
     ['Pichincha\ncodigos: 7788\nTlf 0990000018\nmonto 90$', { banco: 'Pichincha', usd: 90, cod: ['7788'], tel: '0990000018' }],
     // sin separador el codigo no se parte: "cod" no se puede comer los digitos
     ['Pichincha Tlf 0990000019 cod1648 Monto 70$', { banco: 'Pichincha', usd: 70, cod: ['1648'], tel: '0990000019' }],
-    // 26/11 (Elvis Martinez): el signo de dolar tambien viene en emoji
+    // 26/11 (Pablo Prueba): el signo de dolar tambien viene en emoji
     ['Pichincha Tlf 0990000020 Código 5479 Monto 6️⃣0️⃣\u{1F4B2}', { banco: 'Pichincha', usd: 60, cod: ['5479'], tel: '0990000020' }],
-    // 30/11 (Adrian Prudente): "Primero 1096 / Luego 9629" -> antes no reconocia "Luego" y pedia el codigo 2
+    // 30/11 (Andres Prueba): "Primero 1096 / Luego 9629" -> antes no reconocia "Luego" y pedia el codigo 2
     ['Retiro Sin Tarjeta \n*Banco Guayaquil*\n\nMonto 300\nCelular 0990000021\nCédula 0950000001\nPrimero 1096\nLuego 9629',
       { banco: 'Guayaquil', usd: 300, cod: ['1096', '9629'], tel: '0990000021', ced: '0950000001', destino: 'GUAYAQUIL' }],
     // 30/11: cedula de Guayas 096... sin etiqueta en Produbanco (3er digito 6, modulo 10 valido)
@@ -156,7 +156,7 @@ console.log('=== 3) RST y RCT (retiros de los bancos de Ecuador) ===');
     chk(tarjeta(sin) === '', 'RCT sin nombre de tarjeta (no adivina): ' + JSON.stringify(sin).slice(0, 60), '-> ' + tarjeta(sin));
   }
   chk(tarjeta(bloque('Pichincha', '🙎 LUIS 🙎', '🙎 Miser 🙎', 'Retira con tarjeta', '500$')) === '', 'RCT con DOS nombres: no adivina cuál');
-  // Fermin, 08/12: el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el monto.
+  // Tomas, 08/12: el monto sin "$" pegado al banco no se leia y el bot le iba a pedir el monto.
   const rctSin = entender('Retiro con tarjeta banco solidario 500');
   chk(rctSin.tipo === 'rct' && rctSin.banco === 'Solidario' && rctSin.monto_usd === 500, 'RCT sin "$": "Retiro con tarjeta banco solidario 500"', '-> ' + rctSin.tipo + ' ' + rctSin.monto_usd);
   const rctMil = entender('Retiro con tarjeta produbanco 1.500');
@@ -181,13 +181,13 @@ console.log('=== 4) Beneficiarios de Venezuela (Bs) ===');
   chk(c.monto_usd === 230 && c.monto_local === 236796.5 && c.moneda === 'VES', '"230 $. 236.796,50 BsD."', '-> ' + JSON.stringify([c.monto_usd, c.monto_local]));
   const d = entender('Banco Venezuela N° 01020151990000376187 Luis Prueba 44444444 MONTO EN $300.00 MONTO EN Bs 303.351,00');
   chk(d.monto_usd === 300 && d.monto_local === 303351, '"MONTO EN $300.00 MONTO EN Bs 303.351,00"', '-> ' + JSON.stringify([d.monto_usd, d.monto_local]));
-  const e = entender('01340023760233092608 ORIANA PRUEBA BANESCO CI: 24000000 BS. 176.207,48 $171,15');
+  const e = entender('01340000000000002608 OLGA PRUEBA BANESCO CI: 24000000 BS. 176.207,48 $171,15');
   chk(e.monto_usd === 171.15 && e.monto_local === 176207.48, '"BS. 176.207,48 $171,15"', '-> ' + JSON.stringify([e.monto_usd, e.monto_local]));
   const f = entender('0102 7000000 04240000111');
   chk(f.tipo === 'beneficiario' && f.pais === 'Venezuela' && f.monto_usd === null && f.datos.registros[0].datos.pago_movil === true, 'pago movil sin monto: beneficiario de Venezuela, monto vacio', '-> ' + JSON.stringify([f.tipo, f.pais, f.monto_usd]));
   const g = entender(bloque('Banco Nacional de Credito', '', '0191-0000-00-0000012345 (Corriente)', '', 'Ana Prueba', ' Ci 11111111', '', '', '$60'));
   chk(g.tipo === 'beneficiario' && g.datos.n_registros === 1 && g.monto_usd === 60 && g.banco === 'BNC', 'UNA cuenta con renglones vacios: UN registro, con su monto', '-> ' + JSON.stringify([g.datos.n_registros, g.monto_usd, g.banco]));
-  const h = entender(bloque('01340946310001116131 BANESCO OSWALDO PRUEBA C.I. 20000001 bs 112.955 $100', '01020632430100003537 ORIANA PRUEBA VENEZUELA C.I. 24000002 BS. 112.955 $100'));
+  const h = entender(bloque('01340946310001116131 BANESCO OSWALDO PRUEBA C.I. 20000001 bs 112.955 $100', '01020632430100003537 OLGA PRUEBA VENEZUELA C.I. 24000002 BS. 112.955 $100'));
   chk(h.datos.n_registros === 2 && h.datos.registros[1].banco === 'Venezuela' && h.datos.registros.every(r => r.monto_usd === 100), 'dos cuentas en un mensaje: dos registros', '-> ' + h.datos.n_registros);
   const i = entender(bloque('Venezuela Fernando Prueba. 01020459300000054519. 15000001. 140 $. 144.000 BsD.', 'Banco: Pichincha. Tlf: 0960000020 Monto: 140 $. Código: 1310.'));
   chk(i.tipo === 'mixto' && i.datos.registros.map(r => r.tipo).join() === 'beneficiario,rst', 'un beneficiario y un RST en el mismo mensaje: mixto', '-> ' + i.tipo + ' ' + i.datos.registros.map(r => r.tipo));
@@ -208,14 +208,14 @@ console.log('=== 5) Otros paises, Zelle y USDT ===');
   chk(cl.pais === 'Chile' && cl.monto_usd === 214.82 && cl.monto_local === 200000 && cl.moneda === 'CLP', 'Chile: 214.82$, 200.000 pesos chilenos', '-> ' + JSON.stringify([cl.pais, cl.monto_usd, cl.monto_local, cl.moneda]));
   const ze = entender('Zelle Jorge Prueba jprueba@example.com Monto: 6️⃣6️⃣5️⃣💰');
   chk(ze.tipo === 'beneficiario' && ze.pais === 'Zelle' && ze.monto_usd === 665, 'Zelle: el monto escrito con emojis (665)', '-> ' + JSON.stringify([ze.pais, ze.monto_usd]));
-  // 26/11 (Elvis Martinez): el numero va SOLO en su renglon, sin "Monto:", y el 💰 es el unico que dice que es plata
+  // 26/11 (Pablo Prueba): el numero va SOLO en su renglon, sin "Monto:", y el 💰 es el unico que dice que es plata
   const ze2 = entender('*ZELLE*\nEmpresa Prueba LLC\nempresa.prueba@example.com\n1️⃣4️⃣8️⃣💰');
   chk(ze2.tipo === 'beneficiario' && ze2.pais === 'Zelle' && ze2.monto_usd === 148, 'Zelle: "148💰" solo en su renglon, sin decir Monto', '-> ' + JSON.stringify([ze2.pais, ze2.monto_usd]));
   const ze3 = entender('Zelle Jorge Prueba jprueba@example.com\n💵470');
   chk(ze3.monto_usd === 470, 'Zelle: el billete 💵 delante del numero tambien es dolar', '-> ' + JSON.stringify(ze3.monto_usd));
   const us = entender('prueba@example.com Miser TH3BCimZMs8NAmF3ipaEg4xmbCuHjnCUNV 2500$');
   chk(us.pais === 'USDT' && us.monto_usd === 2500 && us.datos.registros[0].datos.billetera, 'USDT: correo + billetera + 2500$', '-> ' + JSON.stringify([us.pais, us.monto_usd]));
-  const ec = entender('Banco Pichincha 2204190743 Monserrat Prueba CI 0401880687 monto: 15$');
+  const ec = entender('Banco Pichincha 2200000743 Carmen Prueba CI 0400000687 monto: 15$');
   chk(ec.tipo === 'beneficiario' && ec.pais === 'Ecuador' && ec.banco === 'Pichincha' && ec.monto_usd === 15, 'cuenta de Ecuador (no es un RST)', '-> ' + JSON.stringify([ec.tipo, ec.pais, ec.banco, ec.monto_usd]));
   const ec3 = entender('0990000001 Maria Prueba 2200000002 banco pichincha cuenta ahorro monto: 20$');
   chk(ec3.tipo === 'beneficiario' && ec3.pais === 'Ecuador' && ec3.monto_usd === 20, 'un telefono y "cuenta ahorro" con monto: es una cuenta, no un RST', '-> ' + JSON.stringify([ec3.tipo, ec3.pais]));
@@ -267,7 +267,7 @@ console.log('=== 8) Lo que escribimos nosotros no se toma por un pedido ===');
     chk(r.tipo === 'otro' && r.autor_rol === rol, 'nuestra cuenta escrita por ' + rol + ': otro', '-> ' + r.tipo);
   }
   chk(entender(nuestra).tipo === 'beneficiario', 'la misma cuenta escrita por el cliente SI es un beneficiario (el cliente la manda)');
-  // (15/12, caso Yexy) el cliente REENVIA nuestra "CUENTA AUTORIZADA" (la que le pasamos para que nos pague): no es un pedido a Ecuador
+  // (15/12, caso Yola) el cliente REENVIA nuestra "CUENTA AUTORIZADA" (la que le pasamos para que nos pague): no es un pedido a Ecuador
   const reenviada = 'Te paso la cuenta de Ecuador 👇\n*CUENTA AUTORIZADA USD*\n_Válida solo hoy, martes 15 de diciembre_\n🏦1) 2200000001\n*Coop JEP Ahorro*\nCedula: 0900000001\n*TITULAR EMPRESA*\nMOTIVO DE PAGO ES:\n*Contactanos al 0990000050*';
   const rr = entender(reenviada);
   chk(rr.tipo === 'otro' && rr.datos.cuenta_jk === true, 'nuestra "CUENTA AUTORIZADA" reenviada por el cliente: otro (no es pedido)', '-> ' + rr.tipo);
@@ -341,7 +341,7 @@ console.log('=== 10) La fila que sale ===');
   chk(r.texto.indexOf('Ana Prueba') !== -1, 'y el texto original');
   const largo = entender('x'.repeat(5000));
   chk(largo.texto.length === 3000, 'el texto se recorta a 3000 caracteres');
-  const nombres = [['Julio E PEDIDOS JK', 'Julio E'], ['Pedidos JESUS', 'JESUS'], ['Lizandro PEDIDOS JK/ KELVIN💸', 'Lizandro'], ['Kelvin pedidos - Mauro C', 'Mauro C']];
+  const nombres = [['Mario E PEDIDOS JK', 'Mario E'], ['Pedidos JONAS', 'JONAS'], ['Leandro PEDIDOS JK/ KELVIN💸', 'Leandro'], ['Kelvin pedidos - Marco C', 'Marco C']];
   for (const [g, esp] of nombres) {
     const x = entender('hola', {}, Object.assign({}, GRUPO, { nombre: g }));
     chk(x.cliente_nombre === esp, 'nombre del cliente desde "' + g + '"', '-> ' + x.cliente_nombre);
@@ -361,7 +361,7 @@ console.log('=== 11) Mensajes repetidos (dedupe) ===');
 }
 
 console.log('');
-console.log('=== 12) "$ 100" seguido de "Bs 102185" en la linea siguiente (Adrian Prudente, 30/11) ===');
+console.log('=== 12) "$ 100" seguido de "Bs 102185" en la linea siguiente (Andres Prueba, 30/11) ===');
 {
   const r1 = entender('*Banco Bnc*\n\nCliente Ejemplo\n01910000000000000001\nV-11111111\n\nPago Móvil 04240000001\n\n$ 100\nBs 102185');
   chk(r1.monto_usd === 100 && r1.monto_local === 102185 && r1.moneda === 'VES',
@@ -373,7 +373,7 @@ console.log('=== 12) "$ 100" seguido de "Bs 102185" en la linea siguiente (Adria
       '-> usd=' + r2.monto_usd + ' local=' + r2.monto_local + ' ' + r2.moneda);
 }
 
-console.log('=== 13) "Codig. 871984" con cedula de Guayas (09...) en BOLIVARES EFECTIVO (Yildreth, 11/12) ===');
+console.log('=== 13) "Codig. 871984" con cedula de Guayas (09...) en BOLIVARES EFECTIVO (Yesica, 11/12) ===');
 {
   // la cedula de Guayas empieza por 09 (parece un celular) y "Codig." no se reconocia: el RST quedaba como "otro" y no sumaba en el corte
   const BOL = { tipo: 'destino', nombre: 'BOLIVARES EFECTIVO', grupo_jid: '120363000000000555@g.us', operadora_whatsapp: '593990000003' };

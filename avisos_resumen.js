@@ -117,7 +117,7 @@ if (crudas.bot !== null){
     if (gastosC.length) L.push('Gastos anotados por los cobradores en esos días: ' + gastosC.length + ' por ' + usd(-suma(gastosC, montoRst)));
   }
   // (21/12, Kelvin: "yo solo le pedi los rst de hoy") por cobrar = los de los dias consultados. Los atrasados, solo si los piden.
-  // "Mayra Bet · GUAYAQUIL 500$" lo publico el bot y trae el cliente; "GUAYAQUIL 500$" lo pego alguien a mano en el grupo del banco.
+  // "Cliente Prueba · GUAYAQUIL 500$" lo publico el bot y trae el cliente; "GUAYAQUIL 500$" lo pego alguien a mano en el grupo del banco.
   const conCliente = v => /^.+ · /.test(String(v.resumen || ''));
   const duenio = v => {
     if (conCliente(v) || v.banco === 'cobros') return '';

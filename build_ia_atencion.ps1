@@ -747,7 +747,7 @@ function textoDelCliente(t){
 }
 
 // Si lo que escribio son NUESTRAS cuentas (de toda la hoja, activas o no), no es su cuenta
-// destino. Pasa cuando el cliente escribe "ya deposite en la 2205061301" o cita un Zelle nuestro.
+// destino. Pasa cuando el cliente escribe "ya deposite en la 2200000301" o cita un Zelle nuestro.
 function datosDe(t){
   const s = String(t || '').toLowerCase();
   const nums = s.replace(/([0-9])[ .-](?=[0-9])/g, '$1').match(/[0-9]{8,}/g) || [];

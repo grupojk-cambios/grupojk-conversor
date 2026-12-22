@@ -23,8 +23,8 @@ const CSV='https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv
 const tasas = await (await fetch(CSV+'&n='+Date.now())).text();
 
 // Hoja de cuentas simulada: una con el formato NUEVO y otra con el VIEJO
-const nueva = '*CUENTA AUTORIZADA USD*\n\n\u{1F3E6}1) 2205061301\n*Pichincha ahorro*\n0963893565\n*Dario Araujo*';
-const vieja = '\u{1F3E6}1) 55458142571\n*Bancolombia ahorro*\nC.I: 8536509\n*Enrique Rodriguez*';
+const nueva = '*CUENTA AUTORIZADA USD*\n\n\u{1F3E6}1) 2200000301\n*Pichincha ahorro*\n0960000565\n*Dario Prueba*';
+const vieja = '\u{1F3E6}1) 55400000571\n*Bancolombia ahorro*\nC.I: 8500009\n*Enrique Prueba*';
 const esc = s => '"' + s.replace(/"/g,'""') + '"';
 const cuentasCSV = [
   'Pais,Metodo,Disponible,Datos,Notas,Tipo',
@@ -55,7 +55,7 @@ const co = r.cuentas.find(c=>/colombia/i.test(c.Pais));
 ok(ec.Datos.split('\n')[0]==='*CUENTA AUTORIZADA USD*', 'formato nuevo: conserva el titulo con la moneda');
 ok(ec.Datos.split('\n')[1]==='_Válida solo hoy, martes 3 de noviembre_', 'formato nuevo: la fecha va debajo del titulo');
 ok(co.Datos.startsWith('*CUENTA AUTORIZADA*\n_Válida solo hoy, martes 3 de noviembre_'), 'formato viejo: se le antepone el encabezado');
-ok(co.Datos.includes('55458142571'), 'formato viejo: no se pierde nada');
+ok(co.Datos.includes('55400000571'), 'formato viejo: no se pierde nada');
 ok((ec.Datos.match(/CUENTA AUTORIZADA/g)||[]).length===1, 'el titulo NO se duplica');
 
 console.log('');

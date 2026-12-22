@@ -162,7 +162,7 @@ console.log('  --- resumen ---');
 console.log(viernes.resumen.split('\n').map(l => '  ' + l).join('\n'));
 
 // ===== Ruido: si se cuela un numero de FECHA o TELEFONO, hay que marcarlo fuerte =====
-// Solano manda "*MIERCOLES* 23/09/26" y Miguelacho "Pedidos +573219343265". Si la IA llegara a
+// Solano manda "*MIERCOLES* 23/09/26" y Miguelacho "Pedidos +573210000265". Si la IA llegara a
 // tomar uno de esos numeros como tasa, el bot tiene que gritarlo (la hoja tiene Peru ~3.3).
 console.log('');
 console.log('=== Ruido colado como tasa: lo marca? ===');

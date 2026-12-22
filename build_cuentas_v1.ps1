@@ -94,7 +94,7 @@ Que va en cada campo:
 - notas: banco + SOLO el primer nombre del titular. Ej: Bancolombia Enrique, Pichincha Dario.
 - numeroCuenta: SOLO el numero de la cuenta, tal cual aparece, sin puntos ni espacios de adorno.
 - banco: el banco y el tipo de cuenta como se escribe en el mensaje. Ej: Bancolombia ahorro, Pichincha ahorro.
-- identificacion: la cedula, C.I., CC, DNI, RUC o pasaporte CON su etiqueta si la trae. Ej: C.I: 8536509, Cedula: 25760445, Pasaporte 5181234067. Si en el mensaje el documento viene como un numero suelto sin etiqueta, ponlo igual, solo el numero. Si no hay, cadena vacia.
+- identificacion: la cedula, C.I., CC, DNI, RUC o pasaporte CON su etiqueta si la trae. Ej: C.I: 8500009, Cedula: 25000045, Pasaporte 5181234067. Si en el mensaje el documento viene como un numero suelto sin etiqueta, ponlo igual, solo el numero. Si no hay, cadena vacia.
 - titular: nombre completo de la persona.
 - extra: CUALQUIER otra linea del mensaje que no encaje en los campos de arriba, copiada TAL CUAL con sus saltos de linea. Ej: MOTIVO DE PAGO ES: ... , Codigo de Cuenta Interbancario: ... , Tipo de cuenta: ... . Si no sobra nada, cadena vacia.
 
@@ -153,7 +153,7 @@ if (!original || !pais || !metodo) {
     chatId, tipo, keyPendiente, error: true,
     resumen: String.fromCodePoint(9888) + ' No pude deducir ' + falta.join(' ni ') + '.\n\n'
       + 'Reenviame el mensaje agregando el banco, o escribelo asi:\n\n'
-      + '/mayor\n*CUENTA AUTORIZADA COP*\n\n1) 55458142571\n*Bancolombia ahorro*\nC.I: 8536509\n*Enrique Rodriguez*'
+      + '/mayor\n*CUENTA AUTORIZADA COP*\n\n1) 55400000571\n*Bancolombia ahorro*\nC.I: 8500009\n*Enrique Prueba*'
   }}];
 }
 
@@ -465,7 +465,7 @@ $nodes = @(
   [ordered]@{
     parameters = @{
       chatId = '={{ $json.chatId }}'
-      text   = "Usa /mayor o /detal seguido de los datos de la cuenta. Ejemplo:`n`n/mayor`n*CUENTA AUTORIZADA COP*`n`n1) 55458142571`n*Bancolombia ahorro*`nC.I: 8536509`n*Enrique Rodriguez*"
+      text   = "Usa /mayor o /detal seguido de los datos de la cuenta. Ejemplo:`n`n/mayor`n*CUENTA AUTORIZADA COP*`n`n1) 55400000571`n*Bancolombia ahorro*`nC.I: 8500009`n*Enrique Prueba*"
       additionalFields = @{ append_attribution = $false; parse_mode = 'Markdown' }
     }
     id = 'h1000000-0000-4000-9000-avisarayuda01'; name = 'Avisar Ayuda'; type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = @(800,580)
