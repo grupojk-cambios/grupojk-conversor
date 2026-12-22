@@ -403,7 +403,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /Ventas anotadas: 0/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
   // (21/12, visto en vivo) una entrega de efectivo salio como RST por cobrar: "COBROS ENTREGA -7000$"
   const cob = await res('¿Cuántos RST faltan por cobrar?', bot, conta);
-  chk(/RST POR COBRAR DE HOY: 2 por 720\.00\$/.test(cob) && /TOTAL RST [^:]*: 3 RST por 820\.00\$; cobrados 1 \(100\.00\$\), pendientes 2 \(720\.00\$\)/.test(cob) && !/7,?840/.test(cob) && /Gastos anotados por los cobradores[^:]*: 1 por 11\.00\$/.test(cob), 'RST por cobrar: sin contar entregas ni gastos de los cobradores', cob.slice(0, 1500));
+  chk(/RST POR COBRAR DE HOY: 2 por 720\.00\$/.test(cob) && /TOTAL RST [^:]*: 3 RST por 820\.00\$; cobrados 1 \(100\.00\$\), pendientes 2 \(720\.00\$\)/.test(cob) && !/7,?000/.test(cob) && /Gastos anotados por los cobradores[^:]*: 1 por 11\.00\$/.test(cob), 'RST por cobrar: sin contar entregas ni gastos de los cobradores', cob.slice(0, 1500));
   chk(!/CONTABILIDAD|OPERACION|NO SE PUDO LEER/.test(cob.slice(0, cob.indexOf('## LA EMPRESA'))), '   ...y no menciona lo que no se consultó', cob.slice(0, 1500));
   chk(!/ATRASADOS|PICHINCHA 70/.test(cob), '   ...y sin los de otros dias, que nadie pidio');
   chk(/RST ATRASADOS por cobrar [^:]*: 1 por 70\.00\$/.test(await res('¿Cuántos RST vencidos faltan por cobrar?', bot, conta)), '   ...si piden los vencidos, salen aparte');
