@@ -1623,7 +1623,8 @@ if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
     avisoMayor = JSON.stringify({ grupo_jid: gV ? gV.grupo_jid : '', grupo_nombre: gV ? gV.nombre : '', grupo_tipo: gV ? String(gV.tipo || '') : '',
       proveedor: gV ? gV.proveedor === true : false, fila_id: null, etapa: 'vigilante', texto: citadoA.slice(0, 500) });
   }
-  if (!avisoMayor && stzA.indexOf('3EB0') === 0 && !/^\s*forzar\b/i.test(texto)){
+  // (21/12) una PREGUNTA que cita al bot ("¿y ayer?") no es una enseñanza: se contesta mas abajo.
+  if (!avisoMayor && stzA.indexOf('3EB0') === 0 && !/^\s*forzar\b/i.test(texto) && !/\?\s*$/.test(texto)){
     const origenA = /ENSAYO \(registro|cliente nuevo|clientes nuevos/i.test(citadoA) ? 'registro' : 'general';
     avisoMayor = JSON.stringify({ grupo_jid: '', grupo_nombre: '', grupo_tipo: '', proveedor: false, fila_id: null, etapa: origenA, texto: citadoA.slice(0, 500) });
   }
@@ -1642,13 +1643,18 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   const audioC = mC.audioMessage || null;
   const tC = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   // (17/12) hasta 300 letras y con gentilicios, monedas y ciudades: "si te doy pesos colombianos para que me caigan 550$ en Merida..."
+  // (21/12) y cualquier PREGUNTA sobre Cambios JK (avisos_es_pregunta.js), tambien citando un mensaje.
+__ES_PREGUNTA__
+  const preguntaC = !!texto && esPreguntaJK(texto);
   const pideC = texto ? (texto.length <= 300 && (
     /\b(cuentas?|ctas?|tasas?|pizarra|cotiz\w*|cambio|cuanto\s+(?:son|es|sale|cuesta|dan|recib|debo|tengo|hay|llega|cae|caen|queda|quedan)|cuanto\s+(?:te|le|les|me|nos)\s+(?:doy|damos|cae|caen|llega|llegan|queda|quedan|sale|salen|dan)|a\s+como\s+(?:esta|va|pagan|sale)|(?:que|cual|cuanta)\s+cantidad|para\s+que\s+(?:me\s+|le\s+|les\s+|nos\s+)?(?:recib|lleg|caig)\w*|mayor|detal|vip|rst)\b/.test(tC)
     || /\b(ecuador|peru|colombia|venezuela|vzla|argentina|uruguay|chile|paraguay|brasil|brazil|bolivia|panama|nicaragua|honduras|guatemala|cuba|mexico|costa rica|dominicana|zelle|europa|euros?|usdt|billetera)\b/.test(tC)
     || /\b(ecuatorian|peruan|colombian|venezolan|argentin|chilen|brasilen|mexican)[oa]s?\b|\b(cop|soles|bolivares|efectivo|merida|caracas|maracaibo|valencia|barquisimeto|maracay)\b/.test(tC)
     || /^\s*(?:y\s+)?\$?\s*\d[\d.,]*\s*(?:\$|usd|bs|cop|pen|eur|k)?\s*\??\s*$/.test(tC)
   )) : !!audioC;
-  if (!ctxC.stanzaId && pideC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, 300), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
+  let citadoC = '';
+  try { const qC = ctxC.quotedMessage || {}; citadoC = String(qC.conversation || (qC.extendedTextMessage || {}).text || (qC.imageMessage || {}).caption || ''); } catch(e){}
+  if ((!ctxC.stanzaId && pideC) || preguntaC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====
@@ -1916,6 +1922,8 @@ $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS
 $soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
 $soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
+$esPreguntaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'avisos_es_pregunta.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd()
+$soloEstosCode = $soloEstosCode.Replace('__ES_PREGUNTA__', $esPreguntaJs)
 $soloEstosCode = $soloEstosCode.Replace('__CUENTAS_AVISOS__', $(if ($CUENTAS_ACTIVO) { 'true' } else { 'false' }))
 $GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)

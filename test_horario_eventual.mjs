@@ -54,7 +54,8 @@ console.log('=== 2) Apagado: manda el horario habitual ===');
 
 console.log('=== 3) El MISMO horario en todos los workflows ===');
 const NODOS = [['workflow_ia_atencion.json', 'Revisar Operacion'], ['workflow_debounce_admin.json', 'Prep Debounce'], ['workflow_mayor.json', 'Decidir Publicacion'],
-  ['workflow_mayor_alertas.json', 'Armar Alertas'], ['workflow_mayor_noche.json', 'Toca Abrir?'], ['workflow_liberar_noche.json', 'Toca Abrir?'], ['workflow_apertura_cierre.json', 'Logica Apertura/Cierre']];
+  ['workflow_mayor_alertas.json', 'Armar Alertas'], ['workflow_mayor_noche.json', 'Toca Abrir?'], ['workflow_liberar_noche.json', 'Toca Abrir?'], ['workflow_apertura_cierre.json', 'Logica Apertura/Cierre'],
+  ['workflow_avisos_cuentas.json', 'Entender Pedido']];
 for (const [f, n] of NODOS) chk(code(f, n).replace(/\r\n/g, '\n').includes(JS), f + ' / ' + n + ' lleva horario_jk.js tal cual (si falla: falta construir)');
 
 console.log('=== 4) Operaciones de la noche: solo al abrir ===');
