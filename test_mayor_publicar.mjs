@@ -2734,7 +2734,7 @@ console.log('=== RST CORREGIDO (Kelvin, 16/12, Julio E): mismo código con OTRO 
   chk(!r.envios.some(e => /lo anulamos/i.test(e.texto || '')), 'borrar despues el viejo que ya quedó anulado: no se le pregunta "¿Lo anulamos?"', '-> ' + JSON.stringify(r.envios.map(e => String(e.texto || '').slice(0, 60))));
 }
 
-console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12: "da un cierre muy raro") ===');
+console.log('=== CORTE Y CIERRE DE COBROS CON ENTREGAS: LO COBRADO Y EL NETO (Kelvin, 21/12: "Mostrar los dos y aceptar ambos") ===');
 {
   // El dia 21/12 completo (los montos son los reales; ids, telefonos y nombres inventados)
   const COB = { grupo_jid: '120363000000000990@g.us', nombre: '🪪COBROS💳', tipo: 'destino', activo: true, publicar: true };
@@ -2753,13 +2753,35 @@ console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12
 
   // 1) el corte de las 7:30 pm: la vista daba -9735.20$
   let p = correr('Corte', O({ corte: vista(5, -9735.2, 2), filasCobros: FILAS.concat(NOCHE) })), t = banco(p);
-  chk(/Total corte: 1404\.80\$ \(3 RST\)/.test(t) && /📦 Entregas \(aparte, no se restan\): 11140\$ \(2\)/.test(t) && !/-9735|Solo gastos|-11140/.test(t), 'corte de COBROS: 1404.80$ y las entregas aparte (antes -9735.20$)', '-> ' + JSON.stringify(t));
+  chk(/Total corte: 1404\.80\$ \(3 RST\)/.test(t) && /Total corte: 1404\.80\$[^\n]*\n📦 Entregas: -11140\$ \(2\)\nNeto después de entregas: -9735\.20\$$/.test(t) && !/no se restan|Solo gastos/.test(t), 'corte de COBROS: 1404.80$, las entregas y el neto -9735.20$', '-> ' + JSON.stringify(t));
   chk(p.envios.flatMap(e => e.cortes || []).some(c => c.total_usd === 1404.8 && c.n_rst === 3), '...el corte se cierra con 1404.80$', '-> ' + JSON.stringify(p.envios.map(e => e.cortes)));
-  chk((bot(p)[0] || {}).total === 1404.8, '...y esa es la suma que se compara con la del cobrador', '-> ' + JSON.stringify(bot(p)));
+  const eK = bot(p)[0] || {};
+  chk(eK.total === 1404.8 && eK.entregas === 11140, '...y guarda las dos cifras para compararlas con la del cobrador', '-> ' + JSON.stringify(eK));
+  // la suma que escribe el cobrador despues del corte (es = los cortes que anoto el bot, del mas viejo al mas nuevo)
+  const trasCorte = (txt, es) => {
+    const h = i => new Date((1795000000 + n + i) * 1000).toISOString();
+    const filas = es.map((e, i) => ({ id: 50 + i, mensaje_id: 'CK' + i, fecha_mensaje: h(i), autor_rol: 'otro', autor_numero: JC, tipo: 'otro', texto: 'Corte', datos: {} }));
+    return correr(txt, O({ hora: h(es.length + 1), recientes: filas, sinBanco: { cortesBot: es.map((e, i) => Object.assign({}, eK, e, { mensaje_id: 'CK' + i, t: Date.parse(h(i)), dia: h(i).slice(0, 10) })) } }));
+  };
+  const avisoDe = q => (q.envios.find(e => e.etapa === 'aviso') || {}).texto || '';
+  t = avisoDe(trasCorte('1,404.80$ ✅', [{}]));
+  chk(/^✅ El corte de [^\n]*COBROS[^\n]* CUADRA con LO COBRADO:/.test(t), '...escribe lo cobrado: cuadra y dice con cuál', '-> ' + JSON.stringify(t));
+  t = avisoDe(trasCorte('-9,735.20$ ✅', [{}]));
+  chk(/^✅ [^\n]* CUADRA con EL NETO/.test(t), '...escribe el neto (negativo): cuadra con el neto', '-> ' + JSON.stringify(t));
+  t = avisoDe(trasCorte('3,000$ ✅', [{ total: 5000, entregas: 2000 }]));
+  chk(/^✅ [^\n]* CUADRA con EL NETO/.test(t) && /cobrado: 5000\$/.test(t) && /neto después de entregas: 3000\$ \(entregas: -2000\$\)/.test(t), '...cobró 5000$, entregó 2000$ y escribe 3000$: cuadra con el neto', '-> ' + JSON.stringify(t));
+  t = avisoDe(trasCorte('3,100$ ✅', [{ total: 5000, entregas: 2000 }]));
+  chk(/^⚠️ [^\n]*NO CUADRA/.test(t) && /cobrado: 5000\$/.test(t) && /entregas: 3000\$/.test(t) && /Diferencia: 1900\$ con lo cobrado y 100\$ con el neto/.test(t), '...con ninguna de las dos: el aviso muestra las dos cifras', '-> ' + JSON.stringify(t));
+  t = avisoDe(trasCorte('3,000$ ✅', [{ total: 0, n: 0, entregas: 2000 }, { total: 5000, entregas: 2000 }]));
+  chk(/CUADRA con EL NETO/.test(t) && !/NO CUADRA/.test(t), '...dos cortes seguidos (el 1ro solo entregas): la entrega no se resta dos veces', '-> ' + JSON.stringify(t));
+  chk(!trasCorte('5,000$ ✅', [{ total: 5000, entregas: undefined }]).envios.length, 'sin entregas, si cuadra no se dice nada (como antes)');
+  t = avisoDe(trasCorte('5,100$ ✅', [{ total: 5000, entregas: undefined }]));
+  chk(/NO CUADRA:\n• Bot: 5000\$/.test(t) && !/neto/i.test(t), 'sin entregas, el aviso de diferencia es el de antes', '-> ' + JSON.stringify(t));
+  chk(!correr('-70$', O({})).envios.some(e => /CUADRA/.test(e.texto || '')), '"-70$" sin ✅ sigue siendo un gasto, no una suma');
 
   // 2) solo entregas (7:28 pm): no hay cobros, no se cierra, y el resumen igual sale (para "Menos entregas")
   p = correr('Corte', O({ corte: vista(2, -11140, 2), filasCobros: FILAS })); t = banco(p);
-  chk(/= 0\$: no hay cobros en este corte/.test(t) && /📦 Entregas[^\n]*11140\$ \(2\)/.test(t) && !p.envios.some(e => e.cortes) && p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$ y las entregas aparte, sin cerrar el corte', '-> ' + JSON.stringify(t));
+  chk(/= 0\$: no hay cobros en este corte/.test(t) && /📦 Entregas: -11140\$ \(2\)\nNeto después de entregas: -11140\$/.test(t) && !p.envios.some(e => e.cortes) && p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$ y las entregas aparte, sin cerrar el corte', '-> ' + JSON.stringify(t));
 
   // 3) con gastos: se ve cobrado, gastos y total
   p = correr('Corte', O({ corte: Object.assign(vista(2, 6311.85, 1), { ultimo_corte: null }), filasCobros: FILAS.slice(0, 2) })); t = banco(p);
@@ -2769,15 +2791,17 @@ console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12
   const CIERRE = { ultimo_corte: ULT, n_rst: 10, total_usd: -1923.35, detalle: { cortes: [{ n: 1, hora: '11:04', cobrador: 'Cobrador Uno', total: 6311.85, n_rst: 2 }, { n: 2, hora: '17:10', cobrador: 'Cobrador Uno', total: 1500, n_rst: 3 }],
     suma_cortes: 7811.85, sin_cortar_usd: -9735.2, sin_cortar_rst: 5, rst_dia_usd: -1923.35, rst_dia_n: 10, pendientes_n: 0, pendientes_usd: 0 } };
   p = correr('Cierre del día', O({ corte: CIERRE, filasCobros: FILAS.concat(NOCHE) })); t = banco(p);
-  chk(/\*Total COBROS hoy \(cobrado menos gastos\):\* \*9216\.65\$\*/.test(t) && /Cobrado: 9236\.65\$ \(7 RST\)/.test(t) && /Sin cortar aún:\* 1404\.80\$/.test(t) && /CUADRA EXACTO/.test(t) && /📦 Entregas[^\n]*11140\$ \(2\)/.test(t) && !/-1923/.test(t),
-      'cierre de COBROS: 9216.65$ y las entregas aparte (antes -1923.35$)', '-> ' + JSON.stringify(t));
+  chk(/\*Total COBROS hoy \(cobrado menos gastos\):\* \*9216\.65\$\*/.test(t) && /Cobrado: 9236\.65\$ \(7 RST\)/.test(t) && /Sin cortar aún:\* 1404\.80\$/.test(t) && /CUADRA EXACTO/.test(t) && /📦 Entregas: -11140\$ \(2\)\n\*Neto después de entregas:\* \*-1923\.35\$\*/.test(t),
+      'cierre de COBROS: 9216.65$, las entregas y el neto -1923.35$', '-> ' + JSON.stringify(t));
   const eC = bot(p)[0] || {};
   chk(eC.tipo === 'cierre' && eC.total === 9216.65, '...y la suma del bot es 9216.65$', '-> ' + JSON.stringify(eC));
   const hora = new Date((1795000000 + n) * 1000).toISOString();
   const marca = { id: 5, mensaje_id: eC.mensaje_id, fecha_mensaje: hora, autor_rol: 'otro', autor_numero: JC, tipo: 'otro', texto: 'Cierre del día', datos: {} };
   const suma = txt => correr(txt, O({ hora: new Date((1795000000 + n + 1) * 1000).toISOString(), recientes: [marca], sinBanco: { cortesBot: [Object.assign({}, eC, { t: Date.parse(hora) })] } }));
   p = suma('9,216.7$ ✅');
-  chk(p.pasa && cuadra(p), '...el cobrador escribe "9,216.7$ ✅": cuadra, no hay aviso', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  chk(p.pasa && cuadra(p) && /CUADRA con LO COBRADO/.test(avisoDe(p)), '...el cobrador escribe "9,216.7$ ✅": cuadra con lo cobrado', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
+  p = suma('-1,923.35$ ✅');
+  chk(p.pasa && cuadra(p) && /CUADRA con EL NETO/.test(avisoDe(p)), '...y si escribe el neto, cuadra con el neto', '-> ' + JSON.stringify(p.envios.map(e => e.texto)));
   p = suma('9,300$ ✅');
   chk(!cuadra(p), '...y si escribe otra cosa ("9,300$"), si avisa');
 
