@@ -103,7 +103,7 @@ if (crudas.bot !== null){
   if (habla(/\bclientes?\b/) && habla(/\b(cuales|quienes|lista|nombres|todos)\b/)) L.push('Lista: ' + clientes.map(g => g.nombre).join(', '));
 
   tit('RETIROS (RST) Y COBRADORES DEL MAYOR', 'rst');
-  // En la misma tabla el bot anota tambien los gastos ("COBROS -11$") y las entregas ("COBROS ENTREGA -7840$") de los cobradores:
+  // En la misma tabla el bot anota tambien los gastos ("COBROS -11$") y las entregas ("COBROS ENTREGA -7000$") de los cobradores:
   // NO son RST. Los gastos salen en su linea; las entregas, abajo, de su propia tabla.
   const montoRst = v => { const m = String(v.resumen || '').match(/(-?\d+(?:\.\d+)?)\s*\$/), x = m ? Number(m[1]) : 0; return Math.abs(x) <= 100000 ? x : 0; };
   const esEntrega = v => /^COBROS\s+ENTREGA\b/i.test(String(v.resumen || '')), esGasto = v => !esEntrega(v) && montoRst(v) < 0;

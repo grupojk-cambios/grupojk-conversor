@@ -4610,7 +4610,7 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 
-**Saldo disponible** (21/12): cuando una entrega de COBROS ("-7840$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
+**Saldo disponible** (21/12): cuando una entrega de COBROS ("-7000$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
 
 **Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow "Mayor: alertas de vencimiento" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.
 
@@ -5090,7 +5090,7 @@ $nodes = @(
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
   [ordered]@{
-    # (21/12) El cobrador escribio "-7840$ Entregado Juan" y le puso el ✅ a los 3 segundos, pero el bot tarda unos 8 en anotar el mensaje:
+    # (21/12) El cobrador escribio "-7000$ Entregado Juan" y le puso el ✅ a los 3 segundos, pero el bot tarda unos 8 en anotar el mensaje:
     # el ✅ no encontro la fila y quedo pendiente. Si no se anoto nada, se espera y se intenta UNA vez mas.
     parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.id }}'; value2 = '={{true}}' } ) } }
     id = 'c1d2e3f4-0082-4b00-8b00-mayor0000082'; name = '¿Cobro Anotado?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(576,1080)

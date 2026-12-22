@@ -366,7 +366,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   // --- el resumen: las sumas las hace el codigo ---
   const resumen = nodo(wf, 'Armar Resumen').parameters.jsCode;
   const bot = [{ k_grupos: 'g1', nombre: 'Juan Pérez', tipo: 'cliente', activo: true, forma_pago: 'rst' }, { k_grupos: 'g2', nombre: 'Prueba Dos', tipo: 'cliente', activo: true },
-    { k_saldos: 'g1', saldo_corrido: '-150.50' }, { k_saldos: 'g2', saldo_corrido: '-49.50' }, ...[['guayaquil', 'GUAYAQUIL 500$', 'pendiente'], ['guayaquil', 'GUAYAQUIL 220$', 'pendiente'], ['pichincha', 'PICHINCHA 100$', 'cobrado'], ['cobros', 'COBROS -11$ (-11$ / Monedas)', 'cobrado'], ['cobros', 'COBROS ENTREGA -7840$ (-7840$ Entregado X)', 'pendiente'], ['pichincha', 'PICHINCHA 70$', 'pendiente', '2026-12-19']]
+    { k_saldos: 'g1', saldo_corrido: '-150.50' }, { k_saldos: 'g2', saldo_corrido: '-49.50' }, ...[['guayaquil', 'GUAYAQUIL 500$', 'pendiente'], ['guayaquil', 'GUAYAQUIL 220$', 'pendiente'], ['pichincha', 'PICHINCHA 100$', 'cobrado'], ['cobros', 'COBROS -11$ (-11$ / Monedas)', 'cobrado'], ['cobros', 'COBROS ENTREGA -7000$ (-7000$ Entregado X)', 'pendiente'], ['pichincha', 'PICHINCHA 70$', 'pendiente', '2026-12-19']]
       .flatMap(([banco, resumen, cobro, viejo], i) => (viejo ? [] : ['k_rst']).concat(cobro === 'pendiente' ? 'k_rstpend' : []).map(k => ({ [k]: 'v' + i, banco, resumen, cobro, recibido_en: (viejo || '2026-12-21') + 'T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' })))];
   const conta = [{ k_mayor_cuentas: 'a1', name: 'EFECTIVO', currency: 'USD', current_balance: 100 }, { k_mayor_cuentas: 'a2', name: 'BANCO BS', currency: 'VES', current_balance: 5000 },
     { k_mayor_deudores: 'd1', client_name: 'JUAN PEREZ', current_debt: 80 }, { k_mayor_deudores: 'd2', client_name: 'OTRO', current_debt: 20 }, { k_mayor_deudores: 'd3', client_name: 'FAVOR', current_debt: -30 },
@@ -401,7 +401,7 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   chk(/Ventas: NO SE PUDO LEER/.test(cuerpo) && /Cierres y ganancia neta: NO SE PUDO LEER/.test(cuerpo) && !/\d\.\d\d\$|ningún día consultado|: 0/.test(cuerpo), 'si Supabase falla: "NO SE PUDO LEER", sin un solo cero', cuerpo);
   const parte = await res('ganancia de ayer', bot, conta, ['mayor_cierres']);
   chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /Ventas anotadas: 0/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
-  // (21/12, visto en vivo) una entrega de efectivo salio como RST por cobrar: "COBROS ENTREGA -7840$"
+  // (21/12, visto en vivo) una entrega de efectivo salio como RST por cobrar: "COBROS ENTREGA -7000$"
   const cob = await res('¿Cuántos RST faltan por cobrar?', bot, conta);
   chk(/RST POR COBRAR DE HOY: 2 por 720\.00\$/.test(cob) && /TOTAL RST [^:]*: 3 RST por 820\.00\$; cobrados 1 \(100\.00\$\), pendientes 2 \(720\.00\$\)/.test(cob) && !/7,?840/.test(cob) && /Gastos anotados por los cobradores[^:]*: 1 por 11\.00\$/.test(cob), 'RST por cobrar: sin contar entregas ni gastos de los cobradores', cob.slice(0, 1500));
   chk(!/CONTABILIDAD|OPERACION|NO SE PUDO LEER/.test(cob.slice(0, cob.indexOf('## LA EMPRESA'))), '   ...y no menciona lo que no se consultó', cob.slice(0, 1500));
