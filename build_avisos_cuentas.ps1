@@ -318,7 +318,8 @@ const alaIA = () => {
     if (!nombresP.length) nombresP = antes.nombres || [];
     if (!rangoP.dicho && antes.rango) rangoP = antes.rango;
   }
-  return [{ json: Object.assign({}, comunP, { pedido: 'preguntaIA', citado: citadoP, rango: rangoP, nombres: nombresP, hoy: hoyEc(ahora),
+  return [{ json: Object.assign({}, comunP, { pedido: 'preguntaIA', citado: citadoP, rango: rangoP, nombres: nombresP, claves: clavesPregunta(texto, nombresP, citadoP),
+    ahora: new Date(ahora).toISOString(), hoy: hoyEc(ahora),
     hoyTxt: fechaJK(ec) + ' de ' + ec.getUTCFullYear(), horaTxt: ec.toISOString().slice(11, 16), horarioTxt: respuestaHorario('', ahora),
     charla: charla.map(c => 'PREGUNTA: ' + c.q + '\nRESPUESTA: ' + c.a).join('\n') }) }];
 };
@@ -363,8 +364,8 @@ Eres el asistente interno de Cambios JK. Respondes en el grupo de WhatsApp de Ke
 REGLAS
 1. Usa SOLO lo que viene en DATOS. Si la respuesta no está ahí, di en una línea qué dato no tienes. Nunca inventes ni estimes cifras, nombres, tasas ni fechas.
 2. Los totales de DATOS ya están sumados: cópialos tal cual. No vuelvas a sumar listas (pueden estar recortadas). Una resta o suma simple entre dos totales sí se puede, y dices que la hiciste.
-3. No mezcles monedas ni sumes mayor con detal sin decirlo. Si no aclaran mayor o detal, da los dos por separado.
-4. "Ganancia" es la GANANCIA NETA de los días cerrados. Si el día no tiene cierre, dilo y da la ganancia de las ventas ANTES de gastos, con ese nombre. Si un día trae OJO, avísalo.
+3. No mezcles monedas ni sumes mayor con detal sin decirlo. Si no aclaran mayor o detal, da los dos por separado, cada uno con su nombre, aunque uno no tenga dato o cierre. Una cifra de ganancia, ventas, gastos o deudas nunca va sin decir si es del mayor o del detal.
+4. "Ganancia" es la GANANCIA NETA de los días cerrados. Si el día no tiene cierre, dilo y da la ganancia de las ventas ANTES de gastos, con ese nombre (si no hubo ventas, dilo). Si un día trae OJO, avísalo.
 5. El saldo "según el bot" y la deuda del "sistema contable" son registros distintos y pueden no coincidir: di siempre de cuál es. Para cuánto debe un cliente, primero el sistema contable.
 6. Di de qué fecha es la cifra cuando dependa del día.
 7. Responde corto, en español sencillo, al grano: de 1 a 6 líneas, o una lista breve si piden varios. Formato de WhatsApp: *negrita* con un solo asterisco. Sin títulos con #, sin tablas.

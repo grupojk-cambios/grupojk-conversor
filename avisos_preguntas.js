@@ -139,3 +139,26 @@ function nombresPregunta(texto){
   const may = (String(texto).match(/(?!^)(?<=[a-záéíóúñ,]\s+)[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ]{2,}/g) || []).map(sinTildesP);
   return w.filter(x => may.indexOf(x) !== -1).slice(0, 3);
 }
+// QUE LEER: si TODA la pregunta es de temas conocidos, solo esas consultas (cada una tarda medio segundo). Con una sola palabra que
+// no este aqui, null = se lee todo: mejor lento que incompleto.
+const contaP = (...k) => ['mayor', 'detal'].flatMap(m => k.map(x => m + '_' + x));
+const RETIROS_P = ['rst', 'rstpend', 'cobradores', 'cortes', 'entregas'];
+const GANANCIA_P = contaP('reportes', 'cierres', 'ventas', 'cripto', 'movimientos', 'cuentas');
+const TEMAS_P = [
+  [/^(?:rst|rsts|retiros?|cobrador(?:es)?|cortes?|entregas?|entregaron)$/, RETIROS_P],
+  [/^(?:ganancias?|ganamos|ganado|utilidad|cierres?)$/, GANANCIA_P],
+  [/^(?:gastos?|gastamos|gastado|nominas?|sueldos?)$/, GANANCIA_P.concat(contaP('servicios', 'nomina', 'fijos', 'empleados'))],
+];
+const SUELTAS_P = new Set(('a al y o e ni de del el la los las en por para que cual cuales cuanto cuanta cuantos cuantas es son fue fueron era hay hubo hubieron hoy ayer antier anteayer dia dias semana mes pasado pasada este esta '
+  + 'ultimo ultimos ultima neta neto total mayor detal dame dime pasame me un una favor porfa bot jk cambios nos se tenemos tuvimos hicimos fue '
+  + 'falta faltan cobrar cobrado cobrados cobraron cobro pendiente pendientes quedan queda efectivo ' + MESES_P.join(' ') + ' ' + DIAS_P.join(' ')).split(' '));
+function clavesPregunta(texto, nombres, citado){
+  if (citado || (nombres && nombres.length)) return null;
+  const claves = new Set();
+  for (const w of palabrasP(texto).trim().split(' ')){
+    const tema = TEMAS_P.find(x => x[0].test(w));
+    if (tema) tema[1].forEach(k => claves.add(k));
+    else if (!SUELTAS_P.has(w) && !/^[\d/]+$/.test(w)) return null;
+  }
+  return claves.size ? [...claves] : null;
+}

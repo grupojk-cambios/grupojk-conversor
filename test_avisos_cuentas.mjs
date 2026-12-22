@@ -365,7 +365,8 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   // --- el resumen: las sumas las hace el codigo ---
   const resumen = nodo(wf, 'Armar Resumen').parameters.jsCode;
   const bot = [{ k_grupos: 'g1', nombre: 'Juan Pérez', tipo: 'cliente', activo: true, forma_pago: 'rst' }, { k_grupos: 'g2', nombre: 'Prueba Dos', tipo: 'cliente', activo: true },
-    { k_saldos: 'g1', saldo_corrido: '-150.50' }, { k_saldos: 'g2', saldo_corrido: '-49.50' }, { k_bancos: 'pichincha', dia: '2026-12-21', rst: 3, monto_total: '300', cobrados: 2, monto_cobrado: '200', pendientes: 1, monto_pendiente: '100', con_problema: 0 }];
+    { k_saldos: 'g1', saldo_corrido: '-150.50' }, { k_saldos: 'g2', saldo_corrido: '-49.50' }, ...[['guayaquil', 'GUAYAQUIL 500$', 'pendiente'], ['guayaquil', 'GUAYAQUIL 220$', 'pendiente'], ['pichincha', 'PICHINCHA 100$', 'cobrado'], ['cobros', 'COBROS -11$ (-11$ / Monedas)', 'cobrado'], ['cobros', 'COBROS ENTREGA -7840$ (-7840$ Entregado X)', 'pendiente']]
+      .flatMap(([banco, resumen, cobro], i) => ['k_rst'].concat(cobro === 'pendiente' ? 'k_rstpend' : []).map(k => ({ [k]: 'v' + i, banco, resumen, cobro, recibido_en: '2026-12-21T18:00:00Z', vence_en: '2026-12-23T01:00:00Z' })))];
   const conta = [{ k_mayor_cuentas: 'a1', name: 'EFECTIVO', currency: 'USD', current_balance: 100 }, { k_mayor_cuentas: 'a2', name: 'BANCO BS', currency: 'VES', current_balance: 5000 },
     { k_mayor_deudores: 'd1', client_name: 'JUAN PEREZ', current_debt: 80 }, { k_mayor_deudores: 'd2', client_name: 'OTRO', current_debt: 20 }, { k_mayor_deudores: 'd3', client_name: 'FAVOR', current_debt: -30 },
     { k_mayor_movimientos: 'm1', date: '2026-12-21', type: 'egreso', category: 'GASTOS', amount: 40, account_id: 'a2', notes: '[MON:USD|USD:40]' },
@@ -389,16 +390,24 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   chk(d.includes('2 clientes deben en total 200.00$') && d.includes('Saldo corrido según el bot de Juan Pérez: DEBE 150.50$') && d.includes('JUAN PEREZ DEBE 80.00$'), 'saldo de un cliente: el del bot y el contable, cada uno con su nombre');
   chk(d.includes('2 clientes deben 100.00$; 1 con saldo a favor 30.00$; NETO por cobrar 70.00$'), 'por cobrar: deben, a favor y neto');
   chk(d.includes('GASTOS en dólares: 41.25$') && d.includes('100.00 USD; 5,000.00 VES'), 'gastos en dólares (no mezcla monedas, sin DINERO APARTE) y saldos por moneda');
-  chk(/Ningún día consultado tiene cierre.*Último cierre: 2026-12-20: ganancia neta 12\.50\$/.test(d), 'un día sin cierre lo dice y da el último');
+  chk(/El MAYOR no tiene cierre hecho en ningún día consultado.*Último cierre: 2026-12-20: ganancia neta 12\.50\$/.test(d), 'un día sin cierre lo dice y da el último');
   const ayer = await res('ganancia de ayer', bot, conta);
-  chk(/OJO: las ventas de ese día cambiaron/.test(ayer), 'si corrigieron ventas después del cierre: lo avisa');
+  chk(/OJO: las ventas de ese día cambiaron/.test(ayer) && /GANANCIA NETA del MAYOR en los días cerrados \(1\): 12\.50\$/.test(ayer) && /El DETAL no tiene cierre hecho/.test(ayer), 'ganancia: dice de cuál es (mayor o detal) y, si corrigieron ventas después del cierre, lo avisa', ayer.slice(0, 1500));
   const sin = await res('ganancia de ayer', bot);
   chk(/todavía NO está conectado/.test(sin), 'sin la credencial de contabilidad: lo dice (no inventa)');
   const err = await res('ganancia de ayer', bot, conta, ['todas']);
   const cuerpo = err.slice(0, err.indexOf('## LA EMPRESA'));
-  chk(/Ventas: NO SE PUDO LEER/.test(cuerpo) && /Cierres y ganancia neta: NO SE PUDO LEER/.test(cuerpo) && !/\d\.\d\d\$|Ningún día consultado|: 0/.test(cuerpo), 'si Supabase falla: "NO SE PUDO LEER", sin un solo cero', cuerpo);
+  chk(/Ventas: NO SE PUDO LEER/.test(cuerpo) && /Cierres y ganancia neta: NO SE PUDO LEER/.test(cuerpo) && !/\d\.\d\d\$|ningún día consultado|: 0/.test(cuerpo), 'si Supabase falla: "NO SE PUDO LEER", sin un solo cero', cuerpo);
   const parte = await res('ganancia de ayer', bot, conta, ['mayor_cierres']);
-  chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /POR COBRAR \(ahora\): 2 clientes/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
+  chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /Ventas anotadas: 0/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
+  // (21/12, visto en vivo) una entrega de efectivo salio como RST por cobrar: "COBROS ENTREGA -7840$"
+  const cob = await res('¿Cuántos RST faltan por cobrar?', bot, conta);
+  chk(/POR COBRAR AHORA [^:]*: 2 por 720\.00\$/.test(cob) && /TOTAL RST [^:]*: 3 RST por 820\.00\$; cobrados 1 \(100\.00\$\), pendientes 2 \(720\.00\$\)/.test(cob) && !/7,?840/.test(cob) && /Gastos anotados por los cobradores[^:]*: 1 por 11\.00\$/.test(cob), 'RST por cobrar: sin contar entregas ni gastos de los cobradores', cob.slice(0, 1500));
+  chk(!/CONTABILIDAD|OPERACION|NO SE PUDO LEER/.test(cob.slice(0, cob.indexOf('## LA EMPRESA'))), '   ...y no menciona lo que no se consultó', cob.slice(0, 1500));
+  for (const [t, n] of [['Y cuantos rst faltan por cobrar?', 6], ['Cual es la ganancia de ayer?', 13], ['¿cuánto debe Juan Pérez?', 0], ['cuanto falta por cobrar?', 0], ['resumen de ayer', 0], ['ganancia de ayer y deudores', 0]]){
+    const e1 = await ent(t), cuantas = leer1('bot', e1, []).length + leer1('contabilidad', e1, []).length;
+    chk(n ? cuantas === n : e1.claves === null && cuantas >= 42, '"' + t + '" -> ' + (n || 'todas las') + ' consultas', cuantas);
+  }
   const vacio = await res('ganancia de ayer', [], []);
   chk(/Ventas anotadas: 0/.test(vacio) && !/NO SE PUDO LEER/.test(vacio), '   ...y una tabla vacia SI es cero');
   const seg = await ent('Ni mayor ni detal?', {}, { charlaJK: [{ ts: ahora - 60000, q: 'ganancia de ayer', a: 'x', nombres: [], rango: { desde: '2026-12-20', hasta: '2026-12-20', dicho: true } }] });

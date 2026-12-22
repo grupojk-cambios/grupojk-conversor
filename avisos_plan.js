@@ -18,8 +18,8 @@ if (BASE === 'bot'){
     q('diario', 'saldo_mayor_diario', 'grupo_jid', 'cliente_nombre,dia,pagado,pedido,ajustes', dia('dia') + '&order=dia.asc'),
     q('opmayor', 'transacciones_mayor_por_whatsapp', 'id', 'creado,cliente_nombre,tipo,pais,banco,monto_usd,estado', ts('creado') + '&tipo=in.(beneficiario,rst,rct,mixto)&order=id.asc'),
     q('opdetal', 'transacciones_detal_por_whatsapp', 'id', 'creado,nombre_cliente,estado,monto_deposito,banco_origen,publicado_en,enviada_en', ts('creado') + '&order=id.asc'),
-    q('bancos', 'caja_bancos_diario', 'banco', 'dia,rst,monto_total,cobrados,monto_cobrado,pendientes,monto_pendiente,con_problema', dia('dia') + '&order=dia.asc,banco.asc'),
     q('rst', 'vigilancia_rst_mayor', 'id', 'banco,resumen,recibido_en,vence_en,cobro,cobrado_por_nombre', ts('recibido_en') + '&order=id.asc'),
+    q('rstpend', 'vigilancia_rst_mayor', 'id', 'banco,resumen,recibido_en,vence_en,cobro', 'cobro=eq.pendiente&recibido_en=gte.' + masD(p.hoy, -7) + 'T05:00:00Z&order=vence_en.asc'),
     q('cobradores', 'caja_cobradores', 'cobrador', 'cobrador_nombre,rst_cobrados,cobrado,entregado,debe_entregar,ultimo_corte', 'order=debe_entregar.desc'),
     q('cortes', 'cortes_cobradores', 'id', 'hasta,cobrador_nombre,n_rst,total_usd', ts('hasta') + '&order=hasta.asc'),
     q('entregas', 'entregas_cobradores', 'id', 'fecha,cobrador_nombre,monto_usd,nota', ts('fecha') + '&order=fecha.asc'),
@@ -50,4 +50,6 @@ if (BASE === 'bot'){
     q(m + '_buscaventas', m + '_ventas_regionales', 'id', 'date,client_name,currency,amount_ves,total_to_pay,net_profit', 'date=gte.' + hace30 + suyo('client_name') + '&order=date.desc'),
     q(m + '_buscaabonos', m + '_abonos_deudores', 'id', 'date,client_name,amount', 'date=gte.' + hace30 + suyo('client_name') + '&order=date.desc'));
 }
-return plan;
+// Una pregunta de un solo tema lee solo lo suyo (contesta en segundos). Siempre queda al menos una: sin items, n8n corta el camino.
+const suyas = p.claves ? plan.filter(x => p.claves.includes(x.json.clave)) : plan;
+return suyas.length ? suyas : plan.slice(0, 1);
