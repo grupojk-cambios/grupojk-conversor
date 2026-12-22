@@ -3,13 +3,13 @@
 const p = $('Entender Pedido').first().json;
 const r = p.rango;
 const filas = nodo => { try { return $(nodo).all().map(i => i.json || {}); } catch(e){ return null; } };   // null = ese nodo no corrio
-const crudas = { bot: filas('Datos del Bot'), conta: filas('Datos de Contabilidad') };
-const T = {};
-let fallaBot = false, fallaConta = false;
-for (const cual of ['bot', 'conta']) for (const f of (crudas[cual] || [])){
-  const k = Object.keys(f).find(x => x.startsWith('k_'));
-  if (k) (T[k.slice(2)] = T[k.slice(2)] || []).push(Object.assign({ _id: f[k] }, f));
-  else if (f.error || f.message){ if (cual === 'bot') fallaBot = true; else fallaConta = true; }
+const crudas = { bot: filas('Filas del Bot'), conta: filas('Filas de Contabilidad') };
+// Cada item es UNA consulta ya anotada: { clave, ok, filas }. Lo que no llego con ok=true NO se leyo: jamas se cuenta como cero.
+const T = {}, LEIDAS = new Set();
+for (const cual of ['bot', 'conta']) for (const c of (crudas[cual] || [])){
+  if (!c.clave || c.ok !== true) continue;
+  LEIDAS.add(c.clave);
+  T[c.clave] = (c.filas || []).map(f => Object.assign({ _id: f['k_' + c.clave] }, f));
 }
 const de = k => T[k] || [];
 const n2 = v => (Math.round((Number(v) || 0) * 100) / 100);
@@ -31,12 +31,12 @@ const variosDias = r.desde !== r.hasta;
 const L = [];
 const tit = s => L.push('', '## ' + s);
 const lista = (l, max, f) => { l.slice(0, max).forEach(x => L.push('- ' + f(x))); if (l.length > max) L.push('- (y ' + (l.length - max) + ' más que no se muestran; los totales SÍ los incluyen)'); };
+const leido = (que, ...claves) => { if (claves.every(k => LEIDAS.has(k))) return true; L.push(que + ': NO SE PUDO LEER (no es cero: no hay dato).'); return false; };
 const porDia = (l, fDia, fTxt) => { if (variosDias) for (const [d, x] of Object.entries(agrupar(l, fDia)).sort()) L.push('- ' + d + ': ' + fTxt(x)); };
 
 L.push('HOY es ' + p.hoyTxt + ', hora ' + p.horaTxt + ' de Ecuador.');
 L.push('DIAS CONSULTADOS: ' + (variosDias ? 'del ' + r.desde + ' al ' + r.hasta : r.desde + (r.desde === p.hoy ? ' (hoy, el día no ha terminado)' : ''))
   + (r.dicho ? '' : '. La pregunta no dijo fecha: se usó HOY para lo que es por día.') + (r.recortado ? ' OJO: pidieron más tiempo, solo se consultan 2 meses.' : ''));
-if (crudas.bot === null || fallaBot) L.push('AVISO: una parte de los datos del bot (operación) NO se pudo leer: puede faltar información.');
 
 const nombreGrupo = {}; de('grupos').forEach(g => { nombreGrupo[g._id] = g.nombre; });
 const clientes = de('grupos').filter(g => g.tipo === 'cliente' && g.activo !== false);
@@ -67,33 +67,46 @@ if (nombres.length){
     const nom = de(m + '_nomina').filter(e => esDe(e.employee_name)); if (nom.length) S.push(M + 'pagos de nómina en esos días: ' + usd(suma(nom, x => x.amount_usd)) + ' en ' + nom.length + ' pagos');
   }
   tit('LO QUE HAY SOBRE "' + (p.nombres || []).join(' ') + '"');
-  if (S.length) lista(S, 60, x => x); else L.push('Ningún cliente, cuenta ni empleado coincide con esa palabra (si era un nombre, no aparece en los datos).');
+  const buscadas = ['grupos', 'saldos', 'diario', 'busca', 'buscadetal', 'buscarst', 'cobradores'].concat(crudas.conta === null ? [] : ['mayor', 'detal'].flatMap(m => ['_deudores', '_proveedores', '_cuentas', '_buscaventas', '_buscaabonos', '_empleados', '_nomina'].map(k => m + k)));
+  if (S.length) lista(S, 60, x => x);
+  const sinLeer = buscadas.filter(k => !LEIDAS.has(k));
+  if (sinLeer.length) L.push('Parte de los datos sobre esto NO SE PUDO LEER (' + sinLeer.join(', ') + '): puede faltar información.');
+  else if (!S.length) L.push('Nada coincide con esa palabra. Si era un nombre, no aparece en los datos; si parece un error al escribir u otra palabra, no la menciones.');
 }
 
 // ---------- operacion (bot) ----------
 if (crudas.bot !== null){
   tit('OPERACION MAYOR (lo que registró el bot en WhatsApp)');
   const om = de('opmayor'), di = de('diario');
+  if (leido('Pedidos y retiros del mayor', 'opmayor')){
   L.push('Pedidos y retiros: ' + om.length + '. ' + Object.entries(agrupar(om, x => x.tipo)).map(([k, x]) => k + ' ' + x.length).join(', '));
   if (om.length){
     L.push('Por estado: ' + Object.entries(agrupar(om, x => x.estado)).map(([k, x]) => k + ' ' + x.length).join(', '));
     L.push('Por país o banco: ' + Object.entries(agrupar(om, x => x.pais || x.banco || 'sin dato')).sort((a, b) => b[1].length - a[1].length).slice(0, 15).map(([k, x]) => k + ' ' + x.length).join(', '));
   }
   porDia(om, x => diaEc(x.creado), x => x.length + ' pedidos y retiros');
+  }
+  if (leido('Dinero anotado de clientes del mayor', 'diario')){
   L.push('Dinero anotado de clientes: pagaron ' + usd(suma(di, x => x.pagado)) + ', pidieron ' + usd(suma(di, x => x.pedido)));
   porDia(di, x => x.dia, x => 'pagaron ' + usd(suma(x, y => y.pagado)) + ', pidieron ' + usd(suma(x, y => y.pedido)));
   const tops = Object.entries(agrupar(di, x => nombreGrupo[x._id] || x.cliente_nombre || '?')).map(([k, x]) => [k, suma(x, y => y.pedido), suma(x, y => y.pagado)]).sort((a, b) => b[1] - a[1]);
   if (tops.length){ L.push('Clientes que más pidieron en esos días:'); lista(tops, 15, x => x[0] + ': pidió ' + usd(x[1]) + ', pagó ' + usd(x[2])); }
+  }
   const deben = de('saldos').filter(s => Number(s.saldo_corrido) < -0.5), favor = de('saldos').filter(s => Number(s.saldo_corrido) > 0.5);
+  if (leido('Saldos según el bot', 'saldos')){
   L.push('SALDOS SEGUN EL BOT (ahora): ' + deben.length + ' clientes deben en total ' + usd(-suma(deben, x => x.saldo_corrido)) + '; ' + favor.length + ' tienen a favor ' + usd(suma(favor, x => x.saldo_corrido)));
   if (habla(/\b(sald|deb|deud|fiad|favor|cobrar)/)) lista(deben, 40, x => (nombreGrupo[x._id] || x._id) + ' debe ' + usd(-x.saldo_corrido));
-  L.push('Clientes activos del mayor: ' + clientes.length + '. Con fiado permitido: ' + (clientes.filter(g => g.permite_fiado).map(g => g.nombre).join(', ') || 'ninguno'));
+  }
+  if (leido('Lista de clientes del mayor', 'grupos')) L.push('Clientes activos del mayor: ' + clientes.length + '. Con fiado permitido: ' + (clientes.filter(g => g.permite_fiado).map(g => g.nombre).join(', ') || 'ninguno'));
   if (habla(/\bclientes?\b/) && habla(/\b(cuales|quienes|lista|nombres|todos)\b/)) L.push('Lista: ' + clientes.map(g => g.nombre).join(', '));
 
   tit('RETIROS (RST) Y COBRADORES');
   const ba = de('bancos');
+  if (leido('RST por banco', 'bancos')){
   for (const [b, x] of Object.entries(agrupar(ba, y => y._id))) L.push('- ' + b + ': ' + suma(x, y => y.rst) + ' RST por ' + usd(suma(x, y => y.monto_total)) + '; cobrados ' + suma(x, y => y.cobrados) + ' (' + usd(suma(x, y => y.monto_cobrado)) + '), pendientes ' + suma(x, y => y.pendientes) + ' (' + usd(suma(x, y => y.monto_pendiente)) + '), con problema ' + suma(x, y => y.con_problema));
   L.push('TOTAL RST: ' + suma(ba, y => y.rst) + ' por ' + usd(suma(ba, y => y.monto_total)) + '; cobrados ' + usd(suma(ba, y => y.monto_cobrado)) + ', pendientes ' + usd(suma(ba, y => y.monto_pendiente)));
+  }
+  leido('Lista de RST pendientes', 'rst'); leido('Caja de los cobradores', 'cobradores'); leido('Cortes', 'cortes'); leido('Entregas de efectivo', 'entregas');
   const pend = de('rst').filter(v => v.cobro === 'pendiente');
   if (pend.length){ L.push('RST pendientes de esos días:'); lista(pend, 25, v => limpio(v.resumen) + ' (vence ' + horaEc(v.vence_en) + ')'); }
   if (de('cobradores').length){ L.push('Caja de cada cobrador (acumulado hasta ahora):'); lista(de('cobradores'), 20, c => (c.cobrador_nombre || 'sin nombre') + ': cobrado ' + usd(c.cobrado) + ', entregado ' + usd(c.entregado) + ', le falta entregar ' + usd(c.debe_entregar)); }
@@ -102,11 +115,13 @@ if (crudas.bot !== null){
 
   tit('OPERACION DETAL (lo que registró el bot en WhatsApp)');
   const od = de('opdetal');
+  if (leido('Operaciones de detal', 'opdetal')){
   L.push('Operaciones: ' + od.length + '. ' + Object.entries(agrupar(od, x => x.estado)).map(([k, x]) => k + ' ' + x.length + ' (' + usd(suma(x, y => y.monto_deposito)) + ')').join(', '));
   porDia(od, x => diaEc(x.creado), x => x.length + ' operaciones, enviadas ' + x.filter(y => y.estado === 'enviada').length + ' por ' + usd(suma(x.filter(y => y.estado === 'enviada'), y => y.monto_deposito)));
   const abiertas = od.filter(x => ['pendiente', 'en_espera', 'en_proceso'].indexOf(x.estado) !== -1);
   if (abiertas.length){ L.push('Sin terminar:'); lista(abiertas.slice(-25), 25, x => horaEc(x.creado) + ' ' + limpio(x.nombre_cliente) + ' ' + usd(x.monto_deposito) + ' ' + x.estado); }
-  L.push('Clientes de detal registrados en el bot: ' + de('clientesdetal').length);
+  }
+  if (leido('Clientes de detal', 'clientesdetal')) L.push('Clientes de detal registrados en el bot: ' + de('clientesdetal').length);
 
   if (habla(/\b(tasas?|cambio|precio|subi|baj|colombia|peru|venezuela|chile|argentina|brasil)/) && de('tasas').length){
     tit('ULTIMAS TASAS ANOTADAS (historial, 14 días)');
@@ -120,11 +135,9 @@ if (crudas.bot !== null){
 // ---------- contabilidad ----------
 if (crudas.conta === null) { tit('CONTABILIDAD'); L.push('El sistema contable todavía NO está conectado a este bot: no hay datos de ganancias, gastos, sueldos ni cuentas. Si preguntan por eso, dilo así.'); }
 else {
-  if (fallaConta) { tit('CONTABILIDAD'); L.push('AVISO: una parte del sistema contable NO se pudo leer. Dilo si la respuesta depende de eso.'); }
   for (const m of ['mayor', 'detal']){
-    const g = k => de(m + '_' + k), enRango = x => x.date >= r.desde && x.date <= r.hasta;
+    const g = k => de(m + '_' + k), enRango = x => x.date >= r.desde && x.date <= r.hasta, hay = (que, ...k) => leido(que, ...k.map(x => m + '_' + x));
     tit('CONTABILIDAD ' + m.toUpperCase() + ' (sistema contable)');
-    if (!g('cuentas').length){ L.push('No llegaron las cuentas: sin datos de contabilidad de ' + m + '.'); continue; }
     // El reporte de un dia puede repetirse: vale el ultimo. Si ese dia solo hay cierre, vale el cierre.
     const cerrados = {};
     g('cierres').forEach(c => { cerrados[c.date] = { neta: Number(c.net_profit_day), porCobrar: c.total_debtors_usd }; });
@@ -132,19 +145,22 @@ else {
     // Si despues del cierre corrigieron o borraron ventas, la ganancia del cierre ya no es la buena: se avisa.
     const cambio = (d, c) => {
       const x = g('ventas').filter(y => y.date === d), ahora = suma(x, y => y.net_profit);
-      return c.det && enRango({ date: d }) && Math.abs(ahora - Number(c.det.regionales || 0)) > 1 ? ' OJO: las ventas de ese día cambiaron después del cierre; hoy suman ganancia de ' + usd(ahora) + ' antes de gastos, así que la neta del cierre no es confiable' : '';
+      return c.det && enRango({ date: d }) && LEIDAS.has(m + '_ventas') && Math.abs(ahora - Number(c.det.regionales || 0)) > 1 ? ' OJO: las ventas de ese día cambiaron después del cierre; hoy suman ganancia de ' + usd(ahora) + ' antes de gastos, así que la neta del cierre no es confiable' : '';
     };
     const txtCierre = (d, c) => d + ': ganancia neta ' + usd(c.neta) + (c.det ? ' (ventas ' + usd(c.det.regionales) + ', cripto ' + usd(c.det.cripto) + ', remesas ' + usd(c.det.remesas) + ', ingresos extra ' + usd(c.det.ingresos_extra) + ', gastos -' + usd(c.det.gastos) + ')' : '') + (c.cuadra === false ? ' NO CUADRÓ' : '') + cambio(d, c);
     const dias = Object.keys(cerrados).sort(), dr = dias.filter(d => d >= r.desde && d <= r.hasta);
-    if (dr.length){
+    if (!hay('Cierres y ganancia neta', 'cierres', 'reportes')) { /* ya quedo dicho */ }
+    else if (dr.length){
       L.push('GANANCIA NETA de los días cerrados (' + dr.length + '): ' + usd(suma(dr, d => cerrados[d].neta)));
       lista(dr, 62, d => txtCierre(d, cerrados[d]));
     } else L.push('Ningún día consultado tiene cierre hecho todavía.' + (dias.length ? ' Último cierre: ' + txtCierre(dias[dias.length - 1], cerrados[dias[dias.length - 1]]) : ''));
     const v = g('ventas').filter(enRango), cr = g('cripto').filter(enRango);
+    if (hay('Ventas', 'ventas')){
     L.push('Ventas anotadas: ' + v.length + ' por ' + usd(suma(v, x => x.total_to_pay)) + ', ganancia de esas ventas ANTES de gastos ' + usd(suma(v, x => x.net_profit)));
     for (const [mon, x] of Object.entries(agrupar(v, y => y.currency))) L.push('- en ' + mon + ': ' + x.length + ' ventas por ' + usd(suma(x, y => y.total_to_pay)) + ', ganancia ' + usd(suma(x, y => y.net_profit)));
     porDia(v, x => x.date, x => x.length + ' ventas por ' + usd(suma(x, y => y.total_to_pay)) + ', ganancia antes de gastos ' + usd(suma(x, y => y.net_profit)));
-    if (cr.length) L.push('Ventas de cripto/dólar: ' + cr.length + ', ganancia ' + usd(suma(cr, x => x.net_profit)));
+    }
+    if (hay('Ventas de cripto', 'cripto') && cr.length) L.push('Ventas de cripto/dólar: ' + cr.length + ', ganancia ' + usd(suma(cr, x => x.net_profit)));
     if (v.length && habla(/\b(client|quien|mejor|mas)/)){ L.push('Clientes con más ventas:'); lista(Object.entries(agrupar(v, x => limpio(x.client_name))).map(([k, x]) => [k, x.length, suma(x, y => y.total_to_pay), suma(x, y => y.net_profit)]).sort((a, b) => b[2] - a[2]), 12, x => x[0] + ': ' + x[1] + ' ventas, ' + usd(x[2]) + ', ganancia ' + usd(x[3])); }
     // Gastos e ingresos: el sistema contable anota en la nota la moneda y su valor en dolares: "[MON:VES|USD:0.46]".
     // Sin esa marca solo se toma como dolares si la cuenta es en dolares; lo demas se dice aparte (no se mezclan monedas).
@@ -153,26 +169,32 @@ else {
       const k = String(x.notes || '').match(/\[MON:([A-Z]+)\|USD:(-?[\d.]+)\]/), mon = k ? k[1] : monedaDe[x.account_id];
       return Object.assign({}, x, { mon: mon || '?', enUsd: k ? Number(k[2]) : (mon === 'USD' || mon === 'USDT' ? Number(x.amount) : null) });
     });
-    if (mv.length){
+    if (!hay('Gastos e ingresos', 'movimientos', 'cuentas')) { /* ya quedo dicho */ }
+    else if (mv.length){
       const real = mv.filter(x => x.category !== 'DINERO APARTE'), sinUsd = mv.filter(x => x.enUsd === null);
       L.push('GASTOS en dólares: ' + usd(suma(real.filter(x => x.type === 'egreso'), x => x.enUsd)) + '; INGRESOS EXTRA: ' + usd(suma(real.filter(x => x.type === 'ingreso'), x => x.enUsd)) + ' (sin contar DINERO APARTE, igual que el cierre)' + (sinUsd.length ? '. OJO: ' + sinUsd.length + ' movimientos no tienen su valor en dólares y no están sumados' : ''));
       lista(Object.entries(agrupar(mv, x => x.type + ' ' + x.category)).sort(), 30, ([k, x]) => k + ': ' + usd(suma(x, y => y.enUsd)) + ' en ' + x.length + ' movimientos');
       porDia(real.filter(x => x.type === 'egreso'), x => x.date, x => 'gastos ' + usd(suma(x, y => y.enUsd)));
       if (habla(/\b(gast|ingres|egres|pagamos|detalle|que se)/)) { L.push('Detalle:'); lista(mv.slice(-40), 40, x => x.date + ' ' + x.type + ' ' + x.category + ': ' + limpio(x.description) + ' ' + cant(x.amount, x.mon) + (x.enUsd !== null && x.mon !== 'USD' ? ' = ' + usd(x.enUsd) : '')); }
     } else L.push('Sin gastos ni ingresos anotados en esos días.');
+    hay('Servicios pagados', 'servicios'); hay('Nómina pagada', 'nomina'); hay('Empleados', 'empleados'); hay('Abonos de clientes', 'abonos'); hay('Compras a proveedores', 'compras'); hay('Saldo con proveedores', 'proveedores'); hay('Gastos fijos', 'fijos'); hay('Préstamos', 'prestamos');
     if (g('servicios').length) L.push('Servicios pagados: ' + usd(suma(g('servicios'), x => x.amount_usd)) + ' (' + g('servicios').map(x => limpio(x.category + ' ' + (x.description || '')) + ' ' + usd(x.amount_usd)).slice(0, 12).join('; ') + ')');
     if (g('nomina').length) L.push('Nómina pagada en esos días: ' + usd(suma(g('nomina'), x => x.amount_usd)) + ' (' + Object.entries(agrupar(g('nomina'), x => x.employee_name)).map(([k, x]) => k + ' ' + usd(suma(x, y => y.amount_usd))).join('; ') + ')');
     if (g('empleados').length && habla(/\b(emplead|sueld|salari|nomin|equipo|trabaja|quien)/)) L.push('Empleados: ' + g('empleados').map(e => e.name + ' (' + (e.position || '') + ', base ' + cant(e.base_salary, e.salary_currency) + ' ' + (e.payment_frequency || '') + ')').join('; '));
     const deud = g('deudores').filter(d => Number(d.current_debt) > 0.5), aFavor = g('deudores').filter(d => Number(d.current_debt) < -0.5);
+    if (hay('Por cobrar (deudores)', 'deudores')){
     L.push('POR COBRAR (ahora): ' + deud.length + ' clientes deben ' + usd(suma(deud, x => x.current_debt)) + (aFavor.length ? '; ' + aFavor.length + ' con saldo a favor ' + usd(-suma(aFavor, x => x.current_debt)) + '; NETO por cobrar ' + usd(suma(deud, x => x.current_debt) + suma(aFavor, x => x.current_debt)) : ''));
     if (habla(/\bfavor\b/)) lista(aFavor.reverse(), 40, x => limpio(x.client_name) + ' a favor ' + usd(-x.current_debt));
     lista(deud, habla(/\b(deb|deud|cobrar)/) ? 40 : 8, x => limpio(x.client_name) + ' ' + usd(x.current_debt));
+    }
     if (g('abonos').length) L.push('Abonos de clientes en esos días: ' + g('abonos').length + ' por ' + usd(suma(g('abonos'), x => x.amount)));
     if (g('compras').length) L.push('Compras a proveedores: ' + usd(suma(g('compras'), x => x.cost_usd)) + ' (' + Object.entries(agrupar(g('compras'), x => x.supplier_name)).map(([k, x]) => limpio(k) + ' ' + usd(suma(x, y => y.cost_usd))).join('; ') + ')');
     if (g('proveedores').length) L.push('Saldo con proveedores tal como está anotado: ' + g('proveedores').map(x => limpio(x.name) + ' ' + usd(x.current_debt_usd)).join('; '));
     const conSaldo = g('cuentas').filter(c => Math.abs(Number(c.current_balance)) >= 0.01);
+    if (hay('Saldo en cuentas', 'cuentas')){
     L.push('SALDO EN CUENTAS (ahora), por moneda: ' + Object.entries(agrupar(conSaldo, x => x.currency)).map(([k, x]) => cant(suma(x, y => y.current_balance), k)).join('; '));
     if (habla(/\b(cuenta|banco|sald|caja|efectiv|plata|dinero|capital|tenemos|hay|queda|balance|resumen)/)) lista(conSaldo, 60, c => limpio(c.name) + ': ' + cant(c.current_balance, c.currency));
+    }
     const act = l => l.filter(x => x.activo !== false);
     if (act(g('fijos')).length) L.push('Gastos fijos del mes: ' + act(g('fijos')).map(x => limpio(x.name) + ' ' + cant(x.monto, x.moneda) + (x.dia ? ' día ' + x.dia : '')).join('; '));
     if (act(g('prestamos')).length) L.push('Préstamos y tarjetas: ' + act(g('prestamos')).map(x => limpio(x.name) + ' cuota ' + cant(x.cuota, x.moneda) + ' día ' + x.dia_pago + ', saldo inicial anotado ' + cant(x.saldo_inicial, x.moneda) + ' el ' + x.fecha_inicio).join('; '));

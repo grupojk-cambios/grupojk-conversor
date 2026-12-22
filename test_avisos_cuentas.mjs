@@ -372,19 +372,42 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
     { k_mayor_movimientos: 'm2', date: '2026-12-21', type: 'egreso', category: 'GASTOS', amount: 1000, account_id: 'a2', notes: '[MON:VES|USD:1.25]' },
     { k_mayor_movimientos: 'm3', date: '2026-12-21', type: 'egreso', category: 'DINERO APARTE', amount: 9, account_id: 'a1', notes: '' },
     { k_mayor_reportes: 'r1', date: '2026-12-20', cuadra: true, ganancia_neta: 12.5, ganancia: { neta: 12.5, regionales: 20, gastos: 7.5 } }];
-  const res = async (pregunta, tablas) => (await correr(resumen, { ahora, tablas: Object.assign({ 'Entender Pedido': [await ent(pregunta)] }, tablas) }))[0].datos;
-  const d = await res('¿Cuánto debe Juan Pérez?', { 'Datos del Bot': bot, 'Datos de Contabilidad': conta });
+  // Las filas pasan por el codigo real de "Anotar" (una consulta por vuelta). falla = claves cuya consulta da error.
+  const anotar = readFileSync('avisos_anotar.js', 'utf8');
+  const leer1 = (base, pr, filas, falla = []) => {
+    const lista = new Function('$', "const BASE = '" + base + "';\n" + readFileSync('avisos_plan.js', 'utf8'))(hacer$({ 'Entender Pedido': [pr] }));
+    return lista.map((c, i) => {
+      const suyas = falla.includes(c.json.clave) || falla.includes('todas') ? [{ error: 'failed to parse order' }] : filas.filter(f => ('k_' + c.json.clave) in f);
+      const its = (suyas.length ? suyas : [{}]).map(json => ({ json }));
+      return new Function('$', '$input', '$runIndex', "const PLAN = 'Plan';\n" + anotar)(() => ({ all: () => lista }), { all: () => its }, i)[0].json;
+    });
+  };
+  const res = async (pregunta, botF, contaF, falla) => { const pr = await ent(pregunta);
+    const tablas = { 'Filas del Bot': leer1('bot', pr, botF, falla) }; if (contaF) tablas['Filas de Contabilidad'] = leer1('contabilidad', pr, contaF, falla);
+    return (await correr(resumen, { ahora, tablas: Object.assign({ 'Entender Pedido': [pr] }, tablas) }))[0].datos; };
+  const d = await res('¿Cuánto debe Juan Pérez?', bot, conta);
   chk(d.includes('2 clientes deben en total 200.00$') && d.includes('Saldo corrido según el bot de Juan Pérez: DEBE 150.50$') && d.includes('JUAN PEREZ DEBE 80.00$'), 'saldo de un cliente: el del bot y el contable, cada uno con su nombre');
   chk(d.includes('2 clientes deben 100.00$; 1 con saldo a favor 30.00$; NETO por cobrar 70.00$'), 'por cobrar: deben, a favor y neto');
   chk(d.includes('GASTOS en dólares: 41.25$') && d.includes('100.00 USD; 5,000.00 VES'), 'gastos en dólares (no mezcla monedas, sin DINERO APARTE) y saldos por moneda');
   chk(/Ningún día consultado tiene cierre.*Último cierre: 2026-12-20: ganancia neta 12\.50\$/.test(d), 'un día sin cierre lo dice y da el último');
-  const ayer = await res('ganancia de ayer', { 'Datos del Bot': bot, 'Datos de Contabilidad': conta });
+  const ayer = await res('ganancia de ayer', bot, conta);
   chk(/OJO: las ventas de ese día cambiaron/.test(ayer), 'si corrigieron ventas después del cierre: lo avisa');
-  const sin = await res('ganancia de ayer', { 'Datos del Bot': bot });
+  const sin = await res('ganancia de ayer', bot);
   chk(/todavía NO está conectado/.test(sin), 'sin la credencial de contabilidad: lo dice (no inventa)');
-  const err = await res('ganancia de ayer', { 'Datos del Bot': [{ error: 'x' }], 'Datos de Contabilidad': [{ error: 'x' }] });
-  chk(/datos del bot \(operación\) NO se pudo leer/.test(err) && /sistema contable NO se pudo leer/.test(err), 'si Supabase falla: lo dice');
-  const proto = await res('¿Cuánto dura un RST de Pichincha?', { 'Datos del Bot': [] });
+  const err = await res('ganancia de ayer', bot, conta, ['todas']);
+  const cuerpo = err.slice(0, err.indexOf('## LA EMPRESA'));
+  chk(/Ventas: NO SE PUDO LEER/.test(cuerpo) && /Cierres y ganancia neta: NO SE PUDO LEER/.test(cuerpo) && !/\d\.\d\d\$|Ningún día consultado|: 0/.test(cuerpo), 'si Supabase falla: "NO SE PUDO LEER", sin un solo cero', cuerpo);
+  const parte = await res('ganancia de ayer', bot, conta, ['mayor_cierres']);
+  chk(/Cierres y ganancia neta: NO SE PUDO LEER/.test(parte) && !/12\.50\$/.test(parte) && /POR COBRAR \(ahora\): 2 clientes/.test(parte), '   ...si falla una sola consulta, solo esa parte queda sin dato');
+  const vacio = await res('ganancia de ayer', [], []);
+  chk(/Ventas anotadas: 0/.test(vacio) && !/NO SE PUDO LEER/.test(vacio), '   ...y una tabla vacia SI es cero');
+  const seg = await ent('Ni mayor ni detal?', {}, { charlaJK: [{ ts: ahora - 60000, q: 'ganancia de ayer', a: 'x', nombres: [], rango: { desde: '2026-12-20', hasta: '2026-12-20', dicho: true } }] });
+  chk(seg && seg.rango.desde === '2026-12-20', '"Ni mayor ni detal?" sigue hablando de ayer', JSON.stringify(seg && seg.rango));
+  for (const b of ['del Bot', 'de Contabilidad']){
+    const cc = wf.connections, a = n => ((cc[n] || {}).main || []).map(x => (x || []).map(q => q.node).join()).join('|');
+    chk(a('Una por Una ' + b) === 'Filas ' + b + '|Datos ' + b && a('Datos ' + b) === 'Anotar ' + b && a('Anotar ' + b) === 'Una por Una ' + b && a('Plan ' + b) === 'Una por Una ' + b, 'Supabase recibe UNA consulta por vuelta (' + b + ')');
+  }
+  const proto = await res('¿Cuánto dura un RST de Pichincha?', []);
   chk(/Banco Pichincha\*\* \| 4 horas/.test(proto), '"¿Cuánto dura un RST de Pichincha?" -> lleva la tabla del protocolo');
   chk(proto.length < 60000 && !/\d{9,}/.test(proto.replace(/https?:\S+/g, '')), '   ...sin numeros largos');
 

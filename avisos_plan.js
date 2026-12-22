@@ -7,7 +7,7 @@ const masD = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000)
 const desde = r.desde, hasta = r.hasta;
 const ts = c => c + '=gte.' + desde + 'T05:00:00Z&' + c + '=lt.' + masD(hasta, 1) + 'T05:00:00Z';     // dia de Ecuador
 const dia = c => c + '=gte.' + desde + '&' + c + '=lte.' + hasta;
-const q = (clave, tabla, id, columnas, filtro) => ({ json: { tabla, filtro: 'select=k_' + clave + ':' + id + (columnas ? ',' + columnas : '') + (filtro ? '&' + filtro : '') } });
+const q = (clave, tabla, id, columnas, filtro) => ({ json: { clave, tabla, filtro: 'select=k_' + clave + ':' + id + (columnas ? ',' + columnas : '') + (filtro ? '&' + filtro : '') } });
 const conNombre = Boolean(p.nombres && p.nombres.length), hace30 = masD(p.hoy, -30);
 const suyo = col => p.nombres.map(n => '&' + col + '=ilike.*' + n.replace(/[aeioun]/g, '_') + '*').join('');      // "_" = cualquier letra: con o sin tilde
 const plan = [];
