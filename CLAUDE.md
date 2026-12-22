@@ -82,3 +82,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **Preguntas en el grupo de avisos:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
   pregunta, en `avisos_es_pregunta.js` (lo copian `build_avisos_cuentas` y `build_v12`: si cambia, se despliegan los dos).
   Por ahí el bot solo LEE Supabase. Prueba: `test_avisos_cuentas.mjs`.
+- **¿Hay moneda? (grupo de avisos -> clientes del mayor):** vive SOLO en `disponibilidad_jk.js`; lo copian `build_avisos_cuentas`,
+  `build_v12` y `build_mayor`: si cambia, se despliegan los tres. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
+  día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs` y `test_mayor_publicar.mjs`.
+- **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

@@ -57,6 +57,10 @@ const CSV_TASAS = ['Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Facto
   'Merida-Efectivo Venezuela,1,10,1,6,,VE,USD,Dólar estadounidense,7,5,El Vigia,Prueba,50,,,,',
   'Efectivo Venezuela-Carabobo,1,10,1,6,,VE,USD,Dólar estadounidense,8,5,Valencia Domicilio gratis,Prueba,100,,,,',
   'Anzoategui-Efectivo Venezuela,1,10,1,6,,VE,USD,Dólar estadounidense,7,5,"Puerto la Cruz, Barcelona, ElTigre",Prueba,200,,,,'].join('\n');
+// Cuentas de prueba (inventadas), con las columnas de la hoja.
+const CSV_CUENTAS = ['Pais,Metodo,Disponible,Datos,Notas,Detal,Mayor', 'Ecuador,Banco Pichincha,Si,"*Titular Finde*\nPichincha 000-111",,Si,Si', 'Ecuador,Produbanco,Si,"*Titular Semana*\nProdubanco 000-222",,No,Si',
+  'Ecuador,Banco Loja,Si,"*Titular Detal*\nLoja 000-333",,Si,No', 'Colombia,Bancolombia,Si,"*Titular Colombia*\n000-444",,Si,Si',
+  'Perú,Plin,Si,"*Titular Peru*\n000-555",,Si,Si', 'Venezuela,Banesco,Si,"*BANESCO Prueba*\n000-666\n*0.000 Bs*\n$ 0.000",,No,Si', 'Venezuela,Banesco,Si,"*BANESCO Detal*\n000-777\n*Bs0.000*\n$0.000",,Si,No'].join('\n');
 const CAJERO = { estado: 'en_cajero', id_msg_cliente: 'MSGCLIENTE0', fila_id: 70, cliente_nombre: 'Cliente Prueba' };      // el cobrador de JEP ya avisó que está en el cajero
 let n = 0;
 function evento(texto, extra) {
@@ -92,6 +96,8 @@ function correr(texto, opciones) {
       if (nombre === 'Grupos Destino') return { all: () => (o.destinos || DESTINOS).map(json => ({ json })) };
       if (nombre === 'Retiros Recientes') return { all: () => (o.recientes || []).map(json => ({ json })) };
       if (nombre === 'Redis Leer Sin Banco') return { first: () => ({ json: { sinBanco: o.sinBanco ? JSON.stringify(o.sinBanco) : null } }) };
+      if (nombre === 'Leer Tasas' && hfRes[0] && hfRes[0].json.motivo === 'cuenta_dia') return { first: () => ({ json: { data: o.cuentas === undefined ? CSV_CUENTAS : o.cuentas } }) };
+      if (nombre === 'Redis Leer Monedas') return { first: () => ({ json: { monedas: o.monedas ? JSON.stringify(o.monedas) : null } }) };
       if (nombre === 'Leer Tasas') return { first: () => ({ json: { data: o.sinTasas ? '' : (o.tasas || CSV_TASAS) } }) };
       if (nombre === 'Formas de Pago Vistas') return { all: () => (o.vistas || []).map(json => ({ json })) };
       if (nombre === 'Saldo del Cliente') return { first: () => ({ json: o.saldo || {} }) };
@@ -1667,30 +1673,30 @@ console.log('=== 33) CUENTA SIN MONTO + UN PAGO DE HACE POCO (Kelvin, 30/11): el
 }
 
 console.log('');
-console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11, solo vista previa en avisos) ===');
+console.log('=== 29) CONSULTA DE TASA EN GRUPOS DEL MAYOR (30/11; desde el 21/12 se le contesta al cliente) ===');
 {
   const CSV_CO = CSV_TASAS + '\nColombia,3420,8,3420,4,COP,4,4,0,4,4';
   const CON = extra => Object.assign({ modo: 'real', csv: CSV_CO }, extra || {});
   // 1) "Tasa del dia" sin pais -> pregunta para que pais (solo en avisos)
   let q = correr('Tasa del dia', CON());
-  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /¿Para qué país necesitas la tasa\?/.test(q.envios[0].texto),
-      '"Tasa del dia" sin pais: solo en avisos, pregunta para que pais', '-> ' + JSON.stringify(q.envios));
-  // 2) "Para colombia amigo" con "Tasa del dia" hace 5 min -> responde tasa de Colombia (solo en avisos)
+  chk(q.envios.length === 1 && q.envios[0].jid === GRUPO.grupo_jid && q.envios[0].texto === '¿Para qué país necesitas la tasa?',
+      '"Tasa del dia" sin pais: al cliente, pregunta para que pais', '-> ' + JSON.stringify(q.envios));
+  // 2) "Para colombia amigo" con "Tasa del dia" hace 5 min -> responde tasa de Colombia 
   const preg = Object.assign({ id: 1401, estado: 'visto' }, entender('Tasa del dia'));
   q = correr('Para colombia amigo', CON({ recientes: [preg] }));
-  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
-      '"Para colombia amigo" tras "Tasa del dia": responde tasa mayor de Colombia (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  chk(q.envios.length === 1 && q.envios[0].jid === GRUPO.grupo_jid && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
+      '"Para colombia amigo" tras "Tasa del dia": responde tasa mayor de Colombia', '-> ' + JSON.stringify(q.envios));
   // 3) "Para colombia amigo" SIN pregunta previa -> no responde nada
   q = correr('Para colombia amigo', CON({ recientes: [] }));
   chk(q.envios.length === 0, '"Para colombia amigo" sin pregunta previa de tasa: no responde nada', '-> ' + JSON.stringify(q.envios));
   // 4) "Buenas tardes la tasa para Colombia?" -> responde directo la tasa de Colombia (solo avisos)
   q = correr('Buenas tardes la tasa para Colombia?', CON());
-  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
-      '"Buenas tardes la tasa para Colombia?": responde directo la tasa mayor (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  chk(q.envios.length === 1 && q.envios[0].jid === GRUPO.grupo_jid && /Tasa Mayor — Colombia/.test(q.envios[0].texto) && /3\.273,6 COP/.test(q.envios[0].texto),
+      '"Buenas tardes la tasa para Colombia?": responde directo la tasa mayor', '-> ' + JSON.stringify(q.envios));
   // 5) "A cómo tienen los bolívares?" -> responde RST, Por cuenta y $1.000+ de Venezuela
   q = correr('A cómo tienen los bolívares?', CON());
-  chk(q.envios.length === 1 && q.envios[0].jid === AVISOS && /Tasa Mayor — Venezuela/.test(q.envios[0].texto) && /RST:/.test(q.envios[0].texto) && /Por cuenta:/.test(q.envios[0].texto),
-      '"A cómo tienen los bolívares?": responde RST y Por cuenta de Venezuela (solo avisos)', '-> ' + JSON.stringify(q.envios));
+  chk(q.envios.length === 1 && q.envios[0].jid === GRUPO.grupo_jid && /Tasa Mayor — Venezuela/.test(q.envios[0].texto) && /RST:/.test(q.envios[0].texto) && /Por cuenta:/.test(q.envios[0].texto),
+      '"A cómo tienen los bolívares?": responde RST y Por cuenta de Venezuela', '-> ' + JSON.stringify(q.envios));
   // 6) Foto RST en grupo de banco (01/12): origen debe ser 'manual' (no 'foto_ia') para que Supabase no rechace el INSERT
   const G_GYE = { grupo_jid: '120363000000000111@g.us', nombre: 'GUAYAQUIL', tipo: 'destino', activo: true, publicar: true };
   q = correr('', { modo: 'real', grupo: G_GYE, extra: { imagen: true }, foto: { tipo: 'comprobante', monto: 120, moneda: 'USD', banco: 'Guayaquil' } });
@@ -3082,6 +3088,64 @@ console.log('=== EL BOT DEVUELVE EL SALUDO, COMO EL DETAL (Kelvin, 21/12: "que s
 }
 
 console.log('');
+console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿hay moneda? y la cuenta ===');
+{
+  const alCli = r => r.envios.filter(e => e.jid === GRUPO.grupo_jid);
+  const dice = (t, o) => alCli(real(t, o)).map(e => e.texto).join(SALTO + '##' + SALTO);
+  const va = (t, rx, etq, o) => { const d = dice(t, o); chk(rx.test(d), etq || '"' + t + '"', '-> ' + JSON.stringify(d)); };
+  const calla = (t, o, etq) => { const d = dice(t, o); chk(d === '', (etq || 'se calla: "' + t + '"'), '-> ' + JSON.stringify(d)); };
+  // 1) cotizaciones: los numeros a mano (Venezuela 1067: RST -4,5% = 1018,985 · cuenta -5,5% = 1008,315 · $1.000+ -4% = 1024,32)
+  va('cuanto son 200$ en bolivares?', /Por \*200\$\*:\n• Con RST: recibe \*203\.797 VES\*\n• Por cuenta: recibe \*201\.663 VES\*/);
+  va('cuanto son 1500$ en bs?', /En un solo pedido: recibe \*1\.536\.480 VES\*/, '1.500$: el precio de $1.000+');
+  va('cuanto es 100.000 bs en dolares?', /Para que lleguen \*100\.000 VES\*:\n• Con RST: paga \*98,14\$\*\n• Por cuenta: paga \*99,18\$\*/, '100.000 bs: cuantos $ paga');
+  va('Hola tienes tasa para 8 millones de pesos colombianos?', /Para que lleguen \*8\.000\.000 COP\*/, '"8 millones de pesos" son 8.000.000');
+  va('cuanto es 200$ en usdt?', /Por \*200\$\*:\n• Con RST: recibe \*194 USDT\*\n• Por cuenta: recibe \*191 USDT\*/, 'USDT: 200$ con 3% y 4,5%');
+  va('cuanto seria 300$ por zelle?', /Para que lleguen \*300\$\*:\n(?:.*\n)*.*paga \*309\$\*/, 'Zelle SUMA el 3%: para 300$ paga 309$');
+  va('tasa para colombia y venezuela?', /Colombia[\s\S]*Venezuela|Venezuela[\s\S]*Colombia/, 'dos paises: las dos tasas');
+  va('tasa para colombia?', /¿Cuánto desea\?/, 'sin monto: la tasa y despues cuanto desea');
+  // lo que NO contesta (del equipo)
+  for (const t of ['la tasa es la misma de ayer?', 'actualiza las tasas porfa', 'dime el precio del usdt para recibir 700 usdt', 'cual es el precio en usdt? ya te lo mande', 'tasa de Peru a Colombia?', 'tasa para ecuador?', 'tasa para euros?', 'me haces mejor tasa para colombia?']) calla(t);
+  for (const [k, o] of [['cerrado', { hora: CERRADO }], ['sin hoja', { sinTasas: true }], ['grupo en ensayo', { grupo: Object.assign({}, GRUPO, { publicar: false }) }], ['proveedor', { grupo: Object.assign({}, GRUPO, { proveedor: true }) }]])
+    for (const t of ['tasa para colombia?', 'hay usdt?', 'me pasas la cuenta']) if (!(k === 'sin hoja' && t !== 'tasa para colombia?')) calla(t, Object.assign({ monedas: { dia: '2026-11-24', m: { BINANCE: { e: 'si' } } } }, o), k + ': "' + t + '" no se contesta');
+  // un pedido con monto no es una pregunta de precio
+  chk(real('USDT 120$').envios.every(e => e.estado_fila !== 'tasa_dada'), '"USDT 120$" sigue siendo un pedazo de pedido, no una consulta');
+  // 2) ¿hay moneda?
+  const M = (m, dia) => ({ monedas: { dia: dia || '2026-11-24', m } });
+  va('Hola tienes usdt?', /👋 Sí hay USDT 👍\n🔶 \*Tasa Mayor — USDT\*[\s\S]*¿Cuánto desea\?/, 'hay: "Sí hay", el precio y cuanto desea', M({ BINANCE: { e: 'si' } }));
+  va('Bro tendrás USDT quiero 100$', /Sí hay USDT[\s\S]*Por \*100\$\*[\s\S]*Si está de acuerdo/, 'si ya dijo el monto, se le saca la cuenta', M({ BINANCE: { e: 'si' } }));
+  va('nada de bs?', /Ahorita no hay bolívares, estamos esperando moneda/, 'no hay: "estamos esperando"', M({ Venezuela: { e: 'no' } }));
+  va('hay usdt?', /Por hoy ya no hay USDT/, 'agotado', M({ BINANCE: { e: 'agotado' } }));
+  chk(!/PEDIDO/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))) && /Sí hay Zelle/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))), '"Hay $300 por zelle?" es una pregunta, no un pedido');
+  va('hay 300$ por zelle?', /Sí hay Zelle/, 'dentro del limite', M({ ZELLE: { e: 'si', max: 500 } }));
+  calla('hay 800$ por zelle?', M({ ZELLE: { e: 'si', max: 500 } }), 'pide mas de lo que hay: se calla (y no dice el limite)');
+  calla('hay usdt?', {}, 'nadie lo ha dicho hoy: se calla');
+  calla('hay usdt?', M({ BINANCE: { e: 'si' } }, '2026-11-23'), 'lo de AYER no vale: se calla');
+  calla('hay bs?', M({ BINANCE: { e: 'si' } }), 'le dijeron de USDT, no de bs: se calla');
+  calla('hay bs en efectivo?', M({ Venezuela: { e: 'si' } }), 'el efectivo lo contesta el equipo');
+  calla('Tienes Zelle 1-1', M({ ZELLE: { e: 'si' } }), 'un precio especial (1-1) lo contesta el equipo');
+  va('tasa para usdt?', /Tasa Mayor — USDT[\s\S]*Ahorita no hay USDT/, 'pregunta la tasa y hoy no hay: no le pide el monto', M({ BINANCE: { e: 'no' } }));
+  // 3) la cuenta (martes: Produbanco MAYOR; el sabado solo Pichincha/Guayaquil)
+  for (const t of ['me pasas la cuenta', 'Me pasas la cuenta', 'En que cuenta te deposito? Quiero 150$', 'Mándame porfa la cuenta de hoy', 'Pásame la cta para depositarte 300$', 'cuenta para transferencia', 'Me da la cuenta para pagarle lo que debo', 'Bro la cuenta disponible?', 'Cuenta ecuador']){
+    const e = alCli(real(t));
+    chk(e.length === 2 && /Le paso la cuenta de Ecuador/.test(e[0].texto) && /CUENTA AUTORIZADA[\s\S]*Válida solo hoy, martes 24 de noviembre[\s\S]*000-222/.test(e[1].texto) && !/000-(111|333|444)/.test(e[1].texto), 'la cuenta: "' + t + '"', '-> ' + JSON.stringify(e.map(x => x.texto)));
+  }
+  for (const t of ['Buenas tardes me das la cuenta para recibir en Colombia', 'Cuenta para depositar en pesos colombianos', 'Cuenta Colombia', 'me pasas la cuenta de nequi por favor']){
+    const e = alCli(real(t));
+    chk(e.length === 2 && /Le paso la cuenta de Colombia/.test(e[0].texto) && /Válida solo hoy, martes 24 de noviembre[\s\S]*000-444/.test(e[1].texto) && !/000-(111|222|333)/.test(e[1].texto), 'la cuenta de Colombia: "' + t + '"', '-> ' + JSON.stringify(e.map(x => x.texto)));
+  }
+  for (const [t, p, num] of [['Cuenta peru', 'Perú', '555'], ['me pasas la cuenta de Perú para depositar', 'Perú', '555'], ['me pasas la cuenta de Venezuela', 'Venezuela', '666'], ['cuenta banesco porfa', 'Venezuela', '666'], ['pasame una cuenta en bs', 'Venezuela', '666']]){
+    const e = alCli(real(t));
+    chk(e.length === 2 && e[0].texto.includes('cuenta de ' + p + ' ') && e[1].texto.includes('000-' + num) && (e[1].texto.match(/000-/g) || []).length === 1 && !/0\.000/.test(e[1].texto), 'la cuenta de ' + p + ': "' + t + '"', '-> ' + JSON.stringify(e.map(x => x.texto)));
+  }
+  const chi = real('me pasas la cuenta de Chile');
+  chk(!alCli(chi).length && chi.envios.some(e => e.jid === AVISOS && /una de Chile MAYOR/.test(e.texto)), 'Chile no esta en la hoja: al cliente nada, y avisa al equipo');
+  va('me pasas la cuenta', /000-111/, 'el sabado: solo Pichincha o Guayaquil', { hora: '2026-11-28T15:00:00Z' });
+  for (const t of ['me pasas la cuenta para enviar 200$ a Venezuela', 'dame la cuenta para pagar un envio a Peru', 'cuenta para transferir a Colombia', 'me pasas la cuenta de zelle', 'paso cuenta banesco', 'te paso la cuenta de Colombia', 'pasa a la cuenta de colombia', 'esta cuenta es de Bancolombia', 'me pasas la cuenta de Colombia o Peru', 'Cuenta para usdt', 'Hay que pagar el hotel a esa cuenta', 'Saquen bien la cuenta que ayer faltó', 'La cuenta que se envio sirve para pichincha?', 'manejan cuenta con llave?', 'esta es la cuenta del cliente', 'pasame la cuenta de lo que debo', 'la cuenta que me diste no sirve', 'Una cuenta banesco']) calla(t);
+  const sin = real('me pasas la cuenta', { cuentas: '<html>error</html>' });
+  chk(!alCli(sin).length && sin.envios.some(e => e.jid === AVISOS && /no encontré una de Ecuador MAYOR/.test(e.texto)), 'si la hoja falla: al cliente nada, y avisa al equipo', '-> ' + JSON.stringify(sin.envios));
+}
+
+console.log('');
 console.log('=== 21/12 (revision): RST con puntos, varios RST + correo, ¿cajero dañado?, precio del USDT, ID de Binance ===');
 {
   const hace = min => new Date((1795000000 + n) * 1000 - min * 60000).toISOString();
@@ -3124,7 +3188,7 @@ console.log('=== 21/12 (revision): RST con puntos, varios RST + correo, ¿cajero
   // 4) el precio del USDT
   r = real('@123456789012345 rey se que no tiene usdt pero que precio me ofrece es que me habian echo esos rst y no los queria perder');
   chk(alCli(r).length === 1 && /RST: \*3%\*/.test(alCli(r)[0].texto) && /Por cuenta: \*4\.50%\*/.test(alCli(r)[0].texto) && /¿Cuánto desea\?/.test(alCli(r)[0].texto) && !/PEDIDO/.test(txt(r)), 'pregunta el precio del USDT: primero el precio y después cuánto desea; no es un pedido', '-> ' + txt(r));
-  for (const [q, o] of [['hay usdt ?', {}], ['que precio tiene el zelle?', {}], ['tasa para colombia?', {}], ['que precio tiene el usdt?', { sinTasas: true }], ['que precio tiene el usdt?', { hora: CERRADO }], ['que precio tiene el usdt?', { grupo: Object.assign({}, GRUPO, { publicar: false }) }]])
+  for (const [q, o] of [['hay usdt ?', {}], ['que precio tiene el usdt?', { sinTasas: true }], ['que precio tiene el usdt?', { hora: CERRADO }], ['que precio tiene el usdt?', { grupo: Object.assign({}, GRUPO, { publicar: false }) }]])
     chk(!alCli(real(q, o)).length, 'al cliente no se le contesta: "' + q + '" ' + JSON.stringify(Object.keys(o)));
   // 5) el ID de Binance con el numero adelante
   r = real(['123456789 ID', 'Usuario Fulanito', '250$'].join(SALTO));

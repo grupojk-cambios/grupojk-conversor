@@ -28,7 +28,7 @@ $redisCred = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para C
 . (Join-Path $PSScriptRoot 'mayor_comun.ps1')
 $HORAS_MAPA_PUBLICACION = 24 * 7     # cuanto se recuerda que mensaje del banco corresponde a que cliente
 # La hoja de tasas publicada (la misma de src/constants.js y del bot del detal): precios de BINANCE / ZELLE del mayor (27/11).
-$URL_HOJA_TASAS = '={{ "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv&nocache=" + $now.toMillis() }}'
+$URL_HOJA_TASAS = '={{ "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?" + ($("Hace Falta Publicar?").first().json.motivo === "cuenta_dia" ? "gid=908170655&single=true&" : "") + "output=csv&nocache=" + $now.toMillis() }}'
 
 # ===================== CODIGO: ENTENDER MENSAJE =====================
 $entenderCode = @'
@@ -1014,7 +1014,23 @@ function preguntaComoEsta(texto){
   return /\b(como\s+(esta|estas|esta\s+usted|estan|le\s+va|te\s+va|amanecio|amaneciste|amanecieron)|que\s+tal)\b/.test(t);
 }
 // Consulta de tasa del cliente mayorista (30/11): "Tasa del dia", "Buenas tardes la tasa para Colombia?", "A como tienen los bolivares?"
-const RX_PAIS_TASA = /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco|colombia|cop|nequi|bancolombia|pesos\s+col|peru|soles|pen|yape|plin|bcp|chile|clp|pesos\s+chil|argentina|ars|pesos\s+arg|cbu|cvu|brasil|brl|reales|pix|bolivia|bob|uruguay|uyu|paraguay|pyg|guaranies|mexico|mxn|ecuador|europa|euro|euros|eur|espana|iban|binance|usdt|tether|bep20|trc20|zelle)\b/i;
+const RX_PAIS_TASA = /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco|colombia|cop|nequi|bancolombia|pesos\s+col(?:ombianos)?|peru|soles|pen|yape|plin|bcp|chile|clp|pesos\s+chil(?:enos)?|argentina|ars|pesos\s+arg(?:entinos)?|cbu|cvu|brasil|brl|reales|pix|bolivia|bob|uruguay|uyu|paraguay|pyg|guaranies|mexico|mxn|ecuador|europa|euro|euros|eur|espana|iban|binance|usdt|tether|bep20|trc20|zelle)\b/i;
+// Monto dentro de una pregunta de precio: { monto, moneda: 'USD' | 'LOCAL' } ("200$", "8 millones de pesos chilenos"). Con dos montos, ninguno.
+function montoDeConsulta(texto){
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const num = x => { x = x.replace(/[.,]+$/, ''); const u = Math.max(x.lastIndexOf('.'), x.lastIndexOf(',')); return u === -1 ? parseFloat(x) : (x.length - u - 1 === 3 ? parseFloat(x.replace(/[.,]/g, '')) : parseFloat(x.slice(0, u).replace(/[.,]/g, '') + '.' + x.slice(u + 1))); };
+  const hallados = [];
+  const LOCAL = '(?:bs|bolivares|pesos|cop|clp|soles|pen|reales|brl|ars|bob|bolivianos|guaranies|mxn)';
+  t.replace(new RegExp('(\\$?)\\s*(\\d[\\d.,]*)\\s*(mil(?:lon(?:es)?)?|palos|k)?\\b\\s*(?:de\\s+)?(\\$|usd\\b|dolar(?:es)?\\b|' + LOCAL + '\\b)?', 'g'), (x, pre, n, mult, mon) => {
+    let v = num(n);
+    if (!(v > 0)) return x;
+    if (mult) v *= /^millon|^palos/.test(mult) ? 1000000 : 1000;
+    if (pre || /^(?:\$|usd|dolar)/.test(mon || '')) hallados.push({ monto: v, moneda: 'USD' });
+    else if (mon) hallados.push({ monto: v, moneda: 'LOCAL' });
+    return x;
+  });
+  return hallados.length === 1 ? hallados[0] : null;
+}
 function esConsultaTasa(grupo, fila){
   if (!grupo || grupo.tipo !== 'cliente' || !fila) return false;
   if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return false;
@@ -1024,7 +1040,45 @@ function esConsultaTasa(grupo, fila){
   if (/\d{8,}/.test(t.replace(/[\s\-]/g, ''))) return false;
   if (/\b(tasa|tasas|cotizacion)\b/.test(t)) return true;
   if (/\b(a\s+como|en\s+cuanto|a\s+cuanto|cuanto\s+(esta|estan|sale|salen|tienen|pagan)|como\s+(esta|estan|tienen|anda|andan)|precio\s+d?e?l?|cambio\s+(a|para|de))\b/.test(t) && RX_PAIS_TASA.test(t)) return true;
+  // (21/12) una cotizacion: "¿cuanto son 200$ en bolivares?", "cotizame 100$ para Peru"
+  if (/\b(cuanto\s+(es|son|seria|serian|sale|salen|da|dan|llega|llegan|cae|caen|recibe|reciben|recibo)|cotiz\w*)\b/.test(t) && RX_PAIS_TASA.test(t) && montoDeConsulta(t)) return true;
   return false;
+}
+// ¿Se le contesta DE VERDAD esa consulta? (21/12) Un comentario sobre la tasa, un reclamo, o el cambio al reves ("de Peru a Colombia",
+// "para recibir 1000 usdt", "te vendo") los contesta el equipo. Simulado con 14 dias de mensajes reales.
+function tasaParaContestar(fila){
+  const t = String((fila && fila.texto) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (/\b(ayer|misma?|publicad\w+|actuali\w+|baj[ao]\w*|sub[ei]\w*|muy|mejor\w*|rebaj\w+|descuent\w*|mala|cara|error|equivoc\w+|gust\w+|reclam\w*|ya\s+(te|se|le|lo)\b|aproximad\w+|1\s*[-xa]\s*1|efectivo|cash)\b/.test(t)) return false;
+  if (/\b(recibir|recibo|vendo|vender|venden|compran?|compras|te\s+(doy|paso|mando|vendo)|desde)\b/.test(t)) return false;
+  if (/\bde\s+(ecuador|peru|colombia|venezuela|chile|argentina|brasil)\s+(a|para|hacia)\b/.test(t)) return /\bde\s+ecuador\s+(a|para|hacia)\b/.test(t);
+  if (RX_PAIS_TASA.test(t)) return true;
+  return /[?¿]/.test(String(fila.texto)) || (t.split(' ').length <= 9 && /\b(tasas?|dame|pasame|regalame|cual|que|como)\b/.test(t) && !/\d{3,}/.test(t));
+}
+// El cliente pide NUESTRA cuenta para pagar (21/12): "¿a qué cuenta te paso?", "me pasas la cuenta", "cuenta del día", "dame cta para pasarte 720$".
+// Devuelve el pais de la cuenta ('ecuador' si no nombra ninguno), o '' = no la pide o no esta claro. Kelvin, 21/12: "la que corresponda ese
+// dia, 1 sola por dia" y "lo mismo a cada pais donde tengamos cuentas en sheets". "Cuenta para enviar A Venezuela" no es la cuenta de
+// Venezuela (paga aqui y manda alla): esa, y las que nombran dos paises, USDT o Zelle, las contesta el equipo.
+const PAISES_CUENTA = { ecuador: 'ecuador', colombia: 'colombia|bancolombia|nequi|cop|pesos\\s+col(?:ombianos)?', venezuela: 'venezuela|vzla|bs|bolivares|banesco|mercantil|provincial|pago\\s+movil',
+  peru: 'peru|soles|bcp|yape|plin|interbank|scotiabank', chile: 'chile|clp|pesos\\s+chil(?:enos)?', argentina: 'argentina|cbu|cvu|pesos\\s+arg(?:entinos)?', brasil: 'brasil|reales|pix',
+  bolivia: 'bolivia|bolivianos', uruguay: 'uruguay', paraguay: 'paraguay|guaranies', mexico: 'mexico', panama: 'panama', europa: 'europa|euros?|espana|iban' };
+function pideCuentaDelDia(grupo, fila){
+  if (!grupo || grupo.tipo !== 'cliente' || grupo.proveedor === true || !fila) return '';
+  if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return '';
+  const t = String(fila.texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9$\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 120 || !/\b(cuenta|cta)\b/.test(t) || /\d{8,}/.test(t.replace(/\s/g, ''))) return '';
+  const nombra = Object.keys(PAISES_CUENTA).filter(k => new RegExp('\\b(?:' + PAISES_CUENTA[k] + ')\\b').test(t));
+  if (nombra.length > 1 || /\b(usdt|tether|binance|bep20|trc20|zelle)\b/.test(t)) return '';
+  const pais = nombra[0] || 'ecuador', DE_PAIS = '(?:' + Object.values(PAISES_CUENTA).join('|') + ')';
+  if (!nombra.length && /\bpesos\b/.test(t)) return '';
+  if (nombra.length && (/\b(?:para|pa)\s+(?:\w+\s+){0,2}(?:enviar\w*|envios?|mandar\w*|giros?|remesas?|pedidos?|comprar\w*)\b/.test(t)
+    || new RegExp('\\b(?:pagar|pasar|transferir|depositar)\\w*\\s+(?:\\S+\\s+){0,3}(?:a|hacia)\\s+' + DE_PAIS + '\\b').test(t))) return '';
+  if (/\b(esa|esta|mi|mis|su|tu|otra)\s+(cuenta|cta)\b|\b(llave|saqu\w+|cancel\w+|bloque\w+|descont\w+|equivoc\w+|mala|error|cliente|proveedor|no\s+(tengo|puedo|pas\w+)|se\s+envio|me\s+(diste|pasaste|enviaste|mandaste)|te\s+pase|ya\s+(pase|te|le))\b/.test(t)) return '';
+  const PARA = '(?:para|pa)\\s+(?:\\w+\\s+)?(?:pagar\\w*|pasar\\w*|deposit\\w*|transfer\\w*|abonar\\w*|pago|abono|hoy)';
+  if (/\b(debo|total|saldo|cuanto|resta)\b/.test(t) && !new RegExp('\\b(?:cuenta|cta)\\s+' + PARA).test(t)) return '';
+  const PIDE = '(?:me\\s+)?(?:pasa(?:s|n|me|nme|rme)?|pasar|da(?:me|s|n)?|manda(?:s|n|me|r|rme)?|envia(?:s|n|me|r|rme)?|indica(?:s|n|me|r)?|regala(?:me|s)?|comparte(?:me)?|facilita(?:me|s)?|necesito|quiero|cual\\s+es|a\\s+que|en\\s+que|que)';
+  if (new RegExp('\\b' + PIDE + '\\s+(?:(?:por|favor|porfa|porfavor|amigo|tu|el|numero|nro|de|la|una)\\s+){0,5}(?:cuenta|cta)\\b').test(t)) return pais;
+  if (new RegExp('\\b(?:cuenta|cta)\\s+(?:' + PARA + '|del\\s+dia|de\\s+hoy|disponible)\\b').test(t)) return pais;
+  return new RegExp('^(?:(?:hola|buenas?|buenos|buen|dias?|tardes?|noches?|amigo|bro)\\s+)*(?:la\\s+)?(?:cuenta|cta)(?:\\s+(?:(?:de|para|en)\\s+)?' + DE_PAIS + ')?(?:\\s+(?:para\\s+recibir|por\\s+favor|porfa|porfavor|amigo|hoy))*$').test(t) ? pais : '';
 }
 // Respuesta corta con el pais tras pedir la tasa sin pais ("Para colombia amigo", "Colombia"):
 function esSeguimientoPaisTasa(grupo, fila){
@@ -1198,6 +1252,7 @@ $hacePublicarCode = @'
 // Lo que Kelvin o la operadora escriban en un grupo de cliente nunca dispara nada.
 __PUBLICAR_COMUN__
 __SI_NO__
+__DISPONIBILIDAD__
 const fila = $('Decidir').first().json;
 const ent = $('Cuando lo Llama el Bot').first().json || {};
 const grupo = ent.grupo || {};
@@ -1217,13 +1272,16 @@ if (esLiberarTasa(grupo, fila)) return [{ json: { motivo: 'liberar_tasa', cabece
 if (esCerrarTasa(grupo, fila)) return [{ json: { motivo: 'cerrar_tasa', cabecera: cabeceraCliente } }];
 // Anular un pago que reboto/no cayo o un pedido cancelado citandolo (Kelvin/operadora, 01/12):
 if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimiento', cabecera: cabeceraCliente } }];
+// (21/12) Pide la cuenta para pagar, o pregunta si hay moneda: antes que los pedazos ("¿hay $300 por Zelle?" no es el monto de un pedido).
+if (delCliente && !hayRetiro && !hayPedido && pideCuentaDelDia(grupo, fila)) return [{ json: { motivo: 'cuenta_dia', cabecera: cabeceraCliente } }];
+if (grupo.tipo === 'cliente' && delCliente && grupo.proveedor !== true && !hayRetiro && !hayPedido && fila.tipo !== 'captura' && !esConsultaTasa(grupo, fila) && preguntaDisponibilidad(fila.texto)) return [{ json: { motivo: 'disponibilidad', cabecera: cabeceraCliente } }];
 // Un DATO SUELTO corto (un celular, un codigo, un monto, solo el banco): puede venir despues de la FOTO de un RST (Kelvin, 20/12).
 // Pasa para que "Decidir Publicacion" mire si hubo esa foto hace poco; si no la hubo, no hace nada.
 const datoSuelto = fila.tipo !== 'captura' && t.length > 0 && t.length <= 80 && !/[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}/.test(t.replace(/\b(banco|codigo|codigos|cedula|celular|telefono|monto|c1|c2|ci|tlf)\b/g, ''))
   && (/\d{3,}/.test(t) || /^\W*(banco\s+)?(del\s+)?(pichincha|guayaquil|produbanco|pacifico|bolivariano|solidario|jep|austro|internacional)\W*$/.test(t));
 if (grupo.tipo === 'cliente' && delCliente && (hayRetiro || hayPedido || d.pieza || datoSuelto || (d.abono_efectivo && grupo.proveedor !== true) || d.pide_texto || quiereJep(fila.texto) || codigoTemporalDe(fila.texto) || respuestaSiNo(fila.texto) || diceYaCobrado(fila.texto) || quiereAnularBorrado(fila.texto))) return [{ json: { motivo: 'cliente', cabecera: cabeceraCliente } }];
-// Consulta de tasa del dia o pais (30/11, solo vista previa en avisos):
-if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && !d.pieza && (esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
+// Consulta de tasa del dia o pais, o una cotizacion (30/11; desde el 21/12 se le contesta al cliente):
+if (grupo.tipo === 'cliente' && delCliente && !hayRetiro && !hayPedido && (esConsultaTasa(grupo, fila) ? (!d.pieza || montoDeConsulta(fila.texto)) : (!d.pieza && esSeguimientoPaisTasa(grupo, fila)))) return [{ json: { motivo: 'consulta_tasa', cabecera: cabeceraCliente } }];
 // Una FOTO del cliente (sin un RST en el pie): puede ser la captura de su PAGO. "Leer Pago" la lee con IA, como en el detal (27/11).
 // (la de un PROVEEDOR no es el pago de un cliente: ni se lee, ni va a Captures, ni lleva sticker; Kelvin 10/12)
 if (grupo.tipo === 'cliente' && delCliente && fila.tipo === 'captura' && grupo.proveedor !== true) return [{ json: { motivo: 'foto', cabecera: cabeceraCliente } }];
@@ -1542,15 +1600,15 @@ function paisesDeLaHoja(csv){
   return out;
 }
 let PAISES_HOJA = [];
-try { PAISES_HOJA = paisesDeLaHoja(($('Leer Tasas').first().json || {}).data); } catch(e){ PAISES_HOJA = []; }
+try { if ($('Hace Falta Publicar?').first().json.motivo !== 'cuenta_dia') PAISES_HOJA = paisesDeLaHoja(($('Leer Tasas').first().json || {}).data); } catch(e){ PAISES_HOJA = []; }
 const paisDeLaHoja = g => PAISES_HOJA.find(p => g === 'BINANCE' ? (p.codigo === 'USDT' || /usdt/i.test(p.nombre)) : (g === 'ZELLE' ? /zelle/i.test(p.nombre) : (g === 'ECUADOR' ? /^ecuador$/i.test(p.nombre.trim()) : (g === 'EURO' && /^europa$/i.test(p.nombre.trim()))))) || null;
 // ---------- TASA CERRADA (Mayor, 30/11): congelar tasa por 30 min (cliente sin pago) o 1h (pago+pais o equipo) ----------
 const DESTINOS_TASA = [
   ['Venezuela', /\b(venezuela|vzla|bs|bolivar(?:es)?|ves|banesco)\b/i],
-  ['Colombia',  /\b(colombia|cop|nequi|bancolombia|pesos\s+col)\b/i],
+  ['Colombia',  /\b(colombia|cop|nequi|bancolombia|pesos\s+col(?:ombianos)?)\b/i],
   ['Perú',      /\b(peru|soles|pen|yape|plin|bcp)\b/i],
-  ['Chile',     /\b(chile|clp|pesos\s+chil)\b/i],
-  ['Argentina', /\b(argentina|ars|pesos\s+arg|cbu|cvu)\b/i],
+  ['Chile',     /\b(chile|clp|pesos\s+chil(?:enos)?)\b/i],
+  ['Argentina', /\b(argentina|ars|pesos\s+arg(?:entinos)?|cbu|cvu)\b/i],
   ['Brasil',    /\b(brasil|brl|reales|pix)\b/i],
   ['Bolivia',   /\b(bolivia|bob)\b/i],
   ['Uruguay',   /\b(uruguay|uyu)\b/i],
@@ -1579,6 +1637,7 @@ function hora12Ec(iso){
   let h = d.getUTCHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12;
   return h + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' ' + ap;
 }
+__RESPUESTAS_CLIENTE__
 // La tasa para ENTREGAR en esa caja dolar (BINANCE / ZELLE) segun como paga el cliente y cuanto es.
 function precioMayor(g, forma, monto){
   const tc = tasaCerradaActiva(g, monto);
@@ -2483,8 +2542,41 @@ else if (esCerrarTasa(grupo, fila)){
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ en ' + (grupo.nombre || nombre) + ' (cierre de tasa): "' + texto + '"' });
   }
 }
-else if ((esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila)) && !(Array.isArray(datos.registros) && datos.registros.length) && !datos.pieza){
-  // ---------- CONSULTA DE TASA DEL MAYOR (30/11, solo vista previa en avisos) ----------
+else if ($('Hace Falta Publicar?').first().json.motivo === 'cuenta_dia'){
+  // ---------- LA CUENTA PARA PAGAR (Kelvin, 21/12) ----------
+  // Sale el texto y despues la cuenta sola en su propio mensaje, para que la pueda copiar (como en el detal). Fuera de horario, nada.
+  real = (MODO === 'real') && grupo.publicar === true;
+  if (real && abierto){
+    const claveC = pideCuentaDelDia(grupo, fila), paisC = claveC === 'peru' ? 'Perú' : claveC === 'mexico' ? 'México' : claveC === 'panama' ? 'Panamá' : claveC.charAt(0).toUpperCase() + claveC.slice(1);
+    const cuentaHoy = cuentaHoyDe(claveC);
+    if (cuentaHoy){
+      const textoC = 'Le paso la cuenta de ' + paisC + ' para hoy 👇 Cuando pague, envíenos el comprobante por aquí.';
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoC, citar: fila.mensaje_id, estado_fila: 'cuenta_dada', vista: '➡️ al cliente: "' + textoC + '"' });
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: cuentaHoy, estado_fila: 'cuenta_dada', vista: '➡️ al cliente: la cuenta del día' });
+      estadoFila = 'cuenta_dada';
+    } else {
+      const avisoC = '⚠️ ' + nombre + ' pidió la cuenta para pagar y no encontré una de ' + paisC + ' MAYOR para hoy en la hoja. Pásenla ustedes en ' + (grupo.nombre || 'su grupo') + '.';
+      envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoC, vista: avisoC });
+    }
+  }
+}
+else if ($('Hace Falta Publicar?').first().json.motivo === 'disponibilidad'){
+  // ---------- "¿HAY USDT?" (Kelvin, 21/12) ---------- solo con lo que el equipo dijo HOY en avisos; si no lo ha dicho, silencio.
+  real = (MODO === 'real') && grupo.publicar === true;
+  const pregD = preguntaDisponibilidad(fila.texto);
+  if (real && abierto && pregD){
+    const mD = montoDeConsulta(fila.texto);
+    if (mD && pregD.ids.length === 1) pregD.cotiza = mD;
+    const textoD = textoDisponibilidad(pregD);
+    if (textoD){
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoD, citar: fila.mensaje_id, estado_fila: 'disponibilidad', vista: '➡️ al cliente (si hay moneda): "' + textoD + '"' });
+      estadoFila = 'disponibilidad';
+    }
+  }
+}
+else if ((esConsultaTasa(grupo, fila) ? (!datos.pieza || montoDeConsulta(fila.texto)) : (!datos.pieza && esSeguimientoPaisTasa(grupo, fila))) && !(Array.isArray(datos.registros) && datos.registros.length)){
+  // ---------- CONSULTA DE TASA DEL MAYOR (30/11) ---------- desde el 21/12 se le contesta al cliente (Kelvin: "ya quiero que el bot vaya
+  // contestando cotizaciones"): grupo en real, que no sea proveedor, en horario y con el precio leido de la hoja. Lo demas, vista previa.
   const esPregunta = esConsultaTasa(grupo, fila);
   let seguimientoDe = null;
   if (!esPregunta){
@@ -2492,57 +2584,23 @@ else if ((esConsultaTasa(grupo, fila) || esSeguimientoPaisTasa(grupo, fila)) && 
     seguimientoDe = recientesDelCliente(15).slice().reverse().find(r => esConsultaTasa(grupo, r) && !detectarDestinoTasa(r.texto)) || null;
   }
   if (esPregunta || seguimientoDe){
-    const destino = detectarDestinoTasa(fila.texto);
-    const BANDERA = { Venezuela: '🇻🇪', Colombia: '🇨🇴', 'Perú': '🇵🇪', Chile: '🇨🇱', Argentina: '🇦🇷', Brasil: '🇧🇷', Bolivia: '🇧🇴', Uruguay: '🇺🇾', Paraguay: '🇵🇾', 'México': '🇲🇽', Ecuador: '🇪🇨', Europa: '🇪🇺', BINANCE: '🔶', ZELLE: '💵' };
-    const fmtMil = v => {
-      const r = v >= 100 ? (Math.round(v * 100) / 100) : (Math.round(v * 1000) / 1000);
-      const [ent, dec] = String(r).split('.');
-      const entFmt = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-      return dec ? (entFmt + ',' + dec) : entFmt;
-    };
-    let resp = '';
-    if (!destino){
-      resp = '¿Para qué país necesitas la tasa?';
-    } else {
-      const esCaja = destino === 'BINANCE' || destino === 'ZELLE' || destino === 'ECUADOR';
-      const pHoja = esCaja ? paisDeLaHoja(destino) : filaDeLaHoja(destino);
-      if (!pHoja){
-        resp = '⚠️ No encontré tasa vigente para ' + destino + ' en la hoja.';
-      } else {
-        const tRst = calcularTasaEnvio(pHoja, 'mayor_rst');
-        const tCta = calcularTasaEnvio(pHoja, 'mayor');
-        const tVol = tieneTasaMayorVolumen(pHoja) ? calcularTasaEnvio(pHoja, 'mayor_volumen') : 0;
-        const band = BANDERA[destino] || '🌎';
-        const lineasT = [band + ' *Tasa Mayor — ' + destino + '*'];
-        if (esCaja){
-          const pRst = Math.round((1 - tRst) * 10000) / 100, pCta = Math.round((1 - tCta) * 10000) / 100;
-          if (Math.abs(pRst - pCta) < 0.01) lineasT.push('• RST / Cuenta: *' + fmt2(pRst) + '%*');
-          else { lineasT.push('• RST: *' + fmt2(pRst) + '%*'); lineasT.push('• Por cuenta: *' + fmt2(pCta) + '%*'); }
-          if (tVol > 0){ const pVol = Math.round((1 - tVol) * 10000) / 100; if (Math.abs(pVol - pRst) >= 0.01) lineasT.push('• $1.000+ (un solo pedido): *' + fmt2(pVol) + '%*'); }
-        } else {
-          const cod = pHoja.codigo || '';
-          if (tRst > 0 && tCta > 0 && Math.abs(tRst - tCta) < 0.0005) lineasT.push('• RST / Cuenta: *' + fmtMil(tRst) + (cod ? ' ' + cod : '') + '* por dólar');
-          else {
-            if (tRst > 0) lineasT.push('• RST: *' + fmtMil(tRst) + (cod ? ' ' + cod : '') + '*');
-            if (tCta > 0) lineasT.push('• Por cuenta: *' + fmtMil(tCta) + (cod ? ' ' + cod : '') + '*');
-          }
-          if (tVol > 0 && Math.abs(tVol - tRst) >= 0.0005) lineasT.push('• $1.000+ (un solo pedido): *' + fmtMil(tVol) + (cod ? ' ' + cod : '') + '*');
-        }
-        const tc = tasaCerradaActiva(destino, 0);
-        if (tc) lineasT.push('🔒 Tienes tasa cerrada activa: *' + (tc.pct !== null && tc.pct !== undefined ? fmt2(tc.pct) + '%' : fmtMil(tc.tasa)) + '* (hasta las ' + hora12Ec(tc.vence_en) + ').');
-        resp = lineasT.join('\n');
-      }
-    }
-    // PRECIO DEL USDT (Kelvin, 21/12: "primero responderle precio y ya luego pedirle pedido o cuánto desea"): este SÍ sale al cliente (grupo
-    // en real, en horario y con el precio leido de la hoja). Las tasas de los demas paises siguen en vista previa.
-    if (destino === 'BINANCE' && /%/.test(resp) && MODO === 'real' && grupo.publicar === true && grupo.proveedor !== true && abierto){
+    const normD = quitar(fila.texto);
+    // todos los paises que nombra ("tasa para Colombia y Perú"); Ecuador es de donde sale, solo cuenta si es el unico
+    let destinosT = DESTINOS_TASA.filter(([, rx]) => rx.test(normD)).map(x => x[0]);
+    if (destinosT.length > 1) destinosT = destinosT.filter(x => x !== 'Ecuador');
+    const montoT = destinosT.length === 1 ? (montoDeConsulta(fila.texto) || (seguimientoDe && montoDeConsulta(seguimientoDe.texto)) || null) : null;
+    const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, textoTasaMayor(x, montoT)));
+    const ok = resps.every(x => x.ok);
+    const resp = resps.length ? resps.map(x => x.texto).join('\n\n') : '¿Para qué país necesitas la tasa?';
+    const contestar = ok && destinosT.length <= 3 && !destinosT.includes('Ecuador') && !destinosT.includes('Europa') && (!!seguimientoDe || tasaParaContestar(fila));
+    if (contestar && MODO === 'real' && grupo.publicar === true && grupo.proveedor !== true && abierto){
       real = true;
-      const textoU = resp + '\n\n¿Cuánto desea? Envíenos el monto y su billetera, correo o ID de Binance.';
-      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoU, citar: fila.mensaje_id, estado_fila: 'precio_usdt', vista: '➡️ al cliente (precio del USDT): "' + textoU + '"' });
-      estadoFila = 'precio_usdt';
+      const textoU = resps.length === 1 ? resp + '\n\n' + cierreTasa(resps[0].destino, resps[0].conMonto) : resp;
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoU, citar: fila.mensaje_id, estado_fila: 'tasa_dada', vista: '➡️ al cliente (tasa): "' + textoU + '"' });
+      estadoFila = 'tasa_dada';
     } else {
-    const vista = '💬 Consulta de tasa' + (seguimientoDe ? ' (respondió país)' : '') + ': "' + String(fila.texto || '').trim().slice(0, 100) + '"\n➡️ al cliente:\n' + resp;
-    envios.push({ etapa: 'tasa', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
+      const vista = '💬 Consulta de tasa' + (seguimientoDe ? ' (respondió país)' : '') + ': "' + String(fila.texto || '').trim().slice(0, 100) + '"\n➡️ al cliente:\n' + resp;
+      envios.push({ etapa: 'tasa', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: vista, vista });
     }
   }
 }
@@ -3780,6 +3838,24 @@ if (montosVig.length && salida.length) salida[0].json.montosVig = montosVig;
 if (consolidadoCobros && salida.length) salida[0].json.consolidadoCobros = consolidadoCobros;
 return salida;
 '@
+# --- respuestas al cliente (21/12): mayor_respuestas.js + el lector de CSV y la cuenta del dia del bot del detal, copiados tal cual ---
+function Leer-Js($rel){ return ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $rel), [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF).Replace("`r`n", "`n") }
+function Cortar-Js($texto, $ini, $fin, [switch]$sinFin){
+  $i = $texto.IndexOf($ini); if($i -lt 0){ throw "No encontre '$ini' en build_ia_atencion.ps1" }
+  $j = $texto.IndexOf($fin, $i + $ini.Length); if($j -lt 0){ throw "No encontre el final de '$ini' en build_ia_atencion.ps1" }
+  if($sinFin){ return $texto.Substring($i, $j - $i) } else { return $texto.Substring($i, $j + $fin.Length - $i) }
+}
+$iaTxt = Leer-Js 'build_ia_atencion.ps1'
+$parseCsvDetal = Cortar-Js $iaTxt 'function parseCSV(text){' "`n}`n"
+$bloqueCuentasDetal = Cortar-Js $iaTxt '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DEL CLIENTE' -sinFin
+$lectorDetal = "$('Consultar Cuentas')"
+if(-not $bloqueCuentasDetal.Contains($lectorDetal) -or $bloqueCuentasDetal -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal cambio: revisa build_mayor.ps1' }
+$bloqueCuentasDetal = $bloqueCuentasDetal.Replace($lectorDetal, "$('Leer Tasas')")
+$disponibilidadJs = (Leer-Js 'disponibilidad_jk.js').TrimEnd()
+$hacePublicarCode = $hacePublicarCode.Replace('__DISPONIBILIDAD__', $disponibilidadJs)
+$respuestasJs = $disponibilidadJs + "`n" + (Leer-Js 'mayor_respuestas.js').TrimEnd().Replace('__PARSE_CSV__', $parseCsvDetal).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasDetal)
+$decidirPublicacionCode = $decidirPublicacionCode.Replace('__RESPUESTAS_CLIENTE__', $respuestasJs)
+if($decidirPublicacionCode -match '__(RESPUESTAS_CLIENTE|PARSE_CSV|BLOQUE_CUENTAS)__' -or $hacePublicarCode.Contains('__DISPONIBILIDAD__')){ throw 'Quedo un marcador de las respuestas al cliente sin reemplazar.' }
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__PUBLICAR_COMUN__', $publicarJs).Replace('__SI_NO__', $siNoJs)
 $decidirPublicacionCode = $decidirPublicacionCode.Replace('__MODO__', $MAYOR_MODO).Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS).Replace('__STICKER_BASE__', $STICKER_BASE)
 
@@ -4699,6 +4775,12 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true
   },
   [ordered]@{
+    # Que moneda hay HOY, segun lo que dijo el equipo en el grupo de avisos ("hay usdt"). Lo guarda "Avisos: pasar cuentas y tasas" (21/12).
+    parameters = @{ operation = 'get'; key = 'monedasJK'; keyType = 'string'; propertyName = 'monedas'; options = @{} }
+    id = 'c1d2e3f4-0088-4b00-8b00-mayor0000088'; name = 'Redis Leer Monedas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1936,300)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
     # ¿Como pasa la operadora los pedidos de ESTE cliente en los grupos de paises? ("NOMBRE / RST" o "NOMBRE / CUENTA", 27/11).
     # Busca las cabeceras de los ultimos 45 dias que tengan la 1ra palabra del nombre del cliente ("Hace Falta Publicar?" la
     # saca); "Decidir Publicacion" se queda solo con las que son de verdad de este cliente.
@@ -5193,7 +5275,8 @@ $connections = [ordered]@{
   'Revisar Borrado'        = @{ main = @( ,@( @{ node='Cobro de lo Publicado'; type='main'; index=0 } ) ) }
   'Cobro de lo Publicado'  = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
   'Redis Leer Sin Banco'   = @{ main = @( ,@( @{ node='Leer Tasas'; type='main'; index=0 } ) ) }
-  'Leer Tasas'             = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
+  'Leer Tasas'             = @{ main = @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) }
+  'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }
   'Saldo del Cliente'      = @{ main = @( ,@( @{ node='Corte del Cobrador'; type='main'; index=0 } ) ) }
   'Corte del Cobrador'     = @{ main = @( ,@( @{ node='Filas de Cobros'; type='main'; index=0 } ) ) }

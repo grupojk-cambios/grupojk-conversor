@@ -38,6 +38,7 @@
 $ErrorActionPreference = 'Stop'
 
 $GRUPO_AVISOS = '120363413942097019@g.us'        # grupo "Notificaciones Clientes"
+$redisCred   = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
 $openAiCred  = @{ openAiApi = @{ id = '44lRGIyEnSk1lMc5'; name = 'cambios jk para n8n' } }
 $evoHttpCred = @{ httpHeaderAuth = @{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
 $supaCred    = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambios JK' } }
@@ -132,6 +133,7 @@ const audio = e.audio === true;
 const texto = String(e.texto || '').trim();
 if (!texto) return [];
 __HORARIO_JK__
+__DISPONIBILIDAD__
 __ES_PREGUNTA__
 __PREGUNTAS__
 let memoria = {};
@@ -325,6 +327,24 @@ const alaIA = () => {
     hoyTxt: fechaJK(ec) + ' de ' + ec.getUTCFullYear(), horaTxt: ec.toISOString().slice(11, 16), horarioTxt: respuestaHorario('', ahora),
     charla: charla.map(c => 'PREGUNTA: ' + c.q + '\nRESPUESTA: ' + c.a).join('\n') }) }];
 };
+// ===== ¿QUE MONEDA HAY HOY? (21/12, Kelvin) ===== "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500": se guarda en Redis
+// (monedasJK) y el mayor contesta con eso a los clientes que preguntan en su grupo. "¿hay usdt?" / "¿qué moneda hay?": dice lo anotado.
+if (!citadoP){
+  const dichoM = dichoDisponibilidad(texto);
+  if (dichoM && dichoM.duda){
+    const nM = nombreMonedaJK(dichoM.duda), corto = nM === 'USDT' ? 'usdt' : nM.toLowerCase();
+    return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: '¿Hay o ya no hay ' + nM + '? Escribe *hay ' + corto + '* o *no hay ' + corto + '*.' }) }];
+  }
+  if (dichoM){
+    const hM = horarioDe(ahora), ecM = new Date(ahora - 5 * 3600000);
+    if (!hM.rango || ecM.getUTCHours() + ecM.getUTCMinutes() / 60 >= hM.rango[1])
+      return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: 'Ya estamos cerrados, así que no lo anoté. Dímelo el próximo día y les contesto a los clientes.' }) }];
+    return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: dichoM }) }];
+  }
+  const tM = palabrasP(texto);
+  if (/\b(?:que|cuales?)\s+monedas?\s+(?:hay|tenemos)\b/.test(tM) || (tM.trim().split(' ').length <= 7 && preguntaDisponibilidad(texto)))
+    return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
+}
 if (preguntaP && pideHorario(texto)) return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: respuestaHorario(texto, ahora) }) }];
 const tP = palabrasP(texto), pideTasaP = /\b(?:tasas?|pizarra|cotiz\w*)\b/.test(tP);
 if (preguntaP && (citadoP || (esDelNegocio(texto) && !pideTasaP))) return alaIA();
@@ -338,7 +358,7 @@ if (pedidoP.length){
 return preguntaP ? alaIA() : [];
 '@
 . (Join-Path $PSScriptRoot 'horario_jk.ps1')
-$entenderCode = $entenderCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__ES_PREGUNTA__', (Leer-Texto 'avisos_es_pregunta.js').TrimEnd()).Replace('__PREGUNTAS__', (Leer-Texto 'avisos_preguntas.js').TrimEnd())
+$entenderCode = $entenderCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd()).Replace('__ES_PREGUNTA__', (Leer-Texto 'avisos_es_pregunta.js').TrimEnd()).Replace('__PREGUNTAS__', (Leer-Texto 'avisos_preguntas.js').TrimEnd())
 $entenderCode = $entenderCode.Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
 
 # ===================== 15-21. PREGUNTAS LIBRES: LEER, SUMAR Y REDACTAR =====================
@@ -403,6 +423,21 @@ $armarCode = @'
 const p = $('Entender Pedido').first().json || {};
 const salida = t => ({ json: { texto: t, msgId: p.msgId, jid: p.jid } });
 if (p.pedido === 'preguntar') return [salida((p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '') + p.pregunta)];
+
+// ---------- que moneda hay hoy (21/12) ----------
+if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
+__DISPONIBILIDAD__
+  const ahoraM = Date.now(), oido = p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '';
+  const j0 = ($('Redis Leer Monedas').first() || {}).json || {};
+  const m = Object.assign({}, monedasDeHoy(j0.monedas, ahoraM));
+  for (const d of (p.pedido === 'moneda' ? p.dicho : [])) m[d.id] = { e: d.e, max: d.max || null, t: ahoraM };
+  const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].max ? ' (hasta ' + m[id].max + '$)' : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
+  if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
+    : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.'))];
+  const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._',
+    msgId: p.msgId, jid: p.jid, guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m }) };
+  return [{ json: j }];
+}
 
 // ---------- lo que necesitan las piezas copiadas ----------
 let memoria = {};
@@ -577,9 +612,10 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
 }
 return salidas;
 '@
+$armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd())
 $armarCode = $armarCode.Replace('__PARSE_CSV__', $parseCsvJs).Replace('__APP_HOJA__', $appHojaJs).Replace('__MOTOR_JK__', $motorJs)
 $armarCode = $armarCode.Replace('__FORMATEAR_TASA__', $formatearTasaJs).Replace('__PIZARRA__', $pizarraJs).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasJs)
-if($armarCode -match '__(PARSE_CSV|APP_HOJA|MOTOR_JK|FORMATEAR_TASA|PIZARRA|BLOQUE_CUENTAS)__'){ throw 'Quedo un marcador sin reemplazar en Armar Respuesta.' }
+if($armarCode -match '__(DISPONIBILIDAD|PARSE_CSV|APP_HOJA|MOTOR_JK|FORMATEAR_TASA|PIZARRA|BLOQUE_CUENTAS)__'){ throw 'Quedo un marcador sin reemplazar en Armar Respuesta.' }
 
 # ===================== NOTA =====================
 $nota = @'
@@ -592,6 +628,7 @@ $nota = @'
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
+- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.
 
@@ -599,7 +636,7 @@ $nota = @'
 
 **Lo llama:** el bot principal (nodo "Avisos Cuentas y Tasas").
 
-**Necesita:** credenciales OpenAI "cambios jk para n8n" (audios y preguntas), Evolution apikey Kelvin 0380, Supabase Cambios JK y, para la contabilidad, "Supabase Sistema Contable".
+**Necesita:** credenciales Redis (la moneda del día), OpenAI "cambios jk para n8n" (audios y preguntas), Evolution apikey Kelvin 0380, Supabase Cambios JK y, para la contabilidad, "Supabase Sistema Contable".
 
 **Se arma con** build_avisos_cuentas.ps1 (no editar a mano: el próximo despliegue lo pisa).
 '@
@@ -672,6 +709,26 @@ $nodes = @(
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; executeOnce = $true
   },
   [ordered]@{ parameters = @{ jsCode = $armarCode }; id = ($P + '0010-4a00-8a00-ctaarmar0001'); name = 'Armar Respuesta'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2160, $y) },
+  # ---------- que moneda hay hoy (21/12): se lee antes de contestar y se guarda ANTES de decir "Anotado" ----------
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'monedasJK'; keyType = 'string'; propertyName = 'monedas'; options = @{} }
+    id = ($P + '0030-4a00-8a00-ctaleermon01'); name = 'Redis Leer Monedas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2040, ($y + 160))
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.guardar }}'; value2 = '={{true}}' } ) } }
+    id = ($P + '0031-4a00-8a00-ctaesmoneda1'); name = '¿Es Moneda?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2280, -60)
+  },
+  [ordered]@{
+    # Ademas del dia que lleva dentro, se borra solo a las 20 horas.
+    parameters = @{ operation = 'set'; key = 'monedasJK'; value = '={{ $json.guardar }}'; keyType = 'string'; expire = $true; ttl = 72000 }
+    id = ($P + '0032-4a00-8a00-ctaguardmon1'); name = 'Redis Guardar Monedas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2500, -60)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = "const a = `$('Armar Respuesta').first().json;`nconst mal = !!((`$input.first() || {}).json || {}).error;`nreturn [{ json: { texto: mal ? '⚠️ No lo pude anotar ahorita. Escríbelo otra vez en un minuto.' : a.texto, msgId: a.msgId, jid: a.jid } }];" }
+    id = ($P + '0033-4a00-8a00-ctaconfmon01'); name = 'Confirmar Moneda'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2720, -60)
+  },
   (& $enviar '0011-4a00-8a00-ctarespond01' 'Responder en Avisos' 2400 $y '={{ JSON.stringify({ number: $json.jid, text: $json.texto, quoted: { key: { id: $json.msgId } } }) }}'),
   [ordered]@{
     # Si la cita fallo (el mensaje a veces no esta en Evolution), se manda igual sin citar.
@@ -726,8 +783,12 @@ $connections = [ordered]@{
   'Responder con IA'       = (C 'Armar Respuesta IA')
   'Armar Respuesta IA'     = (C 'Mensajes a Enviar')
   'Consultar Tasas'        = (C 'Consultar Cuentas')
-  'Consultar Cuentas'      = (C 'Armar Respuesta')
-  'Armar Respuesta'        = (C 'Mensajes a Enviar')
+  'Consultar Cuentas'      = (C 'Redis Leer Monedas')
+  'Redis Leer Monedas'     = (C 'Armar Respuesta')
+  'Armar Respuesta'        = (C '¿Es Moneda?')
+  '¿Es Moneda?'            = (C2 'Redis Guardar Monedas' 'Mensajes a Enviar')
+  'Redis Guardar Monedas'  = (C 'Confirmar Moneda')
+  'Confirmar Moneda'       = (C 'Mensajes a Enviar')
   'Mensajes a Enviar'      = (C 'Responder en Avisos')
   'Responder en Avisos'    = (C 'Fallo la Cita?')
   'Fallo la Cita?'         = (C2Solo 'Responder sin Cita')

@@ -1654,7 +1654,10 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   )) : !!audioC;
   let citadoC = '';
   try { const qC = ctxC.quotedMessage || {}; citadoC = String(qC.conversation || (qC.extendedTextMessage || {}).text || (qC.imageMessage || {}).caption || ''); } catch(e){}
-  if ((!ctxC.stanzaId && pideC) || preguntaC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
+  // (21/12) "hay usdt", "no hay bs", "usdt listo por hoy": el equipo dice que moneda hay (disponibilidad_jk.js)
+__DISPONIBILIDAD__
+  const dichoC = !ctxC.stanzaId && !!texto && !!dichoDisponibilidad(texto);
+  if ((!ctxC.stanzaId && pideC) || preguntaC || dichoC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====
@@ -1924,6 +1927,7 @@ $soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
 $esPreguntaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'avisos_es_pregunta.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd()
 $soloEstosCode = $soloEstosCode.Replace('__ES_PREGUNTA__', $esPreguntaJs)
+$soloEstosCode = $soloEstosCode.Replace('__DISPONIBILIDAD__', [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'disponibilidad_jk.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd())
 $soloEstosCode = $soloEstosCode.Replace('__CUENTAS_AVISOS__', $(if ($CUENTAS_ACTIVO) { 'true' } else { 'false' }))
 $GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)
@@ -3379,5 +3383,5 @@ $connections['Redis Leer Publicacion Detal'] = @{ main = @( ,@( @{ node='Solo Es
 $body = [ordered]@{ name = 'Bot WhatsApp CAMBIOS JK'; nodes = $nodes; connections = $connections; settings = @{ executionOrder = 'v1' } }
 
 $json = $body | ConvertTo-Json -Depth 40
-$json | Out-File -FilePath "C:\Users\USER\Documents\APP PARA CAMBIOS JK CONVERSOR\workflow_bot_whatsapp_v12.json" -Encoding utf8
+$json | Out-File -FilePath (Join-Path $PSScriptRoot 'workflow_bot_whatsapp_v12.json') -Encoding utf8
 Write-Output ("JSON v12 generado. Longitud: " + $json.Length + " chars. Nodos: " + $nodes.Count)

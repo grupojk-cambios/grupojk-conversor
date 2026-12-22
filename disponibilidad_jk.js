@@ -1,0 +1,90 @@
+// ===== ¿HAY MONEDA? (Kelvin, 21/12: "¿hay USDT?... como lo podemos hacer para que sepa?") =====
+// UNICO sitio: disponibilidad_jk.js. Lo copian al construirse el bot principal, "Avisos: pasar cuentas y tasas" y el mayor.
+//   dichoDisponibilidad:     el equipo LO DICE en el grupo de avisos ("hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500").
+//   preguntaDisponibilidad:  un cliente (o el equipo) LO PREGUNTA ("¿hay usdt?", "nada de bs?", "tienes zelle para 280$?").
+// Se guarda en Redis (monedasJK) con el dia: { dia, m: { BINANCE: { e: 'si' | 'no' | 'agotado', max, t } } }. Otro dia = no se sabe = silencio.
+// El EFECTIVO no entra: depende de la ciudad, lo contesta el equipo.
+const MONEDAS_JK = [
+  ['BINANCE', 'USDT', 'usdt|tether|binance'],
+  ['Venezuela', 'bolívares', 'bs|bolivares|bolivar|bolos|venezuela|vzla|pago movil'],
+  ['ZELLE', 'Zelle', 'zelles?|zele'],
+  ['Colombia', 'pesos colombianos', 'colombia|cop|nequi|bancolombia|pesos col(?:ombianos)?'],
+  ['Perú', 'soles', 'peru|soles|yape|plin'],
+  ['Chile', 'pesos chilenos', 'chile|clp|pesos chil(?:enos)?'],
+  ['Argentina', 'pesos argentinos', 'argentina|ars|pesos arg(?:entinos)?'],
+  ['Brasil', 'reales', 'brasil|brl|reales|pix'],
+  ['Bolivia', 'bolivianos', 'bolivia|bolivianos'],
+  ['Uruguay', 'pesos uruguayos', 'uruguay|pesos uruguayos'],
+  ['Paraguay', 'guaraníes', 'paraguay|guaranies'],
+  ['México', 'pesos mexicanos', 'mexico|mxn|pesos mex(?:icanos)?'],
+  ['Europa', 'euros', 'europa|euros?|espana']
+];
+const nombreMonedaJK = id => (MONEDAS_JK.find(m => m[0] === id) || [id, id])[1];
+const llanoMonedaJK = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const RX_MONEDA_JK = '(?:' + MONEDAS_JK.map(m => m[2]).join('|') + ')';
+function monedasEnJK(t){
+  const s = llanoMonedaJK(t);
+  return MONEDAS_JK.filter(m => new RegExp('\\b(?:' + m[2] + ')\\b').test(s)).map(m => m[0]);
+}
+// Lo que dice el equipo. Cada parte ("hay usdt, no hay bs") tiene que entenderse ENTERA; si sobra una palabra, no era esto (null).
+// [{ id, e, max }] o { duda: 'BINANCE' } con "usdt listo" (¿listo porque llegó o porque se acabó?).
+function dichoDisponibilidad(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 140 || /[?¿]/.test(crudo)) return null;
+  const s = llanoMonedaJK(crudo).replace(/(\d)[.,](\d{3})\b/g, '$1$2').replace(/[^a-z0-9$,;.\n]+/g, ' ')
+    .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
+  const partes = s.split(/[,;.\n]+|\bpero\b|\by\s+(?=(?:ya\s+|si\s+|aun\s+|todavia\s+)*(?:no|hay|tenemos|llego|llegaron|esperando)\b)/).map(x => x.trim()).filter(Boolean);
+  if (!partes.length) return null;
+  const out = {};
+  let duda = '';
+  for (const p of partes){
+    const ids = monedasEnJK(p);
+    if (!ids.length) return null;
+    let r = ' ' + p.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ') + ' ';
+    let max = null;
+    r = r.replace(/\bhasta\s+\$?\s*(\d+)\s*(?:\$|usd|dolares)?/, (x, n) => { max = Number(n); return ' '; });
+    const quita = re => { const v = re.test(r); r = r.replace(re, ' '); return v; };
+    const porHoy = quita(/\b(?:por hoy|hasta manana|para hoy)\b/);
+    const no = quita(/\b(?:no hay|no tenemos|no tengo|no queda|no quedan|no quedo|no ha llegado|no llego|no llega|ya no|se acabo|se acabaron|se termino|agotad[oa]s?|esperando|esperamos|nada de|sin|aun no|todavia no|no)\b/);
+    const acabo = /se acab|se termin|agotad|ya no/.test(p);
+    const si = quita(/\b(?:si hay|ya hay|hay|tenemos|tengo|llego|llegaron|disponibles?|si)\b/);
+    const listo = quita(/\b(?:listos?|listas?)\b/);
+    r = r.replace(/\b(?:disponibles?|llego|llegaron|mas|ya|y|o|ni|de|en|el|la|los|las|moneda|hoy|ahora|ahorita|aun|todavia|nada|por|para|envios?|enviar|bastante|bueno|bien|momento|los momentos)\b/g, ' ').replace(/[$\s]+/g, '');
+    if (r) return null;
+    let e = '';
+    if (listo && !no && !si){ if (porHoy) e = 'agotado'; else { duda = duda || ids[0]; continue; } }
+    else if (no) e = (acabo || porHoy) ? 'agotado' : 'no';
+    else if (si) e = 'si';
+    if (!e) return null;
+    for (const id of ids) out[id] = { id, e, max: e === 'si' ? max : null };
+  }
+  if (duda) return { duda };
+  return Object.keys(out).map(k => out[k]);
+}
+// Lo que pregunta un cliente: { ids, monto } o null. Una charla con "hay" o "tienes" y otra cosa encima no es esto.
+function preguntaDisponibilidad(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 120) return null;
+  const s = llanoMonedaJK(crudo).replace(/@\d+/g, ' ');
+  if (/\d{8,}/.test(s.replace(/[\s\-]/g, ''))) return null;
+  if (/\b1\s*(?:[-xa]|por)\s*1\b|\buno a uno\b|\ba como\b/.test(s)) return null;      // un precio especial (1-1) lo da el equipo
+  if (/\b(?:cuant[oa]s?|cuentas?|cta|tasas?|precio|efectivo|cash|fisico|billetes?|problemas?|fall\w*|error|refleja\w*|comision\w*|devol\w*|demora\w*|pendientes?|debes?|debo|pagar(?:me|le)?|mand\w+|envi(?:o|e|aste|aron|ado)|pas(?:o|e|aste|aron|ado)|comprobante|captur\w*|cupo|avis\w+)\b/.test(s.replace(/para (?:pasar\w*|enviar\w*)/g, ' '))) return null;
+  const n = s.replace(/[^a-z0-9$?¿\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const HAY = '(?:hay|tienen?|tienes|tendras?|tendran|queda|quedan|quedo|quedaron|llego|llegaron|disponibles?|nada de|nada)';
+  const PUENTE = '(?:\\s+(?:de|del|en|por|para|a|algo|aun|todavia|mas|ni|nada|ya|disponibles?|disponibilidad|enviar|envios?|hoy|unos|algunos|en este momento|\\$?\\d+\\s*\\$?|usd|dolares))*';
+  const pide = new RegExp('\\b' + HAY + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
+    || new RegExp('\\b' + RX_MONEDA_JK + '\\s+(?:hay|disponibles?|tienes|tienen?|tendras?)\\b').test(n);
+  if (!pide) return null;
+  // sin signo de pregunta solo vale si el mensaje es practicamente eso ("viejo tendrá usdt", "aun nada de bs")
+  if (!/[?¿]/.test(crudo) && (n.split(' ').length > 9 || /\b(?:ya|si|no)\s+(?:hay|tienen?|tienes)\b/.test(n))) return null;
+  const ids = monedasEnJK(n);
+  const m = n.match(/\$\s*(\d+)|(\d+)\s*(?:\$|usd|dolares)/) || n.match(/\b(\d{2,6})\b/);
+  return { ids, monto: m ? Number(m[1] || m[2]) : null };
+}
+// Lo guardado en Redis, solo si es de HOY (hora de Ecuador).
+function monedasDeHoy(crudo, ahora){
+  let v = crudo;
+  try { if (typeof v === 'string') v = JSON.parse(v); } catch(e){ v = null; }
+  const hoy = new Date(ahora - 5 * 3600000).toISOString().slice(0, 10);
+  return (v && v.dia === hoy && v.m) ? v.m : {};
+}

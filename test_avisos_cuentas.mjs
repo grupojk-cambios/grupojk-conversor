@@ -291,7 +291,8 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   const sig = n => ((c[n] || {}).main || []).map(s => (s || []).map(x => x.node));
   chk(JSON.stringify(sig('¿Es Audio?')) === JSON.stringify([['Descargar Audio'], ['Entender Pedido']]), '¿Es Audio? -> si: Descargar Audio / no: Entender Pedido');
   chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === '¿Es Pregunta?' && sig('¿Es Pregunta?')[1][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
-      && sig('Consultar Cuentas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
+      && sig('Consultar Cuentas')[0][0] === 'Redis Leer Monedas' && sig('Redis Leer Monedas')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === '¿Es Moneda?'
+      && sig('¿Es Moneda?')[0][0] === 'Redis Guardar Monedas' && sig('¿Es Moneda?')[1][0] === 'Mensajes a Enviar' && sig('Redis Guardar Monedas')[0][0] === 'Confirmar Moneda' && sig('Confirmar Moneda')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
       'la cadena completa hasta Responder en Avisos / sin Cita');
   const resp1 = nodo(wf, 'Responder en Avisos');
   chk(resp1.parameters.options.batching.batch.batchSize === 1, 'los mensajes salen de a uno y en orden (DETAL antes que MAYOR)');
@@ -452,6 +453,35 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   const s = n => ((wf.connections[n] || {}).main || []).map(x => (x || []).map(q => q.node).join());
   chk(s('¿Es Pregunta?').join('|') === 'Plan del Bot|Consultar Tasas' && s('Armar Resumen')[0] === 'Responder con IA' && s('Responder con IA')[0] === 'Armar Respuesta IA' && s('Armar Respuesta IA')[0] === 'Mensajes a Enviar'
       && wf.connections['Modelo OpenAI'].ai_languageModel[0][0].node === 'Responder con IA', 'el camino de las preguntas esta completo');
+}
+
+console.log('');
+console.log('=== 6) QUE MONEDA HAY HOY (21/12) ===');
+{
+  const ahora = Date.parse('2026-12-21T16:00:00Z');      // lunes 11:00 am
+  const cE = nodo(wf, 'Entender Pedido').parameters.jsCode, cA = nodo(wf, 'Armar Respuesta').parameters.jsCode, cC = nodo(wf, 'Confirmar Moneda').parameters.jsCode;
+  const ent = async (texto, o = {}) => (await correr(cE, { entrada: Object.assign({ texto, msgId: 'M1', jid: AVISOS }, o), ahora: o.ahora || ahora }))[0] || null;
+  const arma = async (p, guardado) => (await correr(cA, { ahora, tablas: { 'Entender Pedido': [p], 'Redis Leer Monedas': [{ monedas: guardado || null }] } }))[0];
+  const ver = async (t, esp) => { const r = await ent(t); const v = r && r.pedido === 'moneda' ? r.dicho.map(d => d.id + ':' + d.e + (d.max ? ':' + d.max : '')).join() : r && r.pedido; chk(v === esp, '"' + t + '" -> ' + esp, JSON.stringify(r)); };
+  for (const [t, e] of [['hay usdt', 'BINANCE:si'], ['No hay bs', 'Venezuela:no'], ['usdt listo por hoy', 'BINANCE:agotado'], ['hay zelle hasta 500$', 'ZELLE:si:500'], ['hay usdt, no hay bs', 'BINANCE:si,Venezuela:no'], ['esperando usdt y bs', 'BINANCE:no,Venezuela:no'], ['Ya llegó usdt', 'BINANCE:si'],
+    ['hay usdt?', 'moneda_ver'], ['¿qué moneda hay hoy?', 'moneda_ver'], ['usdt listo', 'preguntar']]) await ver(t, e);
+  for (const t of ['hay bs que pagarle a Pedro', 'hay un pedido de usdt pendiente', '¿cuánto hay en bolívares por cobrar?', 'cuenta Ecuador', 'tasa usdt mayor']){ const r = await ent(t); chk(!r || !/^moneda/.test(r.pedido), '"' + t + '" no es eso', JSON.stringify(r)); }
+  const noche = await ent('hay usdt', { ahora: Date.parse('2026-12-22T02:00:00Z') });
+  chk(noche.pedido === 'preguntar' && /cerrados/.test(noche.pregunta), 'despues del cierre no se anota, y lo dice', JSON.stringify(noche));
+  const r1 = await arma(await ent('hay usdt')), g1 = JSON.parse(r1.guardar);
+  chk(/Anotado ✅/.test(r1.texto) && /USDT: \*sí hay\*/.test(r1.texto) && g1.dia === '2026-12-21' && g1.m.BINANCE.e === 'si', 'anota y confirma', JSON.stringify(r1));
+  const r2 = await arma(await ent('no hay bs'), r1.guardar), g2 = JSON.parse(r2.guardar);
+  chk(g2.m.BINANCE.e === 'si' && g2.m.Venezuela.e === 'no' && /bolívares: \*no hay\*/.test(r2.texto), 'lo segundo no borra lo primero');
+  const r3 = JSON.parse((await arma(await ent('no hay bs'), JSON.stringify({ dia: '2026-12-20', m: { ZELLE: { e: 'si' } } }))).guardar);
+  chk(!r3.m.ZELLE, 'lo de ayer no se arrastra');
+  const v = await arma(await ent('hay usdt?'), r2.guardar);
+  chk(!v.guardar && /Lo que me han dicho hoy/.test(v.texto), '"hay usdt?" dice lo anotado y no guarda nada');
+  chk(/Hoy no me han dicho/.test((await arma(await ent('hay usdt?'))).texto), '   ...y si nadie ha dicho nada, lo dice');
+  const conf = async e => (await correr(cC, { entrada: e, tablas: { 'Armar Respuesta': [r1] } }))[0].texto;
+  chk(/Anotado/.test(await conf(r1)) && /No lo pude anotar/.test(await conf({ error: 'x' })), 'si Redis falla, no dice "Anotado"');
+  // lo que guarda avisos lo entiende el mayor (misma llave, mismo codigo)
+  const may = leer('workflow_mayor.json'), comun = readFileSync('disponibilidad_jk.js', 'utf8').replace(/\r\n/g, '\n').trimEnd();
+  chk(nodo(may, 'Redis Leer Monedas').parameters.key === nodo(wf, 'Redis Guardar Monedas').parameters.key && [nodo(may, 'Decidir Publicacion'), nodo(may, 'Hace Falta Publicar?'), nodo(wf, 'Entender Pedido'), nodo(wf, 'Armar Respuesta'), nodo(wfBot, 'Solo Estos Numeros')].every(x => x.parameters.jsCode.replace(/\r\n/g, '\n').includes(comun)), 'los 3 workflows llevan el mismo disponibilidad_jk.js');
 }
 
 console.log('');

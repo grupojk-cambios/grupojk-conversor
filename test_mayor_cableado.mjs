@@ -204,7 +204,7 @@ console.log('=== 5) El workflow del mayor ===');
       && JSON.stringify(sale('Rastro en Bancos')) === '["Revisar Borrado"]' && JSON.stringify(sale('Revisar Borrado')) === '["Cobro de lo Publicado"]'
       // (12/12: el "NO COBRAR") Revisar Borrado -> Cobro de lo Publicado -> Redis Leer Sin Banco
       && JSON.stringify(sale('Cobro de lo Publicado')) === '["Redis Leer Sin Banco"]'
-      && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Formas de Pago Vistas"]'
+      && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Redis Leer Monedas"]' && JSON.stringify(sale('Redis Leer Monedas')) === '["Formas de Pago Vistas"]'
       && JSON.stringify(sale('Formas de Pago Vistas')) === '["Saldo del Cliente"]' && JSON.stringify(sale('Saldo del Cliente')) === '["Corte del Cobrador"]'
       && JSON.stringify(sale('Corte del Cobrador')) === '["Filas de Cobros"]' && JSON.stringify(sale('Filas de Cobros')) === '["¿Foto de Pago?"]'
       && JSON.stringify(sale('Leer Pago')) === '["Decidir Publicacion"]',
@@ -248,6 +248,9 @@ console.log('=== 5) El workflow del mayor ===');
   chk(lt.parameters.method === 'GET' && /docs\.google\.com\/spreadsheets\/.*output=csv/.test(lt.parameters.url) && !lt.credentials && lt.executeOnce === true
       && lt.onError === 'continueRegularOutput' && lt.alwaysOutputData === true, '"Leer Tasas": solo lee la hoja publicada (GET, sin credenciales), una vez, y si falla no se cae');
   // "sin banco" (27/11): las veces que el cliente no puso el banco; UNA sola lectura, y si Redis falla igual sigue
+  const lm = nodo(mayor, 'Redis Leer Monedas');
+  chk(lm.parameters.operation === 'get' && lm.parameters.key === 'monedasJK' && lm.executeOnce === true && lm.alwaysOutputData === true && lm.onError === 'continueRegularOutput' && !!lm.credentials, '"Redis Leer Monedas": solo lee, una vez, y si falla no se cae');
+  chk(/motivo === "cuenta_dia" \? "gid=908170655/.test(lt.parameters.url), '"Leer Tasas" baja la hoja de CUENTAS solo cuando piden la cuenta');
   const sb = nodo(mayor, 'Redis Leer Sin Banco');
   chk(sb.executeOnce === true && sb.alwaysOutputData === true && sb.onError === 'continueRegularOutput' && !!sb.credentials && sb.parameters.operation === 'get'
       && /sinBanco:/.test(sb.parameters.key), '"Redis Leer Sin Banco": una sola lectura (sinBanco:<grupo>), con credencial, y si falla no se cae');
