@@ -2757,9 +2757,9 @@ console.log('=== CORTE Y CIERRE DE COBROS SIN RESTAR LAS ENTREGAS (Kelvin, 21/12
   chk(p.envios.flatMap(e => e.cortes || []).some(c => c.total_usd === 1404.8 && c.n_rst === 3), '...el corte se cierra con 1404.80$', '-> ' + JSON.stringify(p.envios.map(e => e.cortes)));
   chk((bot(p)[0] || {}).total === 1404.8, '...y esa es la suma que se compara con la del cobrador', '-> ' + JSON.stringify(bot(p)));
 
-  // 2) solo entregas (7:28 pm): no hay cobros, no se cierra, y el resumen igual sale (para "Menos entregas")
+  // 2) solo entregas (7:28 pm): no hay cobros, no se cierra y no entra en el resumen de los bancos (21/12)
   p = correr('Corte', O({ corte: vista(2, -11140, 2), filasCobros: FILAS })); t = banco(p);
-  chk(/= 0\$: no hay cobros en este corte/.test(t) && !/Entregas/.test(t) && !p.envios.some(e => e.cortes) && p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$, sin cerrar el corte', '-> ' + JSON.stringify(t));
+  chk(/= 0\$: no hay cobros en este corte/.test(t) && !/Entregas/.test(t) && !p.envios.some(e => e.cortes) && !p.envios.some(e => e.consolidadoCobros), 'corte con solo entregas: 0$, sin cerrar el corte ni entrar en el resumen', '-> ' + JSON.stringify(t));
 
   // 3) con gastos: se ve cobrado, gastos y total
   p = correr('Corte', O({ corte: Object.assign(vista(2, 6311.85, 1), { ultimo_corte: null }), filasCobros: FILAS.slice(0, 2) })); t = banco(p);
@@ -2926,6 +2926,27 @@ console.log('=== CONSOLIDADO DE CORTES A COBROS (Kelvin, 16/12): 5 min de espera
   });
   chk(resEnt.length === 1 && resEnt[0].texto === ['Cierre del día hasta las 18:51', 'Pichincha: $12,000.00', 'Menos gastos: -$110.00', 'Menos entregas: -$11,770.00', 'Total: $120.00'].join(SALTO),
       'en el consolidado las entregas salen en "Menos entregas" (separadas de gastos) y restan del Total', '-> ' + JSON.stringify(resEnt[0] && resEnt[0].texto));
+
+  // (Kelvin, 21/12) El resumen de un CORTE no resta las entregas; el del CIERRE si. Montos reales del 21/12; ids inventados.
+  const fila = (mensaje_id, resumen) => ({ mensaje_id, resumen });
+  const F_MANANA = [fila('A1', 'COBROS 6331.85$ (apertura)'), fila('A2', 'COBROS -20$ (vale)')], F_TARDE = [1, 2, 3].map(i => fila('B' + i, 'COBROS 500$ (x)'));
+  const F_NOCHE = [fila('C1', 'COBROS 1000$ (x)'), fila('C2', 'COBROS 304.8$ (x)'), fila('C3', 'COBROS 100$ (x)')];
+  const ENT1 = fila('D1', 'COBROS ENTREGA -6300$ (x)'), ENT2 = fila('D2', 'COBROS ENTREGA -4840$ (x)'), ENT3 = fila('D3', 'COBROS ENTREGA -7840$ (x)');
+  const resumen = (tipo, hora, bancos, filas, ultimo) => runC('Armar Resumen Cobros', [{}], {
+    'Agregar a Tanda Cobros': { token: 't7', cobros_jid: COBROS_JID },
+    'Verificar Tanda Cobros': { tanda: JSON.stringify({ dia: '2026-12-21', tipo, cobros_jid: COBROS_JID, hora, ts: Date.now(), token: 't7', bancos: bancos.map(([banco, monto]) => ({ banco, monto, es_cobros: banco === 'Cobros' })) }) },
+    'Leer Gastos Cobros': filas, 'Leer Ultimo Consolidado': { ultimo: ultimo || '' } })[0];
+  const TARDE = [['Pichincha', 1490], ['Guayaquil', 1050], ['Produbanco', 500], ['Cobros', 1500], ['Pacífico', 300]];
+  const T_TARDE = ['Corte hasta las 17:10', 'Pichincha: $1,490.00', 'Guayaquil: $1,050.00', 'Produbanco: $500.00', 'Pacífico: $300.00', 'Cobros: $1,500.00', 'Total: $4,840.00'].join(SALTO);
+  const m1 = resumen('corte', '11:04', [['Cobros', 6311.85]], F_MANANA);
+  chk(m1.texto === ['Corte hasta las 11:04', 'Cobros: $6,331.85', 'Menos gastos: -$20.00', 'Total: $6,311.85'].join(SALTO), '21/12, 11:04 am: el gasto si se resta', '-> ' + JSON.stringify(m1.texto));
+  const m2 = resumen('corte', '17:10', TARDE, F_MANANA.concat([ENT1], F_TARDE), m1.ultimo_valor);
+  chk(m2.texto === T_TARDE, '21/12, 5:10 pm con la entrega de 6300$ ya marcada: Total $4,840.00 (antes -$1,460.00)', '-> ' + JSON.stringify(m2.texto));
+  const m3 = resumen('corte', '19:30', [['Bolívares', 780], ['Guayaquil', 1520], ['Pichincha', 3640], ['Cobros', 1404.8]], F_MANANA.concat(F_TARDE, [ENT1, ENT2], F_NOCHE), m2.ultimo_valor);
+  chk(m3.texto === ['Corte hasta las 19:30', 'Bolívares: $780.00', 'Guayaquil: $1,520.00', 'Pichincha: $3,640.00', 'Cobros: $1,404.80', 'Total: $7,344.80'].join(SALTO), '21/12, 7:36 pm: Total $7,344.80 (antes -$3,795.20)', '-> ' + JSON.stringify(m3.texto));
+  chk(!resumen('corte', '19:28', [['Cobros', 0]], F_MANANA.concat(F_TARDE, [ENT1, ENT2]), m2.ultimo_valor), 'solo entregas nuevas: no sale ningun resumen');
+  const m4 = resumen('cierre', '21:04', [['Produbanco', 500], ['Pacífico', 300], ['Bolívares', 780], ['Guayaquil', 2570], ['Pichincha', 5630], ['Cobros', 9216.65]], F_MANANA.concat(F_TARDE, F_NOCHE, [ENT1, ENT2, ENT3]), m3.ultimo_valor);
+  chk(/Menos gastos: -\$20\.00\nMenos entregas: -\$18,980\.00\nTotal: \$16\.65$/.test(m4.texto), 'el CIERRE del dia queda igual: "Menos entregas" y Total $16.65', '-> ' + JSON.stringify(m4.texto));
 
   const rEnt = correr('Entrega a mauricio 11770', { modo: 'real', grupo: GRP_COBROS, extra: { jid: COBROS_JID } });
   chk(rEnt.envios.some(e => Array.isArray(e.entregas) && e.entregas[0].cobrador === 'entrega_jk' && e.entregas[0].monto_usd === 11770),

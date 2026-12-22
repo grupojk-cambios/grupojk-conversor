@@ -3477,7 +3477,7 @@ else if (grupo.tipo === 'cliente'){
     const kCobK = Object.keys(destinos).find(k => /\bcobros\b/.test(k));
     const jidCobK = kCobK ? destinos[kCobK] : '';
     const esCobK = /\bcobros\b/.test(quitar(grupo.nombre || ''));
-    if (jidCobK && ((n > 0 && (total > 0 || esCobK)) || (dc && dc.nEntregas > 0))){
+    if (jidCobK && n > 0 && (total > 0 || esCobK)){
       const hora24K = ec(hasta).toISOString().slice(11, 16);
       consolidadoCobros = {
         cobros_jid: jidCobK, grupo_jid: grupo.grupo_jid, banco: nombreBancoBonito(grupo.nombre),
@@ -4047,6 +4047,8 @@ return [{ json: { clave: 'consolidadoCobros:tanda', valor: JSON.stringify(tanda)
 $armarResumenCobrosCode = @'
 // (Kelvin, 16/12) Despues de 5 minutos sin cortes nuevos (17/12; antes 1): arma el mensaje consolidado para COBROS
 // con cada banco en una linea, menos los gastos de COBROS, y el total neto.
+// (Kelvin, 21/12) El resumen de un CORTE no resta las entregas: muestra solo lo de ese corte (el saldo lo da el "Saldo disponible" que
+// el bot contesta a cada entrega). A las 7:36 pm salio "Total: -$3,795.20" por eso. El CIERRE del dia si trae "Menos entregas".
 const mi = $('Agregar a Tanda Cobros').first().json || {};
 let tanda = null;
 try {
@@ -4082,7 +4084,7 @@ for (const r of filasCobros){
   if (!v) continue;
   const esEnt = /^COBROS\s+ENTREGA\b/i.test(String(r.resumen || ''));
   if (v < 0 && esEnt){
-    if (tanda.tipo === 'cierre' || !yaEntregas.has(r.mensaje_id)){
+    if (tanda.tipo === 'cierre'){
       totalEntregas += Math.abs(v);
       entregasUsadas.push(r.mensaje_id);
     }
@@ -4532,7 +4534,7 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 
-**Saldo disponible** (21/12): cuando una entrega de COBROS ("-7840$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS no resta entregas.
+**Saldo disponible** (21/12): cuando una entrega de COBROS ("-7840$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
 
 **Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow "Mayor: alertas de vencimiento" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.
 
