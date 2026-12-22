@@ -1,0 +1,328 @@
+{
+    "name":  "Poner la cuenta de Ecuador de hoy",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "content":  "## Poner la cuenta de Ecuador de hoy (MAYOR)\nSirve para cuando la cuenta que toca hoy no se puede usar.\n\n1. Abre el nodo **ESCRIBE AQUÍ la cuenta** y pon los **últimos 4 números** de la cuenta que quieres.\n2. Dale al botón **Execute workflow** (abajo).\n3. Mira el resultado en el último nodo. Si sale en rojo, ahí dice por qué, y casi siempre no se cambió nada.\n\nIntercambia en la hoja esa cuenta con la de hoy; los demás días quedan igual. **No hay que activarlo.**\n\nCredencial: Google Sheets Tasas JK proveedores.",
+                                         "width":  560,
+                                         "height":  340
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy000",
+                      "name":  "Nota",
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       0,
+                                       -120
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy001",
+                      "name":  "Al darle clic",
+                      "type":  "n8n-nodes-base.manualTrigger",
+                      "typeVersion":  1,
+                      "position":  [
+                                       0,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+
+                                                     },
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "ult4",
+                                                                                     "name":  "ultimos4",
+                                                                                     "value":  "",
+                                                                                     "type":  "string"
+                                                                                 }
+                                                                             ]
+                                                         }
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy002",
+                      "name":  "ESCRIBE AQUÍ la cuenta",
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       220,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "authentication":  "serviceAccount",
+                                         "resource":  "sheet",
+                                         "operation":  "read",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "1bkLLIh0i1ml9KOEl_QiCNIWlQVFErfjtPTnLNYfAp5s",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "908170655",
+                                                           "mode":  "id"
+                                                       },
+                                         "options":  {
+                                                         "dataLocationOnSheet":  {
+                                                                                     "values":  {
+                                                                                                    "readRowsUntil":  "lastRowInSheet",
+                                                                                                    "rangeDefinition":  "detectAutomatically"
+                                                                                                }
+                                                                                 }
+                                                     }
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy003",
+                      "name":  "Leer Hoja",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       440,
+                                       300
+                                   ],
+                      "credentials":  {
+                                          "googleApi":  {
+                                                            "id":  "U7Rjn3kLCG7tpE3G",
+                                                            "name":  "Google Sheets Tasas JK proveedores"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "function parseCSV(text){\n  // Parser robusto: respeta comillas y celdas MULTI-LINEA (ej. cuentas con banco/numero/titular en renglones).\n  const Q = \u0027\"\u0027;\n  const rows=[]; let row=[]; let cur=\u0027\u0027; let inQ=false;\n  for (let i=0; i\u003ctext.length; i++){\n    const c = text[i];\n    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }\n    else { if (c===Q) inQ=true; else if (c===\u0027,\u0027) { row.push(cur); cur=\u0027\u0027; } else if (c===\u0027\\r\u0027) { } else if (c===\u0027\\n\u0027) { row.push(cur); rows.push(row); row=[]; cur=\u0027\u0027; } else cur+=c; }\n  }\n  if (cur.length\u003e0 || row.length\u003e0){ row.push(cur); rows.push(row); }\n  return rows.map(r =\u003e r.map(s =\u003e s.trim())).filter(r =\u003e r.some(c =\u003e c.length\u003e0));\n}\n\n// Numero de fila de la cuenta de Ecuador (MAYOR) que toca HOY. Usa el bloque del bot tal cual; en vez de los datos de cada\n// cuenta se le pasa \"FILA:39\", para saber cual escogio.\nfunction filaDeHoy(filas){\n  const q = v =\u003e \u0027\"\u0027 + String(v === undefined || v === null ? \u0027\u0027 : v).replace(/\"/g, \u0027\"\"\u0027) + \u0027\"\u0027;\n  const csv = [\u0027Pais,Metodo,Disponible,Datos,Notas,Tipo\u0027].concat(filas.map(f =\u003e\n    [f.Pais, f.Metodo, f.Disponible, String(f.Datos || \u0027\u0027).trim() ? \u0027FILA:\u0027 + f.row_number : \u0027\u0027, \u0027\u0027, f.Tipo].map(q).join(\u0027,\u0027))).join(\u0027\\n\u0027);\n  const escogida = (function(){\n    const $ = () =\u003e ({ first: () =\u003e ({ json: { data: csv } }) });\n    const modo = \u0027mayor\u0027, memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () =\u003e false;\n// ===== CUENTAS con ROTACION DIARIA (1 cuenta por pais por dia) =====\nlet cuentasCsv = \u0027\u0027;\ntry { cuentasCsv = String($(\u0027Consultar Cuentas\u0027).first().json.data || \u0027\u0027); } catch(e){}\n// Una hoja de cuentas buena tiene filas con pais y datos. Si Google no contesto (o devolvio una pagina de\n// error), se usa la ultima copia buena: la fecha de hoy y la rotacion se calculan aqui con el dia de hoy,\n// asi que una copia guardada nunca le da al cliente el dia equivocado.\nconst cuentasBuenas = t =\u003e { try { return parseCSV(String(t || \u0027\u0027)).slice(1).some(r =\u003e (r[0]||\u0027\u0027).trim() \u0026\u0026 (r[3]||\u0027\u0027).trim()); } catch(e){ return false; } };\nif (cuentasBuenas(cuentasCsv)){\n  if (memoria.csvCuentas !== cuentasCsv) memoria.csvCuentas = cuentasCsv;\n  if (!memoria.csvCuentasTs || Date.now() - memoria.csvCuentasTs \u003e 60000) memoria.csvCuentasTs = Date.now();\n} else if (copiaVigente(memoria.csvCuentas, memoria.csvCuentasTs, HORAS_RESPALDO_CUENTAS) \u0026\u0026 cuentasBuenas(memoria.csvCuentas)){\n  cuentasCsv = String(memoria.csvCuentas); respaldo.cuentas = true;\n}\nconst cuentasTodas = [];\nconst cuentasPropiasTexto = [];\nif (cuentasCsv) {\n  const filasC = parseCSV(cuentasCsv);\n  // Encabezado: Pais, Metodo, Disponible, Datos, Notas [, Tipo]. El ORDEN de filas = orden de rotacion.\n  const normH = s =\u003e String(s||\u0027\u0027).toUpperCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g,\u0027\u0027).trim();\n  const headC = (filasC[0]||[]).map(normH);\n  // Soporta 1 columna \"Tipo\" (DETAL / MAYOR / AMBOS) o 2 columnas \"Detal\" y \"Mayor\" (si/no).\n  const iTipo = headC.findIndex(h =\u003e h.indexOf(\u0027TIPO\u0027) !== -1 || h.indexOf(\u0027TARIFA\u0027) !== -1);\n  const iDetal = headC.findIndex(h =\u003e h === \u0027DETAL\u0027);\n  const iMayor = headC.findIndex(h =\u003e h === \u0027MAYOR\u0027);\n  for (let i=1; i\u003cfilasC.length; i++) {\n    const row = filasC[i];\n    const pais = (row[0]||\u0027\u0027).trim();\n    const datos = (row[3]||\u0027\u0027).trim();\n    if (!pais || !datos) continue;\n    cuentasPropiasTexto.push(datos); // todas nuestras cuentas (activas o no) para nunca confundirlas con destino\n    if (!/^s/i.test((row[2]||\u0027\u0027).trim())) continue; // solo Disponible = Si\n    // A que tarifa aplica esta cuenta. Por defecto (columna ausente o vacia) sirve para AMBAS.\n    let esDetal = true, esMayor = true;\n    if (iTipo !== -1) {\n      const t = normH(row[iTipo]);\n      if (t.indexOf(\u0027DETAL\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027MAYOR\u0027) === -1) esMayor = false;\n      else if (t.indexOf(\u0027MAYOR\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027DETAL\u0027) === -1) esDetal = false;\n    } else if (iDetal !== -1 || iMayor !== -1) {\n      if (iDetal !== -1) esDetal = /^s/i.test(String(row[iDetal]||\u0027\u0027).trim());\n      if (iMayor !== -1) esMayor = /^s/i.test(String(row[iMayor]||\u0027\u0027).trim());\n      if (!esDetal \u0026\u0026 !esMayor) { esDetal = true; esMayor = true; } // fila sin marcar -\u003e ambas\n    }\n    if (modo === \u0027mayor\u0027 ? !esMayor : !esDetal) continue; // no aplica a este cliente\n    cuentasTodas.push({ Pais: pais, Metodo: (row[1]||\u0027\u0027).trim(), Datos: datos });\n  }\n}\n// Agrupar SOLO por PAIS (no por banco): UNA sola cuenta por pais por dia,\n// sin importar cuantos bancos haya en la hoja para ese pais. Al dia siguiente\n// rota a otra cuenta del mismo pais (puede ser de otro banco). Misma cuenta\n// para TODOS los clientes de ese dia (el indice depende de la fecha, no del cliente).\nconst normTxt = s =\u003e String(s||\u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g,\u0027\u0027).trim();\nconst porPais = {};\nfor (const c of cuentasTodas) {\n  const k = normTxt(c.Pais);\n  (porPais[k] = porPais[k] || []).push(c);\n}\n// Indice del dia segun hora de Ecuador (UTC-5): cambia a la medianoche de Ecuador\nconst diaIndex = Math.floor((Date.now() - 5*3600000) / 86400000);\n\n// ===== REGLA DE FIN DE SEMANA PARA ECUADOR =====\n// Viernes, sabado y domingo solo se entregan cuentas de Banco de Guayaquil o Banco Pichincha\n// (son los que mueven el dinero el fin de semana). Ademas el DOMINGO se repite exactamente la\n// misma cuenta que se dio el sabado, por eso usa el indice del dia anterior.\nconst BANCOS_FINDE_EC = [\u0027guayaquil\u0027,\u0027pichincha\u0027];\nconst diaSemanaEc = new Date(Date.now() - 5*3600000).getUTCDay();   // 0=domingo ... 5=viernes, 6=sabado\nconst esFindeEc = (diaSemanaEc === 5 || diaSemanaEc === 6 || diaSemanaEc === 0);\n// REPARTO PAREJO (pedido de Kelvin, 19/12). Antes el turno era el numero del dia, y como el fin de semana se\n// filtra, en 8 semanas a unas cuentas les tocaban 8 dias y a otras ninguno. Ahora cada grupo lleva su\n// propio turno seguido, en el orden de la hoja, sin saltarse ninguna:\n//   - lunes a jueves (4 turnos por semana): las cuentas que NO son de Banco Pichincha ni Banco Guayaquil;\n//   - viernes y sabado (2 turnos por semana; el domingo repite el sabado): solo Banco Pichincha y Banco Guayaquil.\n// La MUTUALISTA Pichincha es otra entidad: no entra el fin de semana (va con las de lunes a jueves).\n// Arranca el lunes 21/12 para no cambiar la cuenta a mitad del fin de semana del 19-20/12.\nconst REPARTO_PAREJO_DESDE = Math.floor(Date.UTC(2026, 11, 21) / 86400000);\nconst repartoParejo = diaIndex \u003e= REPARTO_PAREJO_DESDE;\nconst semanaEc = Math.floor((diaIndex + 3) / 7);   // semanas que empiezan el lunes (el dia 0 de 1970 fue jueves)\nconst esBancoFindeEc = c =\u003e {\n  const m = normTxt(c.Metodo);\n  if (repartoParejo \u0026\u0026 m.indexOf(\u0027mutualista\u0027) !== -1) return false;\n  return BANCOS_FINDE_EC.some(b =\u003e m.indexOf(b) !== -1);\n};\n\nconst cuentas = [];\nconst avisosCuentas = [];\nfor (const k in porPais) {\n  let arr = porPais[k];\n  let idxDia = diaIndex;\n\n  // La regla de fin de semana (solo Guayaquil/Pichincha) aplica SOLO al MAYOR; en DETAL siempre van las mismas cuentas de Detal.\n  if (k === \u0027ecuador\u0027 \u0026\u0026 !esFindeEc \u0026\u0026 modo === \u0027mayor\u0027 \u0026\u0026 repartoParejo) {\n    const entreSemana = arr.filter(c =\u003e !esBancoFindeEc(c));\n    if (entreSemana.length) arr = entreSemana;      // si todas fueran de Pichincha/Guayaquil, rotan todas\n    idxDia = semanaEc * 4 + (diaSemanaEc - 1);       // lunes..jueves = turnos seguidos\n  }\n  if (k === \u0027ecuador\u0027 \u0026\u0026 esFindeEc \u0026\u0026 modo === \u0027mayor\u0027) {\n    arr = arr.filter(esBancoFindeEc);\n    if (repartoParejo) {\n      const turno = semanaEc * 2 + (diaSemanaEc === 5 ? 0 : 1);   // viernes = un turno; sabado y domingo = el siguiente\n      // Con un numero PAR de cuentas, las mismas caerian siempre en viernes (1 dia) y las otras en sabado+domingo\n      // (2 dias): cada vuelta completa se corre una posicion para que se alternen.\n      idxDia = (arr.length \u0026\u0026 arr.length % 2 === 0) ? turno + Math.floor(turno / arr.length) : turno;\n    }\n    else if (diaSemanaEc === 0) idxDia = diaIndex - 1;   // domingo = la misma del sabado\n    if (!arr.length) {\n      // Sin cuentas de esos bancos NO se entrega ninguna de Ecuador: dar una de otro banco en\n      // fin de semana haria que el dinero no llegue. El bot responde que un asesor la pasa.\n      avisosCuentas.push(\u0027Ecuador fin de semana: no hay ninguna cuenta de Guayaquil ni Pichincha marcada Disponible=si\u0027);\n      continue;\n    }\n  }\n\n  const idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...\n  cuentas.push(arr[idx]);\n}\n\n// ===== FECHA DE HOY EN LA CUENTA =====\n// La cuenta cambia todos los dias, asi que al cliente hay que decirle que la que\n// recibe es la de HOY. La fecha NO se guarda en la hoja (quedaria congelada y\n// manana el cliente veria la de ayer): se agrega aqui, al momento de enviarla.\n// Se usa la misma hora de Ecuador (UTC-5) que decide cual cuenta toca, para que\n// la fecha y la rotacion nunca se contradigan.\nconst DIAS_SEM = [\u0027domingo\u0027,\u0027lunes\u0027,\u0027martes\u0027,\u0027miércoles\u0027,\u0027jueves\u0027,\u0027viernes\u0027,\u0027sábado\u0027];\nconst MESES_ES = [\u0027enero\u0027,\u0027febrero\u0027,\u0027marzo\u0027,\u0027abril\u0027,\u0027mayo\u0027,\u0027junio\u0027,\u0027julio\u0027,\u0027agosto\u0027,\u0027septiembre\u0027,\u0027octubre\u0027,\u0027noviembre\u0027,\u0027diciembre\u0027];\nconst hoyEc = new Date(Date.now() - 5*3600000);\nconst fechaHoy = DIAS_SEM[hoyEc.getUTCDay()] + \u0027 \u0027 + hoyEc.getUTCDate() + \u0027 de \u0027 + MESES_ES[hoyEc.getUTCMonth()];\nconst selloFecha = \u0027_Válida solo hoy, \u0027 + fechaHoy + \u0027_\u0027;\n\nfor (const c of cuentas) {\n  const texto = String(c.Datos || \u0027\u0027).trim();\n  if (!texto) continue;\n  const renglones = texto.split(\u0027\\n\u0027);\n  if (/^\\*CUENTA AUTORIZADA/i.test(renglones[0].trim())) {\n    // Formato nuevo (lo arma el bot de Cuentas): la fecha va debajo del titulo.\n    renglones.splice(1, 0, selloFecha);\n    c.Datos = renglones.join(\u0027\\n\u0027);\n  } else {\n    // Filas viejas, guardadas con otro formato: se le antepone el encabezado.\n    c.Datos = \u0027*CUENTA AUTORIZADA*\\n\u0027 + selloFecha + \u0027\\n\\n\u0027 + texto;\n  }\n}\n\n\n    return cuentas.find(c =\u003e normTxt(c.Pais) === \u0027ecuador\u0027);\n  })();\n  const m = escogida \u0026\u0026 /FILA:(\\d+)/.exec(escogida.Datos);\n  return m ? Number(m[1]) : 0;\n}\nconst numeroCuenta = f =\u003e (/\\d{5,}/.exec(String(f.Datos || \u0027\u0027)) || [\u0027\u0027])[0];\nconst nombreCuenta = f =\u003e String(f.Notas || f.Metodo || \u0027\u0027).trim() + \u0027 (…\u0027 + numeroCuenta(f).slice(-4) + \u0027)\u0027;\nconst esEcuador = f =\u003e String(f.Pais || \u0027\u0027).trim().toLowerCase() === \u0027ecuador\u0027;\nconst filas = $input.all().map(i =\u003e i.json);\nconst pedida = String($(\u0027ESCRIBE AQUÍ la cuenta\u0027).first().json.ultimos4 || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nif (pedida.length \u003c 4) throw new Error(\u0027Escribe los últimos 4 números de la cuenta en el nodo \"ESCRIBE AQUÍ la cuenta\". No se cambió nada.\u0027);\nfor (const col of [\u0027Pais\u0027,\u0027Metodo\u0027,\u0027Disponible\u0027,\u0027Datos\u0027,\u0027Notas\u0027,\u0027Tipo\u0027])\n  if (!filas.length || !(col in filas[0])) throw new Error(\u0027La hoja no trae la columna \"\u0027 + col + \u0027\". No se cambió nada.\u0027);\n\n// El detal (varias cuentas en una sola fila) no cuenta: esto es solo para el MAYOR\nconst esMayor = f =\u003e !/detal/i.test(String(f.Tipo || \u0027\u0027)) || /mayor/i.test(String(f.Tipo || \u0027\u0027));\nconst halladas = filas.filter(f =\u003e esEcuador(f) \u0026\u0026 esMayor(f) \u0026\u0026 numeroCuenta(f).endsWith(pedida));\nif (!halladas.length) throw new Error(\u0027No hay ninguna cuenta de Ecuador MAYOR que termine en \u0027 + pedida + \u0027. No se cambió nada.\u0027);\nif (halladas.length \u003e 1) throw new Error(\u0027Hay \u0027 + halladas.length + \u0027 cuentas de Ecuador que terminan en \u0027 + pedida + \u0027 (filas \u0027 + halladas.map(f =\u003e f.row_number).join(\u0027, \u0027) + \u0027). Escribe más números, o borra la repetida. No se cambió nada.\u0027);\nconst nueva = halladas[0];\nif (!/^s/i.test(String(nueva.Disponible || \u0027\u0027).trim())) throw new Error(nombreCuenta(nueva) + \u0027 está en NO en la hoja (fila \u0027 + nueva.row_number + \u0027). Si de verdad se puede usar, ponla en SI primero. No se cambió nada.\u0027);\n\nconst hoy = filaDeHoy(filas);\nif (!hoy) throw new Error(\u0027Hoy no toca ninguna cuenta de Ecuador MAYOR (revisa los SI de la hoja). No se cambió nada.\u0027);\nif (hoy === nueva.row_number) return [{ json: { resultado: \u0027✅ \u0027 + nombreCuenta(nueva) + \u0027 ya es la cuenta de hoy (fila \u0027 + hoy + \u0027 de la hoja). No hizo falta cambiar nada.\u0027 } }];\n\n// Intercambio: cada fila se queda en su sitio y cambia su contenido. Solo van las 6 columnas de la hoja.\nconst vieja = filas.find(f =\u003e f.row_number === hoy);\nconst con = (f, fila) =\u003e ({ row_number: fila, Pais: f.Pais, Metodo: f.Metodo, Disponible: f.Disponible, Datos: f.Datos, Notas: f.Notas, Tipo: f.Tipo });\nconst cambios = [con(nueva, hoy), con(vieja, nueva.row_number)];\n// Antes de escribir se comprueba que con el cambio de verdad salga esa cuenta\nconst despues = filas.map(f =\u003e cambios.find(c =\u003e c.row_number === f.row_number) || f);\nif (filaDeHoy(despues) !== hoy) throw new Error(nombreCuenta(nueva) + \u0027 no puede salir hoy: de lunes a jueves van las que NO son Banco Pichincha ni Banco Guayaquil, y de viernes a domingo solo esas dos. No se cambió nada.\u0027);\nreturn cambios.map(json =\u003e ({ json }));"
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy004",
+                      "name":  "Calcular Cambio",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       660,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "options":  {
+
+                                                     },
+                                         "conditions":  {
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "hay-cambio",
+                                                                                   "leftValue":  "={{ !!$json.row_number }}",
+                                                                                   "rightValue":  "",
+                                                                                   "operator":  {
+                                                                                                    "operation":  "true",
+                                                                                                    "singleValue":  true,
+                                                                                                    "type":  "boolean"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "options":  {
+                                                                            "version":  2,
+                                                                            "typeValidation":  "loose",
+                                                                            "leftValue":  "",
+                                                                            "caseSensitive":  true
+                                                                        },
+                                                            "combinator":  "and"
+                                                        }
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy005",
+                      "name":  "¿Hay que Cambiar?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       880,
+                                       300
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "authentication":  "serviceAccount",
+                                         "resource":  "sheet",
+                                         "operation":  "update",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "1bkLLIh0i1ml9KOEl_QiCNIWlQVFErfjtPTnLNYfAp5s",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "908170655",
+                                                           "mode":  "id"
+                                                       },
+                                         "columns":  {
+                                                         "mappingMode":  "autoMapInputData",
+                                                         "matchingColumns":  [
+                                                                                 "row_number"
+                                                                             ],
+                                                         "schema":  [
+
+                                                                    ],
+                                                         "value":  {
+
+                                                                   }
+                                                     },
+                                         "options":  {
+                                                         "cellFormat":  "RAW"
+                                                     }
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy006",
+                      "name":  "Intercambiar Filas",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1100,
+                                       280
+                                   ],
+                      "credentials":  {
+                                          "googleApi":  {
+                                                            "id":  "U7Rjn3kLCG7tpE3G",
+                                                            "name":  "Google Sheets Tasas JK proveedores"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "authentication":  "serviceAccount",
+                                         "resource":  "sheet",
+                                         "operation":  "read",
+                                         "documentId":  {
+                                                            "__rl":  true,
+                                                            "value":  "1bkLLIh0i1ml9KOEl_QiCNIWlQVFErfjtPTnLNYfAp5s",
+                                                            "mode":  "id"
+                                                        },
+                                         "sheetName":  {
+                                                           "__rl":  true,
+                                                           "value":  "908170655",
+                                                           "mode":  "id"
+                                                       },
+                                         "options":  {
+                                                         "dataLocationOnSheet":  {
+                                                                                     "values":  {
+                                                                                                    "readRowsUntil":  "lastRowInSheet",
+                                                                                                    "rangeDefinition":  "detectAutomatically"
+                                                                                                }
+                                                                                 }
+                                                     }
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy007",
+                      "name":  "Leer Hoja Otra Vez",
+                      "type":  "n8n-nodes-base.googleSheets",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       1320,
+                                       280
+                                   ],
+                      "executeOnce":  true,
+                      "credentials":  {
+                                          "googleApi":  {
+                                                            "id":  "U7Rjn3kLCG7tpE3G",
+                                                            "name":  "Google Sheets Tasas JK proveedores"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "function parseCSV(text){\n  // Parser robusto: respeta comillas y celdas MULTI-LINEA (ej. cuentas con banco/numero/titular en renglones).\n  const Q = \u0027\"\u0027;\n  const rows=[]; let row=[]; let cur=\u0027\u0027; let inQ=false;\n  for (let i=0; i\u003ctext.length; i++){\n    const c = text[i];\n    if (inQ){ if (c===Q){ if (text[i+1]===Q){ cur+=Q; i++; } else inQ=false; } else cur+=c; }\n    else { if (c===Q) inQ=true; else if (c===\u0027,\u0027) { row.push(cur); cur=\u0027\u0027; } else if (c===\u0027\\r\u0027) { } else if (c===\u0027\\n\u0027) { row.push(cur); rows.push(row); row=[]; cur=\u0027\u0027; } else cur+=c; }\n  }\n  if (cur.length\u003e0 || row.length\u003e0){ row.push(cur); rows.push(row); }\n  return rows.map(r =\u003e r.map(s =\u003e s.trim())).filter(r =\u003e r.some(c =\u003e c.length\u003e0));\n}\n\n// Numero de fila de la cuenta de Ecuador (MAYOR) que toca HOY. Usa el bloque del bot tal cual; en vez de los datos de cada\n// cuenta se le pasa \"FILA:39\", para saber cual escogio.\nfunction filaDeHoy(filas){\n  const q = v =\u003e \u0027\"\u0027 + String(v === undefined || v === null ? \u0027\u0027 : v).replace(/\"/g, \u0027\"\"\u0027) + \u0027\"\u0027;\n  const csv = [\u0027Pais,Metodo,Disponible,Datos,Notas,Tipo\u0027].concat(filas.map(f =\u003e\n    [f.Pais, f.Metodo, f.Disponible, String(f.Datos || \u0027\u0027).trim() ? \u0027FILA:\u0027 + f.row_number : \u0027\u0027, \u0027\u0027, f.Tipo].map(q).join(\u0027,\u0027))).join(\u0027\\n\u0027);\n  const escogida = (function(){\n    const $ = () =\u003e ({ first: () =\u003e ({ json: { data: csv } }) });\n    const modo = \u0027mayor\u0027, memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () =\u003e false;\n// ===== CUENTAS con ROTACION DIARIA (1 cuenta por pais por dia) =====\nlet cuentasCsv = \u0027\u0027;\ntry { cuentasCsv = String($(\u0027Consultar Cuentas\u0027).first().json.data || \u0027\u0027); } catch(e){}\n// Una hoja de cuentas buena tiene filas con pais y datos. Si Google no contesto (o devolvio una pagina de\n// error), se usa la ultima copia buena: la fecha de hoy y la rotacion se calculan aqui con el dia de hoy,\n// asi que una copia guardada nunca le da al cliente el dia equivocado.\nconst cuentasBuenas = t =\u003e { try { return parseCSV(String(t || \u0027\u0027)).slice(1).some(r =\u003e (r[0]||\u0027\u0027).trim() \u0026\u0026 (r[3]||\u0027\u0027).trim()); } catch(e){ return false; } };\nif (cuentasBuenas(cuentasCsv)){\n  if (memoria.csvCuentas !== cuentasCsv) memoria.csvCuentas = cuentasCsv;\n  if (!memoria.csvCuentasTs || Date.now() - memoria.csvCuentasTs \u003e 60000) memoria.csvCuentasTs = Date.now();\n} else if (copiaVigente(memoria.csvCuentas, memoria.csvCuentasTs, HORAS_RESPALDO_CUENTAS) \u0026\u0026 cuentasBuenas(memoria.csvCuentas)){\n  cuentasCsv = String(memoria.csvCuentas); respaldo.cuentas = true;\n}\nconst cuentasTodas = [];\nconst cuentasPropiasTexto = [];\nif (cuentasCsv) {\n  const filasC = parseCSV(cuentasCsv);\n  // Encabezado: Pais, Metodo, Disponible, Datos, Notas [, Tipo]. El ORDEN de filas = orden de rotacion.\n  const normH = s =\u003e String(s||\u0027\u0027).toUpperCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g,\u0027\u0027).trim();\n  const headC = (filasC[0]||[]).map(normH);\n  // Soporta 1 columna \"Tipo\" (DETAL / MAYOR / AMBOS) o 2 columnas \"Detal\" y \"Mayor\" (si/no).\n  const iTipo = headC.findIndex(h =\u003e h.indexOf(\u0027TIPO\u0027) !== -1 || h.indexOf(\u0027TARIFA\u0027) !== -1);\n  const iDetal = headC.findIndex(h =\u003e h === \u0027DETAL\u0027);\n  const iMayor = headC.findIndex(h =\u003e h === \u0027MAYOR\u0027);\n  for (let i=1; i\u003cfilasC.length; i++) {\n    const row = filasC[i];\n    const pais = (row[0]||\u0027\u0027).trim();\n    const datos = (row[3]||\u0027\u0027).trim();\n    if (!pais || !datos) continue;\n    cuentasPropiasTexto.push(datos); // todas nuestras cuentas (activas o no) para nunca confundirlas con destino\n    if (!/^s/i.test((row[2]||\u0027\u0027).trim())) continue; // solo Disponible = Si\n    // A que tarifa aplica esta cuenta. Por defecto (columna ausente o vacia) sirve para AMBAS.\n    let esDetal = true, esMayor = true;\n    if (iTipo !== -1) {\n      const t = normH(row[iTipo]);\n      if (t.indexOf(\u0027DETAL\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027MAYOR\u0027) === -1) esMayor = false;\n      else if (t.indexOf(\u0027MAYOR\u0027) !== -1 \u0026\u0026 t.indexOf(\u0027DETAL\u0027) === -1) esDetal = false;\n    } else if (iDetal !== -1 || iMayor !== -1) {\n      if (iDetal !== -1) esDetal = /^s/i.test(String(row[iDetal]||\u0027\u0027).trim());\n      if (iMayor !== -1) esMayor = /^s/i.test(String(row[iMayor]||\u0027\u0027).trim());\n      if (!esDetal \u0026\u0026 !esMayor) { esDetal = true; esMayor = true; } // fila sin marcar -\u003e ambas\n    }\n    if (modo === \u0027mayor\u0027 ? !esMayor : !esDetal) continue; // no aplica a este cliente\n    cuentasTodas.push({ Pais: pais, Metodo: (row[1]||\u0027\u0027).trim(), Datos: datos });\n  }\n}\n// Agrupar SOLO por PAIS (no por banco): UNA sola cuenta por pais por dia,\n// sin importar cuantos bancos haya en la hoja para ese pais. Al dia siguiente\n// rota a otra cuenta del mismo pais (puede ser de otro banco). Misma cuenta\n// para TODOS los clientes de ese dia (el indice depende de la fecha, no del cliente).\nconst normTxt = s =\u003e String(s||\u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g,\u0027\u0027).trim();\nconst porPais = {};\nfor (const c of cuentasTodas) {\n  const k = normTxt(c.Pais);\n  (porPais[k] = porPais[k] || []).push(c);\n}\n// Indice del dia segun hora de Ecuador (UTC-5): cambia a la medianoche de Ecuador\nconst diaIndex = Math.floor((Date.now() - 5*3600000) / 86400000);\n\n// ===== REGLA DE FIN DE SEMANA PARA ECUADOR =====\n// Viernes, sabado y domingo solo se entregan cuentas de Banco de Guayaquil o Banco Pichincha\n// (son los que mueven el dinero el fin de semana). Ademas el DOMINGO se repite exactamente la\n// misma cuenta que se dio el sabado, por eso usa el indice del dia anterior.\nconst BANCOS_FINDE_EC = [\u0027guayaquil\u0027,\u0027pichincha\u0027];\nconst diaSemanaEc = new Date(Date.now() - 5*3600000).getUTCDay();   // 0=domingo ... 5=viernes, 6=sabado\nconst esFindeEc = (diaSemanaEc === 5 || diaSemanaEc === 6 || diaSemanaEc === 0);\n// REPARTO PAREJO (pedido de Kelvin, 19/12). Antes el turno era el numero del dia, y como el fin de semana se\n// filtra, en 8 semanas a unas cuentas les tocaban 8 dias y a otras ninguno. Ahora cada grupo lleva su\n// propio turno seguido, en el orden de la hoja, sin saltarse ninguna:\n//   - lunes a jueves (4 turnos por semana): las cuentas que NO son de Banco Pichincha ni Banco Guayaquil;\n//   - viernes y sabado (2 turnos por semana; el domingo repite el sabado): solo Banco Pichincha y Banco Guayaquil.\n// La MUTUALISTA Pichincha es otra entidad: no entra el fin de semana (va con las de lunes a jueves).\n// Arranca el lunes 21/12 para no cambiar la cuenta a mitad del fin de semana del 19-20/12.\nconst REPARTO_PAREJO_DESDE = Math.floor(Date.UTC(2026, 11, 21) / 86400000);\nconst repartoParejo = diaIndex \u003e= REPARTO_PAREJO_DESDE;\nconst semanaEc = Math.floor((diaIndex + 3) / 7);   // semanas que empiezan el lunes (el dia 0 de 1970 fue jueves)\nconst esBancoFindeEc = c =\u003e {\n  const m = normTxt(c.Metodo);\n  if (repartoParejo \u0026\u0026 m.indexOf(\u0027mutualista\u0027) !== -1) return false;\n  return BANCOS_FINDE_EC.some(b =\u003e m.indexOf(b) !== -1);\n};\n\nconst cuentas = [];\nconst avisosCuentas = [];\nfor (const k in porPais) {\n  let arr = porPais[k];\n  let idxDia = diaIndex;\n\n  // La regla de fin de semana (solo Guayaquil/Pichincha) aplica SOLO al MAYOR; en DETAL siempre van las mismas cuentas de Detal.\n  if (k === \u0027ecuador\u0027 \u0026\u0026 !esFindeEc \u0026\u0026 modo === \u0027mayor\u0027 \u0026\u0026 repartoParejo) {\n    const entreSemana = arr.filter(c =\u003e !esBancoFindeEc(c));\n    if (entreSemana.length) arr = entreSemana;      // si todas fueran de Pichincha/Guayaquil, rotan todas\n    idxDia = semanaEc * 4 + (diaSemanaEc - 1);       // lunes..jueves = turnos seguidos\n  }\n  if (k === \u0027ecuador\u0027 \u0026\u0026 esFindeEc \u0026\u0026 modo === \u0027mayor\u0027) {\n    arr = arr.filter(esBancoFindeEc);\n    if (repartoParejo) {\n      const turno = semanaEc * 2 + (diaSemanaEc === 5 ? 0 : 1);   // viernes = un turno; sabado y domingo = el siguiente\n      // Con un numero PAR de cuentas, las mismas caerian siempre en viernes (1 dia) y las otras en sabado+domingo\n      // (2 dias): cada vuelta completa se corre una posicion para que se alternen.\n      idxDia = (arr.length \u0026\u0026 arr.length % 2 === 0) ? turno + Math.floor(turno / arr.length) : turno;\n    }\n    else if (diaSemanaEc === 0) idxDia = diaIndex - 1;   // domingo = la misma del sabado\n    if (!arr.length) {\n      // Sin cuentas de esos bancos NO se entrega ninguna de Ecuador: dar una de otro banco en\n      // fin de semana haria que el dinero no llegue. El bot responde que un asesor la pasa.\n      avisosCuentas.push(\u0027Ecuador fin de semana: no hay ninguna cuenta de Guayaquil ni Pichincha marcada Disponible=si\u0027);\n      continue;\n    }\n  }\n\n  const idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...\n  cuentas.push(arr[idx]);\n}\n\n// ===== FECHA DE HOY EN LA CUENTA =====\n// La cuenta cambia todos los dias, asi que al cliente hay que decirle que la que\n// recibe es la de HOY. La fecha NO se guarda en la hoja (quedaria congelada y\n// manana el cliente veria la de ayer): se agrega aqui, al momento de enviarla.\n// Se usa la misma hora de Ecuador (UTC-5) que decide cual cuenta toca, para que\n// la fecha y la rotacion nunca se contradigan.\nconst DIAS_SEM = [\u0027domingo\u0027,\u0027lunes\u0027,\u0027martes\u0027,\u0027miércoles\u0027,\u0027jueves\u0027,\u0027viernes\u0027,\u0027sábado\u0027];\nconst MESES_ES = [\u0027enero\u0027,\u0027febrero\u0027,\u0027marzo\u0027,\u0027abril\u0027,\u0027mayo\u0027,\u0027junio\u0027,\u0027julio\u0027,\u0027agosto\u0027,\u0027septiembre\u0027,\u0027octubre\u0027,\u0027noviembre\u0027,\u0027diciembre\u0027];\nconst hoyEc = new Date(Date.now() - 5*3600000);\nconst fechaHoy = DIAS_SEM[hoyEc.getUTCDay()] + \u0027 \u0027 + hoyEc.getUTCDate() + \u0027 de \u0027 + MESES_ES[hoyEc.getUTCMonth()];\nconst selloFecha = \u0027_Válida solo hoy, \u0027 + fechaHoy + \u0027_\u0027;\n\nfor (const c of cuentas) {\n  const texto = String(c.Datos || \u0027\u0027).trim();\n  if (!texto) continue;\n  const renglones = texto.split(\u0027\\n\u0027);\n  if (/^\\*CUENTA AUTORIZADA/i.test(renglones[0].trim())) {\n    // Formato nuevo (lo arma el bot de Cuentas): la fecha va debajo del titulo.\n    renglones.splice(1, 0, selloFecha);\n    c.Datos = renglones.join(\u0027\\n\u0027);\n  } else {\n    // Filas viejas, guardadas con otro formato: se le antepone el encabezado.\n    c.Datos = \u0027*CUENTA AUTORIZADA*\\n\u0027 + selloFecha + \u0027\\n\\n\u0027 + texto;\n  }\n}\n\n\n    return cuentas.find(c =\u003e normTxt(c.Pais) === \u0027ecuador\u0027);\n  })();\n  const m = escogida \u0026\u0026 /FILA:(\\d+)/.exec(escogida.Datos);\n  return m ? Number(m[1]) : 0;\n}\nconst numeroCuenta = f =\u003e (/\\d{5,}/.exec(String(f.Datos || \u0027\u0027)) || [\u0027\u0027])[0];\nconst nombreCuenta = f =\u003e String(f.Notas || f.Metodo || \u0027\u0027).trim() + \u0027 (…\u0027 + numeroCuenta(f).slice(-4) + \u0027)\u0027;\nconst esEcuador = f =\u003e String(f.Pais || \u0027\u0027).trim().toLowerCase() === \u0027ecuador\u0027;\nconst filas = $input.all().map(i =\u003e i.json);\nconst pedida = String($(\u0027ESCRIBE AQUÍ la cuenta\u0027).first().json.ultimos4 || \u0027\u0027).replace(/\\D/g, \u0027\u0027);\nconst f = filas.find(x =\u003e x.row_number === filaDeHoy(filas));\nif (!f || !numeroCuenta(f).endsWith(pedida)) throw new Error(\u0027OJO: se escribió en la hoja, pero hoy tocaría \u0027 + (f ? nombreCuenta(f) : \u0027ninguna cuenta\u0027) + \u0027. Revisa la hoja (se deshace en Archivo \u003e Historial de versiones).\u0027);\nconst antes = $(\u0027Calcular Cambio\u0027).all().map(i =\u003e i.json)[1];\nreturn [{ json: { resultado: \u0027✅ Listo: la cuenta de Ecuador de hoy es \u0027 + nombreCuenta(f) + \u0027. Espera unos 5 minutos a que Google la publique.\u0027,\n  para_deshacer: \u0027Corre esto otra vez con \u0027 + numeroCuenta(antes) + \u0027 (\u0027 + nombreCuenta(antes) + \u0027)\u0027 } }];"
+                                     },
+                      "id":  "ce000000-0000-4000-9000-cuentahoy008",
+                      "name":  "Comprobar",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1540,
+                                       280
+                                   ]
+                  }
+              ],
+    "connections":  {
+                        "Al darle clic":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "node":  "ESCRIBE AQUÍ la cuenta",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "ESCRIBE AQUÍ la cuenta":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Leer Hoja",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Leer Hoja":  {
+                                          "main":  [
+                                                       [
+                                                           {
+                                                               "node":  "Calcular Cambio",
+                                                               "type":  "main",
+                                                               "index":  0
+                                                           }
+                                                       ]
+                                                   ]
+                                      },
+                        "Calcular Cambio":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "¿Hay que Cambiar?",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "¿Hay que Cambiar?":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "Intercambiar Filas",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "Intercambiar Filas":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Leer Hoja Otra Vez",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Leer Hoja Otra Vez":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Comprobar",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               }
+                    },
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "timezone":  "America/Guayaquil"
+                 }
+}
