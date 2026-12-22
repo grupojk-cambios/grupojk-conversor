@@ -15,9 +15,9 @@ $nodes = @(
       content = @'
 ## Bot JK - Grupos de Operadoras
 
-Atiende las acciones del grupo de TRANSFERIR cuando lo llama el bot principal:
+Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
-- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto.
+- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
 
 Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
@@ -190,7 +190,7 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
         boolean = @(
           ,[ordered]@{
             value2 = '={{true}}'
-            value1 = '={{ $json.accion === ''repetido'' }}'
+            value1 = '={{ $json.accion === ''repetido'' || $json.accion === ''sinFoto'' }}'
           }
         )
       }
@@ -462,7 +462,19 @@ if (!idFoto && p.idFotoOperadora) idFoto = String(p.idFotoOperadora);   // "forz
 if (!idFoto){
   try { idFoto = String($('Redis Leer Ultima Foto').first().json.ultimaFoto || ''); } catch(e){}
 }
-if (!idFoto) return [];              // cito con texto pero no hay ninguna foto suya reciente
+// En los grupos de pais tambien pasan fotos del MAYOR: si la foto no vino en este mismo mensaje, solo se entrega si se
+// comprueba que es de esa cuenta (nodo "Revisar Comprobante").
+comun.exigirVerificar = !base.idFoto && !!base.grupoDePais;
+if (!idFoto){
+  // Cito sin foto y no hay ninguna suya reciente. Antes se quedaba callado y nadie se enteraba (22/12). Se avisa solo si
+  // lo que escribio da la entrega por hecha ("." o "listo", "enviado"...). Un "ok" o un "voy" no dispara el aviso.
+  const t = String(base.textoCita || '').trim();
+  const daPorHecho = /^[.\s]+$/.test(t) || /^(listo|lista|enviad[oa]|pagad[oa]|hecho|forzar)\b/i.test(t);
+  if (!daPorHecho) return [];
+  return [{ json: Object.assign({}, comun, { accion: 'sinFoto',
+    aviso: 'No encontre la foto del comprobante de ' + comun.nombre + ', asi que NO se le mando nada. '
+      + 'Responde la cuenta con la foto en ese mismo mensaje.' }) }];
+}
 
 return [{ json: Object.assign({}, comun, { accion: 'entregar', idFoto }) }];
 '@
@@ -701,6 +713,9 @@ if (ped.forzar){
   if (contradice){ cuadra = false; motivo = 'los datos del comprobante no son los de la cuenta'; }
   else motivo = sePuedeLeer ? 'no hay datos para comparar' : 'no se pudo leer (o no es un comprobante)';
 }
+// Foto SUELTA en un grupo de pais (22/12): puede ser de un pedido del mayor. Si no se comprobo que es de esta cuenta, no se manda.
+const sinComprobar = cuadra && !verificado && !ped.forzar && !!ped.exigirVerificar;
+if (sinComprobar){ cuadra = false; motivo = 'foto suelta en grupo de pais: ' + motivo; }
 
 let aviso = '';
 if (!cuadra){
@@ -713,6 +728,9 @@ if (!cuadra){
     + 'La cuenta del cliente: ' + (delCliente || '(no la tengo)') + '\n\n'
     + 'NO se le mandó al cliente. Si te equivocaste de foto, responde la cuenta con la foto correcta. '
     + 'Si está bien así, responde a ESTE mensaje con la palabra *forzar* y se la mando.';
+  if (sinComprobar) aviso = '⚠️ *No pude comprobar que esta foto sea de la cuenta de ' + (ped.nombre || 'el cliente') + '*\n\n'
+    + 'NO se le mandó al cliente. Responde la cuenta con la foto en ese mismo mensaje. '
+    + 'Si esta foto es la correcta, responde a ESTE mensaje con la palabra *forzar* y se la mando.';
 }
 
 return [{ json: { cuadra, verificado, motivo, filaId: elegida ? elegida.id : null,

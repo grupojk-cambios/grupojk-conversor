@@ -183,5 +183,41 @@ console.log('=== 6) Como quedo conectado ===');
 }
 
 console.log('');
+console.log('=== Foto suelta y despues un punto, en un grupo de pais (22/12) ===');
+{
+  const NEQUI = ['CLIENTA PRUEBA', '', '3000000013', 'Nequi', '10$', '30.000 pesos'].join(SALTO);
+  const FILA = [fila(9, [PUB_A], NEQUI)];
+  const pub = JSON.stringify({ jid: '593990000001@s.whatsapp.net', nombre: 'Clienta Prueba', idCuenta: 'MSG-9', idCaptura: 'CAP-1' });
+  const rp = (base, ultimaFoto, pedido) => new Function('$', code('Revisar Pedido'))(n => {
+    if (n === 'Cuando lo Llama el Bot') return { first: () => ({ json: Object.assign({ stanzaId: PUB_A, idFoto: '', jidGrupo: GRUPO,
+      claveEntregado: 'entregado:' + PUB_A, forzar: false, textoCita: '.', grupoDePais: true }, base) }) };
+    if (n === 'Redis Leer Publicacion') return { first: () => ({ json: { pedido: pedido || pub } }) };
+    if (n === 'Redis Leer Ultima Foto') return { first: () => ({ json: { ultimaFoto } }) };
+    return { first: () => ({ json: {} }) };
+  });
+  const p = rp({}, 'FOTO-SUELTA')[0].json;
+  chk(p.accion === 'entregar' && p.idFoto === 'FOTO-SUELTA' && p.exigirVerificar === true, 'foto suelta + "." : se usa esa foto, pero hay que comprobarla');
+  const bien = revisar({ es_comprobante: true, cuenta_destino: '300 000 0013', titular_destino: 'Otro Titular' }, FILA, p);
+  chk(bien.cuadra && bien.verificado, 'el telefono es el de la cuenta (aunque el titular sea otro): se entrega', '-> ' + bien.motivo);
+  const otra = revisar({ es_comprobante: true, cuenta_destino: '311 999 8877' }, FILA, p);
+  chk(!otra.cuadra && /NO cuadra/.test(otra.aviso), 'la foto es de otra cuenta (un pedido del mayor): NO se manda y se avisa');
+  const borrosa = revisar('no se ve', FILA, p);
+  chk(!borrosa.cuadra && /No pude comprobar/.test(borrosa.aviso) && /forzar/.test(borrosa.aviso), 'no se pudo leer: NO se manda y se avisa');
+  chk(revisar('no se ve', FILA, Object.assign({}, p, { forzar: true })).cuadra === true, 'con "forzar" si se manda');
+  const conFoto = rp({ idFoto: 'FOTO-CITANDO' }, '')[0].json;
+  chk(revisar('no se ve', FILA, conFoto).cuadra === true, 'la foto citando la cuenta: borrosa se entrega, como antes');
+  chk(revisar('no se ve', FILA, rp({ grupoDePais: false }, 'FOTO-SUELTA')[0].json).cuadra === true, 'en transferir la foto suelta sigue como antes');
+  const avisoNo = JSON.stringify(Object.assign(JSON.parse(pub), { publicacion: PUB_A, idFotoOperadora: 'FOTO-SUELTA' }));
+  chk(revisar('no se ve', FILA, rp({}, '', avisoNo)[0].json).cuadra === false, 'un "." citando el aviso (sin "forzar") no se salta la comprobacion');
+  const sin = rp({}, '')[0].json;
+  chk(sin.accion === 'sinFoto' && /NO se le mando nada/.test(sin.aviso) && /Clienta Prueba/.test(sin.aviso), 'un "." sin ninguna foto: avisa en el grupo');
+  chk(rp({ textoCita: 'listo', grupoDePais: false }, '')[0].json.accion === 'sinFoto', '"listo" sin foto en transferir: tambien avisa');
+  chk(rp({ textoCita: 'ok' }, '').length === 0 && rp({ textoCita: 'ya voy' }, '').length === 0, '"ok" o "ya voy" sin foto: no molesta');
+  const si = _findNode(wf.nodes, 'Ya Se Entrego?').parameters.conditions.boolean[0].value1.replace(/^=\{\{|\}\}$/g, '');
+  const va = accion => new Function('$json', 'return (' + si + ')')({ accion });
+  chk(va('sinFoto') === true && va('repetido') === true && va('entregar') === false, '"Ya Se Entrego?": sinFoto sale por el aviso, entregar sigue');
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

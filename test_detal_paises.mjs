@@ -236,7 +236,12 @@ console.log('=== 6) Bot principal: en el grupo del pais, lo que cita una cuenta 
   const largo = filtrar({ jid: GRUPO_COL, mensaje: { extendedTextMessage: { text: 'esa cuenta la hago en un rato, esperen' } }, contextInfo: { stanzaId: '3EB0PUB1' }, pubDetal: PUB });
   chk(largo.length === 1 && largo[0].accionPausa === 'mayor', 'un comentario largo citandola: al mayor (no dispara nada del detal)', '-> ' + JSON.stringify(largo.map(x => x.accionPausa)));
   const suelto = filtrar({ jid: GRUPO_COL, mensaje: { imageMessage: { caption: '' } }, pubDetal: '' });
-  chk(suelto.length === 1 && suelto[0].accionPausa === 'mayor', 'una foto suelta en el grupo del pais: al mayor');
+  chk(suelto.length === 2 && suelto[0].accionPausa === 'mayor' && suelto[1].accionPausa === 'recordarFoto' && !!suelto[1].idFoto
+      && suelto[1].jidGrupo === GRUPO_COL, 'una foto suelta en el grupo del pais: al mayor Y ademas se recuerda', '-> ' + JSON.stringify(suelto.map(x => x.accionPausa)));
+  chk(suelto[1].claveFoto === punto[0].claveFoto, 'con la misma clave que lee despues el "."', '-> ' + suelto[1].claveFoto);
+  chk(punto[0].grupoDePais === true && punto[0].textoCita === '.', 'el "." lleva que es un grupo de pais y lo que escribio');
+  const sueltoCliente = filtrar({ jid: GRUPO_CLIENTE, mensaje: { imageMessage: { caption: '' } }, pubDetal: '' });
+  chk(sueltoCliente.length === 1 && sueltoCliente[0].accionPausa === 'mayor', 'una foto suelta en un grupo de CLIENTE del mayor: solo al mayor');
   const sinNodo = filtrar({ jid: GRUPO_COL, mensaje: { imageMessage: { caption: '', contextInfo: { stanzaId: '3EB0PUB1' } } } });
   chk(sinNodo.length === 1 && sinNodo[0].accionPausa === 'mayor', 'si el nodo de Redis no corrio: al mayor (no se rompe)');
   const cliente = filtrar({ jid: GRUPO_CLIENTE, mensaje: { imageMessage: { caption: '', contextInfo: { stanzaId: '3EB0PUB1' } } }, pubDetal: PUB });

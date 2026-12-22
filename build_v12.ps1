@@ -1548,6 +1548,7 @@ const loEscribioElBot = String(llave.id || '').indexOf('3EB0') === 0;
 // El grupo donde se publican los pedidos del DETAL (transferir) y el de avisos NUNCA se enrutan al mayor,
 // aunque alguien los cargue por error en grupos_mayor: la entrega del comprobante del detal depende de ellos.
 const GRUPOS_DEL_DETAL = __GRUPOS_DEL_DETAL__;
+let grupoDePais = false;   // la cita es de una cuenta del detal publicada en un grupo de pais (compartido con el mayor)
 if (esGrupo && GRUPOS_DEL_DETAL.indexOf(jid) === -1){
   let grupoMayor = null;
   try { grupoMayor = $('Grupos Mayor').all().map(i => i.json).find(g => g && g.grupo_jid === jid && g.activo !== false) || null; } catch(e){}
@@ -1563,7 +1564,20 @@ if (esGrupo && GRUPOS_DEL_DETAL.indexOf(jid) === -1){
   const mDet = dat.message || {};
   const delDetal = !!pubDetal && (!!mDet.imageMessage || (texto.length > 0 && texto.length <= 12)
     || /verific|correg|corrig|dato.{0,12}(mal|errad|incorrect)|(mal|errad|incorrect).{0,12}dato|no coincide|rebot/i.test(texto));
-  if (grupoMayor && !delDetal) return [{ json: { accionPausa: 'mayor', grupo: grupoMayor, data: dat } }];
+  if (grupoMayor && !delDetal){
+    const salida = [{ json: { accionPausa: 'mayor', grupo: grupoMayor, data: dat } }];
+    // FOTO SUELTA EN UN GRUPO DE PAIS (22/12): la operadora manda la foto y despues cita la cuenta con un punto, igual que en
+    // transferir. La foto sigue yendo al mayor (siempre de primera) y ADEMAS se recuerda. Las que manda el propio bot (la
+    // captura del cliente) no se recuerdan: no son comprobantes de la operadora.
+    const ctxDet = dat.contextInfo || (mDet.imageMessage && mDet.imageMessage.contextInfo) || {};
+    if (String(grupoMayor.tipo || '') === 'destino' && mDet.imageMessage && !ctxDet.stanzaId && !loEscribioElBot){
+      const quienDet = String(llave.participant || llave.participantAlt || (llave.fromMe ? 'yo' : '')) || 'alguien';
+      salida.push({ json: { accionPausa: 'recordarFoto', claveFoto: 'ultimaFoto:' + jid + ':' + quienDet,
+                            idFoto: String(llave.id || ''), jidGrupo: jid } });
+    }
+    return salida;
+  }
+  grupoDePais = !!grupoMayor;
 }
 
 // ===== REGISTRO DE CLIENTES NUEVOS: KELVIN APRUEBA (15/12) =====
@@ -1726,7 +1740,8 @@ if (esGrupo && !img && citado){
                       claveGrupoMsg: 'grupoMsg:' + citado,
                       claveEntregado: 'entregado:' + citado,
                       claveFoto: claveFoto,
-                      idFoto: '', jidGrupo: jid, forzar: /forzar/i.test(texto) } }];
+                      idFoto: '', jidGrupo: jid, forzar: /forzar/i.test(texto),
+                      textoCita: texto, grupoDePais: grupoDePais } }];
   }
 }
 
