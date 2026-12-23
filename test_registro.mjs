@@ -216,6 +216,21 @@ console.log('=== 4) "¿Ya llego?": el estado de la ultima operacion para el agen
 }
 
 console.log('');
+console.log('=== 4b) El cliente PIDE su comprobante: no se le pide la captura (23/12) ===');
+{
+  const enProc = [fila({ estado: 'en_proceso', creado: iso(31 * 60000), enviada_en: null })];
+  const pide = t => /PIDE que le pasemos el comprobante/.test(revisar([t], null, enProc).notaIA);
+  for (const t of ['Hay me pasa amigo para enviar el comprobante', 'Me pasas el comprobante porfa', 'mándame la captura cuando salga', 'me puede enviar el recibo?',
+                   'Pásame el comprobante', 'podrías mandarme el comprobante'])
+    chk(pide(t), 'lo pide: "' + t + '"');
+  for (const t of ['ya te paso el comprobante', 'Te mando la captura en un momento', 'le envio el comprobante ahora', 'me pasas la cuenta', 'me pasas la cuenta para enviarte el comprobante', 'ya deposité', 'a cómo está la tasa'])
+    chk(!pide(t), 'NO lo pide: "' + t + '"');
+  chk(!/PIDE que le pasemos/.test(revisar(['me pasas el comprobante'], null, []).notaIA), 'sin ninguna operacion reciente: no se pone la nota');
+  chk(!/PIDE que le pasemos/.test(revisar(['me pasas el comprobante', captura('60.00', '77770009', 'Pichincha', 'eeee5555ffff6666')], null, enProc).notaIA),
+      'si en ese turno manda una captura nueva: manda la nota de la captura');
+}
+
+console.log('');
 console.log('=== 5) Cuando la operadora devuelve la foto: la fila pasa a "enviada" ===');
 {
   for (const n of ['Marcar Publicacion Imagen', 'Marcar Publicacion Cuenta']) {

@@ -1696,7 +1696,7 @@ if (capturasOp.some(esCapturaZelle) && !tieneRemitenteZelle()){
       : 'ya tengo la captura del deposito de Zelle y la cuenta destino de este cliente; se pasaron a operaciones, pero falta el nombre del titular que envia el Zelle. Responde SOLO: "Listo, recibido! Procesamos tu remesa enseguida ✅ Pásame porfa el nombre y apellido del titular de la cuenta desde donde enviaste el Zelle."';
   }
 }
-const notaIA = NOTA[estado] ? '\n\n[ESTADO DE LA OPERACION: ' + NOTA[estado] + ']' : '';
+let notaIA = NOTA[estado] ? '\n\n[ESTADO DE LA OPERACION: ' + NOTA[estado] + ']' : '';
 
 const huellaDeposito = c => ({ ref: c.ref || '', monto: (c.monto === undefined ? null : c.monto), huella: c.huella || '',
                                 banco: c.banco || '', destino: c.destino || '', ts: ahora });
@@ -1871,6 +1871,25 @@ if (ultima && msUltima && (ahora - msUltima) <= DIAS_ULTIMA_OPERACION * 86400000
     txt += 'EN PROCESO (ya esta con la operadora; falta que mande el comprobante).';
   }
   contextoOperaciones = txt;
+}
+
+// ===== EL CLIENTE PIDE SU COMPROBANTE (23/12) =====
+// "Hay me pasa amigo para enviar el comprobante", con su envio ya en proceso, es que quiere el comprobante de la remesa para
+// reenviarselo a su familia. La IA entendia lo contrario (que lo iba a mandar el) y contestaba "pásame la captura".
+// Lo que NO cuenta: "ya te paso el comprobante", "te mando la captura" (ahi si lo manda el cliente).
+function pideSuComprobante(t){
+  const x = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/ +/g, ' ').trim();
+  if (!/\b(comprobantes?|capturas?|captures?|recibos?|soportes?|vouchers?|bauchers?)\b/.test(x)) return false;
+  if (/\b(te|le|les) (lo |la )?(paso|mando|envio|adjunto|pase|mande|envie|voy a|estoy)\b/.test(x)) return false;      // lo manda el cliente
+  if (/\b(cuentas?|numeros?|datos|tasa|(pasar|mandar|enviar|reenviar)(te|le|les|telo|tela|selo|sela))\b/.test(x)) return false;      // pide otra cosa: "me pasas la cuenta para enviarte la captura"
+  return /\bme (lo |la )?(pasa|pasas|pase|pases|manda|mandas|mande|mandes|envia|envias|envie|envies|reenvia|reenvias|regala|regalas|da|das|puedes? (pasar|mandar|enviar|reenviar|dar|regalar)|podrias? (pasar|mandar|enviar|reenviar|dar|regalar)|ayudas? con)\b/.test(x)
+    || /\b(pasame|mandame|enviame|reenviame|regalame|dame|pasamelo|mandamelo|enviamelo|(pasar|mandar|enviar|reenviar|dar|regalar)me)\b/.test(x);
+}
+if (estado === 'nada' && !corregir && accion === 'ia' && contextoOperaciones
+    && pideSuComprobante(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))).join(' '))){
+  notaIA = '\n\n[ESTADO DE LA OPERACION: el cliente PIDE que le pasemos el comprobante de su remesa (para tenerlo o reenviarselo a su familia). '
+    + 'NO es que el vaya a mandar una captura: PROHIBIDO pedirle la captura o el comprobante. Contesta segun la ULTIMA OPERACION DEL CLIENTE, con la regla "YA LLEGO?". '
+    + 'Si ademas pregunto otra cosa, respondela tambien.]';
 }
 
 // ===== PERFIL AUTOMATICO DE HABITOS DEL CLIENTE (DETAL) =====
@@ -2588,6 +2607,7 @@ REGLAS:
 - IMAGEN DE CUENTA: si ves "[El cliente envio una imagen con una CUENTA bancaria...]", trata esos datos como la cuenta destino para su remesa.
 - BENEFICIARIOS: nunca ofrezcas cuentas guardadas ni listas de beneficiarios. Si el cliente no manda los datos de la cuenta destino, pideselos simple: banco, numero de cuenta, titular y cedula (y el monto de cada una si son varias).
 - YA LLEGO? / COMO VA MI ENVIO? / YA SALIO?: contesta corto con la ULTIMA OPERACION DEL CLIENTE de arriba. EN PROCESO -> "Ya está en proceso 👍 Apenas salga te paso el comprobante por aquí." Si salio solo una parte (ej. "ya salio 1 de 2") -> "Ya salió 1 de 2 ✅ La otra está en proceso, apenas salga te paso el comprobante." ENVIADA -> "Sí, ya salió <cuando> ✅ Te pasé el comprobante por aquí." EN ESPERA -> "Se procesa a partir de las 9:00 am 👍". Si arriba NO hay ULTIMA OPERACION DEL CLIENTE -> "Déjame revisar con un asesor y te confirmo enseguida." NUNCA digas que ya llegó si no dice ENVIADA.
+- EL CLIENTE PIDE SU COMPROBANTE (23/12): "me pasa el comprobante", "ahí me pasa para enviar el comprobante", "mándame la captura cuando salga" = quiere que TU le pases el comprobante de SU remesa, para reenviarselo a su familia. Contesta igual que en "YA LLEGO?". NUNCA le contestes "pásame la captura": eso es solo cuando el cliente dice que el ya deposito o que el te lo va a mandar ("ya te paso el comprobante").
 - Fuera de tema (te PIDEN un servicio que NO es remesas ni cambio de divisas: prestamos, venta de cosas, trabajo): responde EXACTAMENTE "Solo remesas de JK." y nada mas: sin emoji, sin "si necesitas ayuda...", sin otra frase.
 - CHARLA PERSONAL = NO CONTESTES (14/12): si el mensaje es claramente personal, de un conocido de Kelvin, y no pide nada (planes, comida, bebida, familia, la casa, chismes, "pendiente las cervezas", "¿hablaste con fulano?"), responde EXACTAMENTE [SILENCIO] y nada mas: el sistema no manda nada y Kelvin lo atiende. Si el mensaje toca algo de remesas, tasas, cuentas, pagos o envios, o si tienes la MENOR duda, NO es charla personal: contesta normal. La charla corta sobre lo que venian hablando ("De verdad?", "Jajaja") tampoco: esa se contesta (ver abajo).
 - IMAGEN SIN DATOS: si solo ves "[El cliente envio una imagen que no parece comprobante ni cuenta de banco]" (y no escribio nada mas), NO es fuera de tema: responde SOLO "Recibí la imagen 👍 ¿En qué puedo ayudarle?".
@@ -2616,6 +2636,7 @@ Ejemplos (cliente -> tu):
 - "Cuenta pa Ecuador" -> (solo la cuenta del dia, tal cual, sin nada mas)
 - "Pasame la cuenta" (numero de Ecuador, no dijo el pais) -> "Te paso la cuenta de Ecuador 👇" y la cuenta del dia
 - "Ya deposite" (sin captura) -> "Listo, pásame la captura porfa."
+- "Ahí me pasa el comprobante para enviarlo" (su envío está EN PROCESO) -> "Claro 👍 Tu envío está en proceso, apenas salga te paso el comprobante por aquí."
 - "Puedo dividir en varias cuentas?" -> "Sí, claro. Pásame cada cuenta con el monto que va a cada una."
 - "Disculpa la demora" -> "Tranquilo, sin problema."
 - "Buenas tardes, esta trabajando con bolivares a Venezuela?" -> "Buenas tardes, sí 👍 ¿Cuánto vas a enviar?"
