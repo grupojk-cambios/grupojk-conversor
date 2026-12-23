@@ -3144,7 +3144,15 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   const M = (m, dia) => ({ monedas: { dia: dia || '2026-11-24', m } });
   va('Hola tienes usdt?', /👋 Sí hay USDT 👍\n🔶 \*Tasa Mayor — USDT\*[\s\S]*¿Cuánto desea\?/, 'hay: "Sí hay", el precio y cuanto desea', M({ BINANCE: { e: 'si' } }));
   va('Bro tendrás USDT quiero 100$', /Sí hay USDT[\s\S]*Por \*100\$\*[\s\S]*Si está de acuerdo/, 'si ya dijo el monto, se le saca la cuenta', M({ BINANCE: { e: 'si' } }));
-  va('nada de bs?', /Ahorita no hay bolívares, estamos esperando moneda/, 'no hay: "estamos esperando"', M({ Venezuela: { e: 'no' } }));
+  va('nada de bs?', /De momento no tenemos bolívares, pero sí tendremos\. Apenas tengamos, publicamos la tasa/, 'no hay: "de momento no tenemos, pero sí tendremos"', M({ Venezuela: { e: 'no' } }));
+  // (23/12, Kelvin) "¿van a sacar bolívares hoy?": si VAN A TENER
+  const VAN = 'Buenos días ustedes van a sacar bolívares hoy ???';
+  va(VAN, /^Buenos días 👋 De momento no tenemos bolívares, pero sí tendremos\. Apenas tengamos, publicamos la tasa 🙏$/, 'van a sacar, y hoy no hay: de momento no', M({ Venezuela: { e: 'no' } }));
+  va(VAN, /^Buenos días 👋 Estamos confirmando si hoy tendremos bolívares\. Apenas tengamos, publicamos la tasa 🙏$/, 'van a sacar, y nadie ha dicho nada: estamos confirmando', {});
+  va('van a sacar bolivares hoy?', /^Sí hay bolívares 👍/, 'van a sacar, y ya hay', M({ Venezuela: { e: 'si' } }));
+  va('van a sacar bolivares hoy?', /Por hoy ya no hay bolívares/, 'van a sacar, y se agotó', M({ Venezuela: { e: 'agotado' } }));
+  for (const t of ['van a tener bs hoy?', 'hoy sacan bolivares?', 'cuando sacan bolivares?', 'a que hora sacan bs?', 'habrá bolívares hoy?', 'bolivares van a tener hoy?', 'van a trabajar bs hoy?']) va(t, /De momento no tenemos bolívares/, '', M({ Venezuela: { e: 'no' } }));
+  for (const t of ['van a sacar los bs de mi pedido?', 'a que hora llegan los bs?', 'cuanto me sacan en bs?', 'van a abrir hoy?', 'ya van a enviar los bs?']) calla(t, M({ Venezuela: { e: 'no' } }));
   va('hay usdt?', /Por hoy ya no hay USDT/, 'agotado', M({ BINANCE: { e: 'agotado' } }));
   chk(!/PEDIDO/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))) && /Sí hay Zelle/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))), '"Hay $300 por zelle?" es una pregunta, no un pedido');
   va('hay 300$ por zelle?', /Sí hay Zelle/, 'dentro del limite', M({ ZELLE: { e: 'si', max: 500 } }));

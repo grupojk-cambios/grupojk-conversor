@@ -62,13 +62,16 @@ function cierreTasa(destino, conMonto){
   return conMonto ? 'Si está de acuerdo, envíenos ' + datosP + '.' : '¿Cuánto desea? Envíenos el monto y ' + datosP + '.';
 }
 const textoSinMoneda = (id, st) => st.e === 'agotado' ? 'Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏' : 'Ahorita no hay ' + nombreMonedaJK(id) + ', estamos esperando moneda 🙏';
+// Cuando PREGUNTA si hay (Kelvin, 23/12): "de momento no tenemos, pero sí tendremos; al tener publicamos tasa".
+const textoTendremos = (id, st) => st.e === 'agotado' ? textoSinMoneda(id, st) : 'De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos. Apenas tengamos, publicamos la tasa 🙏';
 // "¿hay usdt?": '' = no se sabe (nadie lo ha dicho hoy, o pide mas de lo que hay) -> el bot se calla y contesta el equipo.
 function textoDisponibilidad(preg){
   const partes = [];
   for (const id of preg.ids){
     const st = MONEDAS_HOY[id];
-    if (!st) continue;
-    if (st.e !== 'si'){ partes.push(textoSinMoneda(id, st)); continue; }
+    // "¿van a sacar bolívares hoy?" y nadie ha dicho si hay: no se afirma ni que sí ni que no.
+    if (!st){ if (preg.futuro) partes.push('Estamos confirmando si hoy tendremos ' + nombreMonedaJK(id) + '. Apenas tengamos, publicamos la tasa 🙏'); continue; }
+    if (st.e !== 'si'){ partes.push(textoTendremos(id, st)); continue; }
     if (st.max && preg.monto && preg.monto > st.max) continue;
     const tt = textoTasaMayor(id, preg.cotiza || null);
     partes.push('Sí hay ' + nombreMonedaJK(id) + ' 👍' + (tt.ok ? '\n' + tt.texto : '') + '\n\n' + cierreTasa(id, tt.conMonto));

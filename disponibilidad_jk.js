@@ -108,7 +108,7 @@ function faltaDolarJK(texto){
   if (dichoDisponibilidad(texto) || /\$/.test(String(texto || ''))) return false;
   return !!dichoDisponibilidad(String(texto || '').replace(/(\d[\d.,]*\d|\d)/, '$1\$'));
 }
-// Lo que pregunta un cliente: { ids, monto } o null. Una charla con "hay" o "tienes" y otra cosa encima no es esto.
+// Lo que pregunta un cliente: { ids, monto, futuro } o null. futuro = si VAN A TENER ("¿van a sacar bolívares hoy?", Kelvin 23/12). Una charla con "hay" o "tienes" y otra cosa encima no es esto.
 function preguntaDisponibilidad(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 120) return null;
@@ -119,14 +119,18 @@ function preguntaDisponibilidad(texto){
   const n = s.replace(/[^a-z0-9$?¿\s]+/g, ' ').replace(/\s+/g, ' ').trim();
   const HAY = '(?:hay|tienen?|tienes|tendras?|tendran|queda|quedan|quedo|quedaron|llego|llegaron|disponibles?|nada de|nada)';
   const PUENTE = '(?:\\s+(?:de|del|en|por|para|a|algo|aun|todavia|mas|ni|nada|ya|disponibles?|disponibilidad|enviar|envios?|hoy|unos|algunos|en este momento|\\$?\\d+\\s*\\$?|usd|dolares))*';
-  const pide = new RegExp('\\b' + HAY + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
+  // ("¿a que hora llegan los bs?" o "van a sacar los bs de mi pedido" es de un pago suyo: no entra)
+  const FUTURO = '(?:van?\\s+a\\s+(?:sacar|tener|haber|trabajar|vender)|sacan|sacaran|habra|tendras?|tendran)';
+  const futuro = !/\b(?:mi|mis|pedidos?)\b/.test(n) && (new RegExp('\\b' + FUTURO + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
+    || new RegExp('\\b' + RX_MONEDA_JK + '\\s+(?:hoy\\s+)?' + FUTURO + '\\b').test(n));
+  const pide = futuro || new RegExp('\\b' + HAY + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
     || new RegExp('\\b' + RX_MONEDA_JK + '\\s+(?:hay|disponibles?|tienes|tienen?|tendras?)\\b').test(n);
   if (!pide) return null;
   // sin signo de pregunta solo vale si el mensaje es practicamente eso ("viejo tendrá usdt", "aun nada de bs")
   if (!/[?¿]/.test(crudo) && (n.split(' ').length > 9 || /\b(?:ya|si|no)\s+(?:hay|tienen?|tienes)\b/.test(n))) return null;
   const ids = monedasEnJK(n);
   const m = n.match(/\$\s*(\d+)|(\d+)\s*(?:\$|usd|dolares)/) || n.match(/\b(\d{2,6})\b/);
-  return { ids, monto: m ? Number(m[1] || m[2]) : null };
+  return { ids, monto: m ? Number(m[1] || m[2]) : null, futuro };
 }
 // Lo guardado en Redis, solo si es de HOY (hora de Ecuador).
 function monedasDeHoy(crudo, ahora){
