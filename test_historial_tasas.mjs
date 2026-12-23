@@ -67,6 +67,10 @@ let base;
   const tgOk = Object.assign({}, base[0], { id: 901, creado: new Date(ec('2026-12-23', '10:00')).toISOString(), tasa_recibo_detal: null, tasa_recibo_mayor: null, fuente: 'telegram_tasas' });
   chk((await vuelta(base.concat(tgOk), ec('2026-12-23', '11:00'))).length === 0, 'que Telegram no traiga las de recibir no cuenta como cambio');
   chk((await vuelta(base.map(f => Object.assign({}, f, { envio_nuevo: String(f.envio_nuevo), tasa_detal: String(f.tasa_detal) })), ec('2026-12-23', '11:00'))).length === 0, 'los numeros que llegan como texto no cuentan como cambio');
+  // la hoja sin tasa de recibo llega como 0; Telegram la guarda vacia (visto en vivo el 23/12 con Bolivia, Cuba...)
+  const sinRecibo = hoja() + '\nBolivia,7,6,,6,,bo,BOB,Boliviano,5,5,,,,,', bo = (await vuelta([], t0, sinRecibo)).find(f => f.pais === 'Bolivia');
+  chk(bo.recibo_nuevo === null && bo.tasa_recibo_detal === null && bo.tasa_detal > 0, 'sin tasa de recibo la guarda vacia, no en 0', bo);
+  for (const v of [null, 0]) chk((await vuelta(base.concat(guardar([Object.assign({}, bo, { recibo_nuevo: v })], t0)), ec('2026-12-23', '11:00'), sinRecibo)).length === 0, '   ...y que antes este ' + (v === null ? 'vacia' : 'en 0') + ' no cuenta como cambio');
   for (const mala of ['<html>error</html>', '']){
     let err = ''; try { await vuelta(base, ec('2026-12-23', '23:00'), mala); } catch(e){ err = e.message; }
     chk(/No se pudo leer la hoja/.test(err), 'Google no contesta' + (mala ? ' (pagina de error)' : ' (vacio)') + ': falla y no guarda nada', err);
@@ -141,6 +145,22 @@ const H = [fila(1, '2026-12-10', '09:10', 'Colombia', 3100, 3150), fila(2, '2026
   console.log(y.replace(/^/gm, '      | '));
   chk(!/Telegram/.test(y) && /\*Efectivo Venezuela:\*/.test(y) && !/Merida-/.test(y) && /Zelle/.test(y) && /Europa/.test(y), 'con la foto del cierre: todas, sin el aviso, y las ciudades iguales en una linea', y);
   chk(/recibiendo de allá: detal \*3[.,]?914/.test(await resp('tasa de colombia ayer', hoyF)), 'con el pais, tambien la de recibir');
+}
+
+// (23/12, Kelvin) un estado con dos ciudades donde se entrega efectivo
+{
+  const dos = v => hoja() + '\nMerida-Efectivo Venezuela,1,5,1,5,,ve,USD,Dólar,' + v + ',4,El Vigia +3$ domicilio,,,,';
+  const t0 = ec('2026-12-22', '09:00'), f1 = await vuelta([], t0, dos(7));
+  const suyas = f1.filter(f => /^Merida/.test(f.pais));
+  chk(suyas.map(f => f.pais).join('|') === 'Merida-Efectivo Venezuela (Merida)|Merida-Efectivo Venezuela (El Vigia)' && f1.some(f => f.pais === 'Caracas-Efectivo Venezuela'), 'un estado con dos ciudades: cada una con su nombre; las demas igual', f1.map(f => f.pais));
+  const prev = guardar(f1, t0);
+  chk((await vuelta(prev, ec('2026-12-22', '11:00'), dos(7))).length === 0, '   ...con tasas distintas no anota cambios que no hubo');
+  const c = await vuelta(prev, ec('2026-12-22', '11:00'), dos(8));
+  chk(c.length === 1 && /El Vigia/.test(c[0].pais), '   ...y si cambia una, guarda solo esa', c);
+  const vieja = guardar([Object.assign({}, f1.find(f => /Vigia/.test(f.pais)), { pais: 'Merida-Efectivo Venezuela', dia: '2026-12-21' })], ec('2026-12-21', '09:00'));
+  const v = await resp('tasa del efectivo en el vigia ayer', vieja.concat(prev)), m = await resp('tasa del efectivo en Venezuela ayer', vieja.concat(prev));
+  chk(/El Vigia/.test(v) && !/\(Merida\)|Caracas/.test(v), '"efectivo en El Vigía": solo esa', v);
+  chk(/\(Merida\)/.test(m) && /El Vigia/.test(m) && /Caracas/.test(m) && !/\*Merida-Efectivo Venezuela:/.test(m), '"efectivo en Venezuela": todas, sin repetir la fila vieja sin ciudad', m);
 }
 
 console.log('\n=== 4) Cableado ===');

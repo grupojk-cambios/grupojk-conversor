@@ -14,14 +14,24 @@ function filasDeHojaHT(paises, motor){
   const ecuador = paises.find(x => motor.esEcuador(x));
   if (!ecuador) return [];
   const par = (a, b, modo) => { const v = motor.calcularConversion(a, b, 1, paises, modo); return isFinite(v) && v > 0 ? v : null; };
+  // (23/12, Kelvin) Un estado de Venezuela sale dos veces si entrega en dos ciudades (Mérida centro y El Vigía): se distinguen por la columna Ciudades.
+  const ciudadHT = c => String(c || '').replace(/\s*(?:\+|\(|\bdomicilio|\bgratis)[^,;/]*/gi, '').trim();      // "Acarigua +3$ domicilio" -> "Acarigua"
+  const veces = {}, nombres = {};
+  for (const x of paises) veces[limpioHT(x.nombre)] = (veces[limpioHT(x.nombre)] || 0) + 1;
+  const nombreHT = x => {
+    if (veces[limpioHT(x.nombre)] < 2) return x.nombre;
+    const base = String(x.nombre).trim() + (limpioHT(ciudadHT(x.ciudades)) ? ' (' + ciudadHT(x.ciudades) + ')' : ''), k = limpioHT(base);
+    nombres[k] = (nombres[k] || 0) + 1;
+    return nombres[k] > 1 ? base + ' ' + nombres[k] : base;
+  };
   const filas = [];
   for (const x of paises){
     if (motor.esEcuador(x)) continue;
-    const envio = numHT(x.tasaProveedorEnvio), recibo = numHT(x.tasaProveedorRecibo);
+    const envio = numHT(x.tasaProveedorEnvio) || null, recibo = numHT(x.tasaProveedorRecibo) || null;      // la hoja vacia llega como 0
     if (!(envio > 0) && !(recibo > 0)) continue;
     const sale = (modo, tiene) => envio > 0 && tiene ? numHT(par(ecuador, x, modo)) : null;
     const entra = modo => { const v = recibo > 0 ? par(x, ecuador, modo) : null; return v ? numHT(1 / v) : null; };
-    filas.push({ pais: x.nombre, envio_nuevo: envio, recibo_nuevo: recibo,
+    filas.push({ pais: nombreHT(x), envio_nuevo: envio, recibo_nuevo: recibo,
       tasa_detal: sale('detal', true), tasa_detal_vip: sale('vip', motor.tieneTasaVIP(x)), tasa_mayor_cuenta: sale('mayor', true),
       tasa_mayor_rst: sale('mayor_rst', motor.tieneTasaMayorRST(x)), tasa_mayor_1000: sale('mayor_volumen', motor.tieneTasaMayorVolumen(x)),
       tasa_recibo_detal: entra('detal'), tasa_recibo_mayor: entra('mayor') });
@@ -39,7 +49,7 @@ function cambiosHT(filas, previas, foto, ahora){
     // Recien cambiada por Telegram: la hoja publicada tarda unos minutos y todavia puede traer la tasa vieja. Se mira en la otra vuelta.
     if (u && u.fuente === 'telegram_tasas' && ahora - Date.parse(u.creado) < 15 * 60000) continue;
     // Las filas de Telegram no traen las tasas de recibir: que falten no es un cambio.
-    const igual = u && CAMPOS_HT.every(c => (/^tasa_recibo/.test(c) && numHT(u[c]) === null) || numHT(u[c]) === numHT(f[c]));
+    const igual = u && CAMPOS_HT.every(c => (/^tasa_recibo/.test(c) && numHT(u[c]) === null) || (numHT(u[c]) || null) === (numHT(f[c]) || null));
     if (igual && !foto) continue;
     out.push(Object.assign({ dia: ec.toISOString().slice(0, 10), hora_ec: ec.toISOString().slice(11, 16) }, f, {
       envio_anterior: u ? numHT(u.envio_nuevo) : null, recibo_anterior: u ? numHT(u.recibo_nuevo) : null,
@@ -127,9 +137,14 @@ function responderHistorialHT(p, filas, formato){
   for (const f of filas.filter(x => x && x.pais && x.dia <= hasta).sort(masNuevaHT)) (porPais[limpioHT(f.pais)] = porPais[limpioHT(f.pais)] || []).push(f);
 
   // que paises: los que nombro (o la ciudad de Venezuela en efectivo); Ecuador es el origen de siempre
-  const claves = Object.keys(porPais), dicho = ' ' + limpioHT(p.texto) + ' ';
+  // lo guardado antes de separar las ciudades no se repite si ya esta con su ciudad
+  const claves = Object.keys(porPais).filter(k => porPais[k].some(f => f.dia >= desde) || !Object.keys(porPais).some(o => /efectivo ven/.test(k) && o.startsWith(k + ' '))), dicho = ' ' + limpioHT(p.texto) + ' ';
   const pedidos = (p.paises || []).filter(x => x !== 'ecuador');
-  const ciudades = claves.filter(k => /efectivo ven/.test(k) && dicho.includes(' ' + k.replace(/\s*efectivo ven.*$/, '') + ' ') && !/^efectivo/.test(k));
+  // "tasa de El Vigía ayer": por la ciudad, y si no por el estado ("Merida-Efectivo Venezuela (El Vigía)")
+  const dice = x => limpioHT(x) !== '' && dicho.includes(' ' + limpioHT(x) + ' ');
+  const nombreDe = k => String(porPais[k][porPais[k].length - 1].pais), enEfectivo = claves.filter(k => /efectivo ven/.test(k));
+  const porCiudad = enEfectivo.filter(k => ((nombreDe(k).match(/\(([^)]*)\)/) || ['', ''])[1]).split(/[,;/]/).some(dice));
+  const ciudades = porCiudad.length ? porCiudad : enEfectivo.filter(k => dice(nombreDe(k).replace(/[\s-]*efectivo ven.*$/i, '')));
   const suyas = x => x === 'efectivo venezuela' ? (ciudades.length ? ciudades : claves.filter(k => /efectivo ven/.test(k)))
     : claves.filter(k => (k === x || (' ' + k + ' ').includes(' ' + x + ' ')) && !/efectivo ven/.test(k));
   const faltan = pedidos.filter(x => !suyas(x).length);
