@@ -2568,7 +2568,7 @@ else if (esCerrarTasa(grupo, fila)){
     }
   }
   if (destino && !esEquipo && (MONEDAS_HOY[destino] || {}).e === 'cerrado'){      // apagado en la hoja: no se le cierra tasa a un cliente
-    const texto = textoCerrado(destino);
+    const texto = textoCerrado(destino, MONEDAS_HOY[destino]);
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (cerrar tasa): "' + texto + '"' });
   } else if (!destino && tasaVal === null && pctVal === null){
     const texto = '¿Para qué país o caja (ej. Venezuela, Colombia, Binance, Zelle) y qué monto deseas cerrar tasa?';
@@ -2650,7 +2650,7 @@ else if ((esConsultaTasa(grupo, fila) ? (!datos.pieza || montoDeConsulta(fila.te
     let destinosT = DESTINOS_TASA.filter(([, rx]) => rx.test(normD)).map(x => x[0]);
     if (destinosT.length > 1) destinosT = destinosT.filter(x => x !== 'Ecuador');
     const montoT = destinosT.length === 1 ? (montoDeConsulta(fila.texto) || (seguimientoDe && montoDeConsulta(seguimientoDe.texto)) || null) : null;
-    const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, (MONEDAS_HOY[x] || {}).e === 'cerrado' ? { ok: true, cerrado: true, texto: textoCerrado(x) } : textoTasaMayor(x, montoT)));
+    const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, (MONEDAS_HOY[x] || {}).e === 'cerrado' ? { ok: true, cerrado: true, texto: textoCerrado(x, MONEDAS_HOY[x]) } : textoTasaMayor(x, montoT)));
     const ok = resps.every(x => x.ok);
     const resp = resps.length ? resps.map(x => x.texto).join('\n\n') : '¿Para qué país necesitas la tasa?';
     const contestar = ok && destinosT.length <= 3 && !destinosT.includes('Ecuador') && !destinosT.includes('Europa') && (!!seguimientoDe || tasaParaContestar(fila));

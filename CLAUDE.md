@@ -104,4 +104,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **País activo (Sí / No / Solo envío / Solo recibir):** columna "País activo" de la hoja de tasas. Se lee con `estadoActivo` (`src/motor.js`) y se junta con lo
   dicho hoy en el grupo de órdenes en `conHojaJK` (`disponibilidad_jk.js`): la hoja en "No" manda. Si cambia, se publica la app y se construyen y despliegan
   `build_ia_atencion`, `build_mayor`, `build_avisos_cuentas` y `build_v12`. Pruebas: `test_detal_monedas.mjs`, `test_mayor_publicar.mjs` y `test_avisos_cuentas.mjs`.
+- **El grupo de órdenes cambia la hoja ("si hay Argentina" -> Si, "no hay" -> No, "solo envío", "solo recibir"):** lo hace `build_avisos_cuentas.ps1` (escribe, vuelve a leer y
+  confirma solo lo que quedó; "ya no hay por hoy" no la toca) y deja en Redis `hoja`/`tHoja`, que leen `activosAlDiaJK` y `conHojaJK` (`disponibilidad_jk.js`): 20 minutos vale lo escrito,
+  después vale la hoja. "Recordar países apagados" (`build_recordar_apagados.ps1`) copia `horario_jk.js`, `src/motor.js` y `disponibilidad_jk.js`: si cambian, también se despliega. Prueba: `test_pais_activo_hoja.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

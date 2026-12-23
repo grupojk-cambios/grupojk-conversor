@@ -46,6 +46,10 @@ $supaCred    = @{ supabaseApi = @{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cam
 # credencial en n8n; vacio = sin contabilidad (el bot lo dice y no inventa). La llave NUNCA va en este archivo, solo el id.
 $CONTA_CRED_ID   = '5DuFQYDTRdfAzpxd'
 $CONTA_CRED_NAME = 'Supabase Sistema Contable'
+# Para ESCRIBIR en la hoja (columna "País activo", 23/12): la misma credencial de "Poner la cuenta de Ecuador de hoy" y "Tasas de Proveedores".
+$sheetsCred = @{ googleApi = @{ id = 'U7Rjn3kLCG7tpE3G'; name = 'Google Sheets Tasas JK proveedores' } }
+$HOJA_DOC   = [ordered]@{ __rl = $true; value = '1bkLLIh0i1ml9KOEl_QiCNIWlQVFErfjtPTnLNYfAp5s'; mode = 'id' }
+$HOJA_TASAS = [ordered]@{ __rl = $true; value = '0'; mode = 'id' }
 $HOJA = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?'
 
 # ===================== PIEZAS COPIADAS (una sola fuente) =====================
@@ -351,7 +355,11 @@ if (!citadoP || e.ordenes === true){      // en ordenes tambien vale respondiend
   }
   if (dichoM){
     const hM = horarioDe(ahora), ecM = new Date(ahora - 5 * 3600000);
-    if (!hM.rango || ecM.getUTCHours() + ecM.getUTCMinutes() / 60 >= hM.rango[1])
+    // Ya cerrados: lo del dia no se anota, pero la hoja (País activo) si se cambia: es lo fijo (Kelvin, 23/12)
+    const cerradoM = !hM.rango || ecM.getUTCHours() + ecM.getUTCMinutes() / 60 >= hM.rango[1];
+    if (cerradoM && e.ordenes === true && dichoM.some(d => d.e !== 'agotado'))
+      return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: dichoM.filter(d => d.e !== 'agotado'), faltan: listaM ? listaM.faltan : [], soloHoja: true }) }];
+    if (cerradoM)
       return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: 'Ya estamos cerrados, así que no lo anoté. Dímelo el próximo día y les contesto a los clientes.' }) }];
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: dichoM, faltan: listaM ? listaM.faltan : [] }) }];
   }
@@ -488,9 +496,23 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   const ahoraM = Date.now(), oido = p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '';
   const j0 = ($('Redis Leer Monedas').first() || {}).json || {};
   const m = Object.assign({}, monedasDeHoy(j0.monedas, ahoraM));
+  const csvM = (() => { try { return String($('Consultar Tasas').first().json.data || ''); } catch(e){ return ''; } })();
+  // ---------- la columna "País activo" de la hoja (23/12): lo que se dice aqui la cambia ("ya no hay por hoy" no: eso es solo de hoy) ----------
+  const VALOR_HOJA = { '': 'Si', no: 'No', envio: 'Solo Envio', recibo: 'Solo Recibo' };
+  const filasM = filasPaisActivoJK(csvM), actM = activosAlDiaJK(m, filasM.filas, ahoraM);
+  const cambios = [], sinFila = [];
+  for (const d of (p.pedido === 'moneda' && filasM.columna ? p.dicho : [])){
+    if (d.e === 'agotado') continue;
+    const f = filasM.filas.find(x => !/efectivo/i.test(x.nombre) && (monedasEnJK(x.nombre)[0] || '') === d.id);
+    if (!f){ sinFila.push(lugarMonedaJK(d.id)); continue; }
+    // "hay Chile $2000" habla del saldo, no de lo que se recibe: si estaba en Solo envío, se queda asi
+    if (d.e === 'si' && !d.solo && (d.max || d.suma) && actM[d.id] === 'envio') d.solo = 'envio';
+    const activo = d.e === 'no' ? 'no' : (d.solo || '');
+    cambios.push({ id: d.id, pais: f.crudo, columna: filasM.columna, activo, valor: VALOR_HOJA[activo] });
+  }
   // "entraron 4000$ de bs" (22/12): se suma al limite y la cuenta sigue desde la misma hora, asi lo vendido de mas tambien se descuenta.
   const sumado = {};
-  for (const d of (p.pedido === 'moneda' ? p.dicho : [])){
+  for (const d of (p.pedido === 'moneda' && !p.soloHoja ? p.dicho : [])){
     const a = m[d.id];
     if (d.suma && a && a.e === 'si' && a.max > 0 && a.t){ m[d.id] = Object.assign({}, a, { max: Math.round((a.max + d.max) * 100) / 100 }, d.solo ? { solo: d.solo } : {}); sumado[d.id] = d.max; }
     else m[d.id] = Object.assign({ e: d.e, max: d.max || null, t: ahoraM }, d.solo ? { solo: d.solo } : {});
@@ -509,17 +531,16 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
       + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
   };
   const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].solo === 'envio' ? ', *solo para enviar* (no recibimos desde allá)' : m[id].solo === 'recibo' ? ', *solo para recibir* (no enviamos hacia allá)' : '') + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
-  // (23/12) la columna "País activo" de la hoja: se recuerda, y se avisa si lo que acaban de decir choca con ella
-  const hojaM = activosDeHojaJK((() => { try { return $('Consultar Tasas').first().json.data; } catch(e){ return ''; } })()).filter(x => !/efectivo/i.test(x.nombre));
-  const comoEsta = a => a === 'no' ? '*No*' : a === 'envio' ? '*Solo envío*' : '*Solo recibir*';
-  const enHoja = hojaM.length ? '\n\n📄 Fijo en la hoja (País activo):\n' + hojaM.map(x => '• ' + x.nombre + ': ' + comoEsta(x.activo)).join('\n') : '';
-  const chocan = p.pedido !== 'moneda' ? [] : hojaM.filter(x => p.dicho.some(d => d.id === monedasEnJK(x.nombre)[0] && d.e === 'si' && d.solo !== x.activo));
-  const avisoHoja = chocan.length ? '\n\n⚠️ Ojo, manda la hoja (País activo): ' + chocan.map(x => x.nombre + ' está en ' + comoEsta(x.activo)).join(', ') + '. Cámbialo ahí si ya no es así.' : '';
+  // (23/12) la columna "País activo" de la hoja: se recuerda
+  const enHoja = Object.keys(actM).some(id => actM[id]) ? '\n\n📄 En la hoja (País activo):\n' + Object.keys(actM).filter(id => actM[id]).map(id => '• ' + lugarMonedaJK(id) + ': *' + VALOR_HOJA[actM[id]] + '*').join('\n') : '';
   if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
     : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.') + enHoja)];
-  const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._' + avisoHoja
-    + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : ''),
-    msgId: p.msgId, jid: p.jid, guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM) }) };
+  const notas = (sinFila.length ? '\n\n⚠️ En la hoja de tasas no hay fila de ' + sinFila.join(', ') + (p.soloHoja ? '.' : ': lo anoté solo hasta el cierre.') : '')
+    + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : '');
+  const cuerpo = (p.soloHoja ? 'Ya estamos cerrados: si hay algún monto, dímelo el próximo día.'
+    : 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + (cambios.length ? '\n_Los montos valen hasta el cierre; la hoja queda así hasta que la cambien._' : '\n_Vale hasta el cierre._')) + notas;
+  const j = { texto: oido + cuerpo, oido, cuerpo, cambios, msgId: p.msgId, jid: p.jid,
+    guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM) }) };
   return [{ json: j }];
 }
 
@@ -740,6 +761,42 @@ $armarCode = $armarCode.Replace('__PARSE_CSV__', $parseCsvJs).Replace('__APP_HOJ
 $armarCode = $armarCode.Replace('__FORMATEAR_TASA__', $formatearTasaJs).Replace('__PIZARRA__', $pizarraJs).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasJs)
 if($armarCode -match '__(DISPONIBILIDAD|PARSE_CSV|APP_HOJA|MOTOR_JK|FORMATEAR_TASA|PIZARRA|BLOQUE_CUENTAS)__'){ throw 'Quedo un marcador sin reemplazar en Armar Respuesta.' }
 
+# ===================== LA HOJA: PAIS ACTIVO (23/12) =====================
+# "Si hay Argentina" -> Si, "No hay Argentina" -> No, "solo envío" / "solo recibir". Se escribe, se vuelve a LEER la hoja y solo se confirma lo que quedo.
+$filasHojaCode = @'
+// Una fila por pais: "Cambiar País Activo" la busca por la columna "Pais" y solo cambia la columna "País activo".
+return ($input.first().json.cambios || []).map(c => ({ json: { Pais: c.pais, [c.columna]: c.valor } }));
+'@
+$revisarHojaCode = @'
+// Compara lo que se pidio con lo que quedo DE VERDAD en la hoja. Lo que quedo bien se anota en Redis (hoja, tHoja): disponibilidad_jk.js.
+const a = $('Armar Respuesta').first().json;
+let filas = [];
+try { filas = $('Leer Hoja de Tasas').all().map(i => i.json).filter(f => f && !f.error); } catch(e){}
+const llano = s => String(s === undefined || s === null ? '' : s).trim().toLowerCase();
+const v = JSON.parse(a.guardar), bien = [], mal = [];
+for (const c of a.cambios){
+  const f = filas.find(x => llano(x.Pais) === llano(c.pais));
+  if (f && llano(f[c.columna]) === llano(c.valor)){
+    bien.push(c);
+    if (v.m && v.m[c.id]) Object.assign(v.m[c.id], { hoja: c.activo, tHoja: Date.now() });
+  } else mal.push(c);
+}
+const hojaTxt = [
+  bien.length ? '📄 En la hoja (País activo):\n' + bien.map(c => '✅ ' + c.pais.trim() + ' quedó en *' + c.valor + '*').join('\n') + '\n_La app y el bot del detal lo ven en unos minutos._' : '',
+  mal.length ? '⚠️ No pude cambiar la hoja. Ponlo a mano en "País activo":\n' + mal.map(c => '• ' + c.pais.trim() + ': *' + c.valor + '*').join('\n') : ''
+].filter(Boolean).join('\n\n');
+return [{ json: { hojaTxt, texto: a.oido + hojaTxt + '\n\n' + a.cuerpo, guardar: JSON.stringify(v), msgId: a.msgId, jid: a.jid } }];
+'@
+$confirmarCode = @'
+// Se confirma DESPUES de guardar en Redis. Si paso por la hoja, el texto trae como quedo.
+const a = $('Armar Respuesta').first().json;
+let h = null;
+try { h = $('Revisar Hoja').first().json; } catch(e){}
+const mal = !!(($input.first() || {}).json || {}).error;
+const texto = !mal ? (h || a).texto : (h ? h.hojaTxt + '\n\n' : '') + '⚠️ No lo pude anotar ahorita. Escríbelo otra vez en un minuto.';
+return [{ json: { texto, msgId: a.msgId, jid: a.jid } }];
+'@
+
 # ===================== NOTA =====================
 $nota = @'
 ## Avisos: pasar cuentas y tasas
@@ -752,6 +809,7 @@ $nota = @'
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
 - **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuánto queda de bs?" lo dice.
+- **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
 - **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. El detal no cambia.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.
@@ -852,6 +910,24 @@ $nodes = @(
     parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.guardar }}'; value2 = '={{true}}' } ) } }
     id = ($P + '0031-4a00-8a00-ctaesmoneda1'); name = '¿Es Moneda?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2280, -60)
   },
+  # ---------- la hoja (23/12): solo si lo que dijeron cambia la columna "País activo" ----------
+  [ordered]@{
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ ($json.cambios || []).length > 0 }}'; value2 = '={{true}}' } ) } }
+    id = ($P + '0035-4a00-8a00-ctacambiaho1'); name = '¿Cambia la Hoja?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2500, -260)
+  },
+  [ordered]@{ parameters = @{ jsCode = $filasHojaCode }; id = ($P + '0036-4a00-8a00-ctafilashoj1'); name = 'Filas de la Hoja'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2720, -260) },
+  [ordered]@{
+    parameters = [ordered]@{ authentication = 'serviceAccount'; resource = 'sheet'; operation = 'update'; documentId = $HOJA_DOC; sheetName = $HOJA_TASAS
+                             columns = [ordered]@{ mappingMode = 'autoMapInputData'; matchingColumns = @('Pais'); schema = @(); value = @{} }; options = @{ cellFormat = 'RAW'; handlingExtraData = 'ignoreIt' } }
+    id = ($P + '0037-4a00-8a00-ctaponeract1'); name = 'Cambiar País Activo'; type = 'n8n-nodes-base.googleSheets'; typeVersion = 4.5; position = @(2940, -260)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $sheetsCred
+  },
+  [ordered]@{
+    parameters = [ordered]@{ authentication = 'serviceAccount'; resource = 'sheet'; operation = 'read'; documentId = $HOJA_DOC; sheetName = $HOJA_TASAS; options = @{} }
+    id = ($P + '0038-4a00-8a00-ctaleerhoja1'); name = 'Leer Hoja de Tasas'; type = 'n8n-nodes-base.googleSheets'; typeVersion = 4.5; position = @(3160, -260)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $sheetsCred
+  },
+  [ordered]@{ parameters = @{ jsCode = $revisarHojaCode }; id = ($P + '0039-4a00-8a00-ctarevisaho1'); name = 'Revisar Hoja'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3380, -260) },
   [ordered]@{
     # Ademas del dia que lleva dentro, se borra solo a las 20 horas.
     parameters = @{ operation = 'set'; key = 'monedasJK'; value = '={{ $json.guardar }}'; keyType = 'string'; expire = $true; ttl = 72000 }
@@ -859,7 +935,7 @@ $nodes = @(
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
-    parameters = @{ jsCode = "const a = `$('Armar Respuesta').first().json;`nconst mal = !!((`$input.first() || {}).json || {}).error;`nreturn [{ json: { texto: mal ? '⚠️ No lo pude anotar ahorita. Escríbelo otra vez en un minuto.' : a.texto, msgId: a.msgId, jid: a.jid } }];" }
+    parameters = @{ jsCode = $confirmarCode }
     id = ($P + '0033-4a00-8a00-ctaconfmon01'); name = 'Confirmar Moneda'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2720, -60)
   },
   (& $enviar '0011-4a00-8a00-ctarespond01' 'Responder en Avisos' 2400 $y '={{ JSON.stringify({ number: $json.jid, text: $json.texto, quoted: { key: { id: $json.msgId } } }) }}'),
@@ -920,7 +996,12 @@ $connections = [ordered]@{
   'Redis Leer Monedas'     = (C 'Pedidos de Moneda')
   'Pedidos de Moneda'      = (C 'Armar Respuesta')
   'Armar Respuesta'        = (C '¿Es Moneda?')
-  '¿Es Moneda?'            = (C2 'Redis Guardar Monedas' 'Mensajes a Enviar')
+  '¿Es Moneda?'            = (C2 '¿Cambia la Hoja?' 'Mensajes a Enviar')
+  '¿Cambia la Hoja?'       = (C2 'Filas de la Hoja' 'Redis Guardar Monedas')
+  'Filas de la Hoja'       = (C 'Cambiar País Activo')
+  'Cambiar País Activo'    = (C 'Leer Hoja de Tasas')
+  'Leer Hoja de Tasas'     = (C 'Revisar Hoja')
+  'Revisar Hoja'           = (C 'Redis Guardar Monedas')
   'Redis Guardar Monedas'  = (C 'Confirmar Moneda')
   'Confirmar Moneda'       = (C 'Mensajes a Enviar')
   'Mensajes a Enviar'      = (C 'Responder en Avisos')

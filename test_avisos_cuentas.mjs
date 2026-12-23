@@ -215,9 +215,9 @@ const resp = (pedido, opc = {}) => correr(armar, Object.assign({ tablas: {
   const csvA = CSV_T.split('\n').map((l, i) => l + ',' + (i ? ({ Chile: 'No', Colombia: 'Solo envío' }[l.split(',')[0]] || '') : 'País activo')).join('\n');
   const monA = p => correr(armar, { ahora: MIE, tablas: { 'Entender Pedido': [Object.assign({ msgId: 'M1', jid: AVISOS, texto: 'x', audio: false }, p)], 'Consultar Tasas': [{ data: csvA }], 'Consultar Cuentas': [{ data: CSV_C }], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [{}] } });
   const choca = await monA({ pedido: 'moneda', dicho: [{ id: 'Chile', e: 'si', max: null }] });
-  chk(choca.length === 1 && /manda la hoja \(País activo\): Chile está en \*No\*/.test(choca[0].texto) && !/Colombia/.test(choca[0].texto), '"hay Chile" con Chile en No en la hoja: lo avisa', JSON.stringify(choca));
+  chk(choca.length === 1 && JSON.stringify(choca[0].cambios) === JSON.stringify([{ id: 'Chile', pais: 'Chile', columna: 'País activo', activo: '', valor: 'Si' }]), '"hay Chile" con Chile en No en la hoja: la cambia a Si', JSON.stringify(choca));
   const veA = await monA({ pedido: 'moneda_ver' });
-  chk(/Fijo en la hoja \(País activo\):\n• Colombia: \*Solo envío\*\n• Chile: \*No\*/.test(veA[0].texto), '"¿qué moneda hay?": recuerda lo fijo de la hoja', JSON.stringify(veA));
+  chk(/En la hoja \(País activo\):\n• Colombia: \*Solo Envio\*\n• Chile: \*No\*/.test(veA[0].texto), '"¿qué moneda hay?": recuerda lo fijo de la hoja', JSON.stringify(veA));
   const piA = await resp({ pedido: 'pizarra', paises: [], modo: 'detal' }, { ahora: MIE, csvT: csvA });
   chk(!/Chile/.test(piA[0].texto) && /Colombia.*📥 \*N\/A\*/.test(piA[0].texto) && /Perú/.test(piA[0].texto), 'la pizarra: Chile no sale y Colombia sale sin recibo', JSON.stringify(piA));
   const coA = await resp({ pedido: 'cotizar', paises: ['ecuador', 'chile'], monto: 100, modo: 'detal' }, { ahora: MIE, csvT: csvA });
@@ -303,7 +303,7 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   chk(JSON.stringify(sig('¿Es Audio?')) === JSON.stringify([['Descargar Audio'], ['Entender Pedido']]), '¿Es Audio? -> si: Descargar Audio / no: Entender Pedido');
   chk(sig('Poner Texto del Audio')[0][0] === 'Entender Pedido' && sig('Entender Pedido')[0][0] === '¿Es Pregunta?' && sig('¿Es Pregunta?')[1][0] === 'Consultar Tasas' && sig('Consultar Tasas')[0][0] === 'Consultar Cuentas'
       && sig('Consultar Cuentas')[0][0] === 'Redis Leer Monedas' && sig('Redis Leer Monedas')[0][0] === 'Pedidos de Moneda' && sig('Pedidos de Moneda')[0][0] === 'Armar Respuesta' && sig('Armar Respuesta')[0][0] === '¿Es Moneda?'
-      && sig('¿Es Moneda?')[0][0] === 'Redis Guardar Monedas' && sig('¿Es Moneda?')[1][0] === 'Mensajes a Enviar' && sig('Redis Guardar Monedas')[0][0] === 'Confirmar Moneda' && sig('Confirmar Moneda')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
+      && sig('¿Es Moneda?')[0][0] === '¿Cambia la Hoja?' && sig('¿Cambia la Hoja?')[0][0] === 'Filas de la Hoja' && sig('¿Cambia la Hoja?')[1][0] === 'Redis Guardar Monedas' && sig('Filas de la Hoja')[0][0] === 'Cambiar País Activo' && sig('Cambiar País Activo')[0][0] === 'Leer Hoja de Tasas' && sig('Leer Hoja de Tasas')[0][0] === 'Revisar Hoja' && sig('Revisar Hoja')[0][0] === 'Redis Guardar Monedas' && sig('¿Es Moneda?')[1][0] === 'Mensajes a Enviar' && sig('Redis Guardar Monedas')[0][0] === 'Confirmar Moneda' && sig('Confirmar Moneda')[0][0] === 'Mensajes a Enviar' && sig('Mensajes a Enviar')[0][0] === 'Responder en Avisos' && sig('Fallo la Cita?')[0][0] === 'Responder sin Cita',
       'la cadena completa hasta Responder en Avisos / sin Cita');
   const resp1 = nodo(wf, 'Responder en Avisos');
   chk(resp1.parameters.options.batching.batch.batchSize === 1, 'los mensajes salen de a uno y en orden (DETAL antes que MAYOR)');

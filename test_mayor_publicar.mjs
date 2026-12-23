@@ -3185,6 +3185,10 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va('tasa para colombia?', /Tasa Mayor — Colombia[\s\S]*¿Cuánto desea\?/, 'todo en Sí: como siempre', HOJA({}));
   va('cuando tengan usdt me avisan porfa', /Por ahora USDT no está disponible 🙏$/, '"cuando tengan me avisan" con la hoja en No', HOJA({ USDT: 'No' }));
   va('cuando tengan pesos colombianos me avisan', /Claro, apenas tengamos [^;]*, publicamos la tasa 🙏$/, '   ...y con Solo envío, sin nada dicho hoy', HOJA({ Colombia: 'Solo envío' }));
+  const APAGADO_HOY = HOJA({ Venezuela: 'No' }, { Venezuela: { e: 'no', hoja: 'no', tHoja: 1 } });      // "no hay bs" en el grupo de ordenes
+  va('Cuando tengan bs me avisan porfa', /Claro\. De momento no tenemos bolívares; apenas tengamos, publicamos la tasa 🙏$/, '"no hay bs" dicho hoy (la hoja quedo en No): le dice que al tener se publica', APAGADO_HOY);
+  va('hay bs?', /De momento no tenemos bolívares, pero sí tendremos/, '   ..."hay bs?"', APAGADO_HOY);
+  va('tasa para venezuela?', /De momento no tenemos bolívares, pero sí tendremos 🙏$/, '   ...y no le da la tasa', APAGADO_HOY);
   calla('hay pesos colombianos?', HOJA({ Colombia: 'Solo envío' }), 'Solo envío no quiere decir que HAY: si nadie lo ha dicho hoy, se calla');
   va('hay usdt?', /Por hoy ya no hay USDT/, 'agotado', M({ BINANCE: { e: 'agotado' } }));
   chk(!/PEDIDO/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))) && /Sí hay Zelle/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))), '"Hay $300 por zelle?" es una pregunta, no un pedido');

@@ -1,0 +1,101 @@
+// Prueba de "EL GRUPO DE ORDENES CAMBIA LA HOJA" (Kelvin, 23/12): "si hay Argentina" -> Si, "no hay Argentina" -> No, "solo envío", "solo recibir".
+// Corre los nodos reales de "Avisos: pasar cuentas y tasas" con una hoja de MENTIRA en memoria, y lo que despues contesta con eso
+// disponibilidad_jk.js (la copian el mayor y el detal). Tambien el recordatorio de cada mañana. No toca Google, Redis ni WhatsApp.
+//
+// Uso:  node test_pais_activo_hoja.mjs
+import { readFileSync } from 'fs';
+const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+const wf = leer('workflow_avisos_cuentas.json'), rec = leer('workflow_recordar_apagados.json');
+const nodo = (w, n) => w.nodes.find(x => x.name === n);
+const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+let fallos = 0;
+const chk = (ok, etiqueta, detalle) => { if (!ok) fallos++; console.log('  ' + (ok ? 'OK   ' : 'FALLO') + ' ' + etiqueta + (ok ? '' : '  ->  ' + (typeof detalle === 'string' ? detalle : JSON.stringify(detalle)))); };
+const reloj = ms => class extends Date { constructor(...a){ if (a.length) super(...a); else super(ms); } static now(){ return ms; } };
+const correr = async (w, n, entrada, tablas, ahora) => (await new AsyncFunction('$input', '$', '$getWorkflowStaticData', 'Date', nodo(w, n).parameters.jsCode)(
+  { first: () => ({ json: entrada[0] }), all: () => entrada.map(json => ({ json })) },
+  x => { if (!(x in tablas)) throw new Error('Node "' + x + '" not executed'); const l = tablas[x].map(json => ({ json })); return { first: () => l[0], all: () => l }; },
+  () => ({}), reloj(ahora)) || []).map(i => i.json);
+
+const DIA = Date.parse('2026-11-24T10:00:00-05:00'), MIN = 60000, ORD = '120363415347753453@g.us', COL = 'País activo';
+const hojaNueva = () => [['Argentina', 'No'], ['Chile', 'Solo Envio'], ['Colombia', 'Si'], ['Perú', ''], ['Venezuela', 'Si'], ['República Dominicana', 'No'], ['cuba', 'No'], ['Zelle', 'Si'], ['USDT', 'Si'],
+  ['Merida-Efectivo Venezuela', 'Si']].map(([Pais, a], i) => ({ row_number: i + 2, Pais, 'Tasa Envio': '10', [COL]: a }));
+const csv = h => 'Pais,Tasa Envio,' + COL + '\n' + h.map(f => [f.Pais, f['Tasa Envio'], f[COL]].join(',')).join('\n');
+
+// Un mensaje de punta a punta. mundo = { hoja, publicada (lo que ya enseña Google), redis }
+async function di(mundo, texto, ahora = DIA, o = {}){
+  const ped = await correr(wf, 'Entender Pedido', [{ texto, msgId: 'M', jid: ORD, ordenes: true }], {}, ahora);
+  if (!ped.length) return null;
+  const T = { 'Entender Pedido': ped, 'Consultar Tasas': [{ data: mundo.publicada }], 'Consultar Cuentas': [{ data: '' }], 'Redis Leer Monedas': [{ monedas: mundo.redis }], 'Pedidos de Moneda': [] };
+  let [r] = await correr(wf, 'Armar Respuesta', [{}], T, ahora);
+  T['Armar Respuesta'] = [r];
+  if (!r.guardar) return { ped: ped[0], texto: r.texto, escritos: [] };
+  let escritos = [];
+  if ((r.cambios || []).length){
+    escritos = await correr(wf, 'Filas de la Hoja', [r], T, ahora);
+    if (!o.falla) for (const e of escritos) for (const f of mundo.hoja) if (f.Pais === e.Pais) f[COL] = e[COL];
+    T['Leer Hoja de Tasas'] = o.sinLeer ? [{ error: 'x' }] : mundo.hoja;
+    [r] = await correr(wf, 'Revisar Hoja', T['Leer Hoja de Tasas'], T, ahora);
+    T['Revisar Hoja'] = [r];
+  }
+  if (!o.redisMal) mundo.redis = r.guardar;
+  const [c] = await correr(wf, 'Confirmar Moneda', [o.redisMal ? { error: 'x' } : {}], T, ahora);
+  return { ped: ped[0], texto: c.texto, escritos, jid: c.jid };
+}
+const mundo = () => { const hoja = hojaNueva(); return { hoja, publicada: csv(hoja), redis: null }; };
+const en = (m, p) => m.hoja.find(f => f.Pais === p)[COL];
+const lib = new Function(readFileSync('src/motor.js', 'utf8').replace(/^export\s+/gm, '') + '\n' + readFileSync('disponibilidad_jk.js', 'utf8') + '\nreturn { conHojaJK, filasPaisActivoJK, monedasDeHoy, textoCerrado, textoMonedasIA };')();
+const estado = (m, ahora, id) => lib.conHojaJK(lib.monedasDeHoy(m.redis, ahora), lib.filasPaisActivoJK(m.publicada).filas, ahora)[id];
+
+console.log('=== 1) Lo que se dice cambia la hoja ===');
+for (const [t, pais, esp] of [['Si hay Argentina', 'Argentina', 'Si'], ['no hay Colombia', 'Colombia', 'No'], ['Si hay Perú solo envío', 'Perú', 'Solo Envio'], ['Si hay Colombia solo recibir', 'Colombia', 'Solo Recibo'],
+  ['Si hay Chile', 'Chile', 'Si'], ['si hay republica dominicana', 'República Dominicana', 'Si'], ['si hay cuba', 'cuba', 'Si'], ['no hay usdt', 'USDT', 'No'], ['no hay bs', 'Venezuela', 'No'], ['Si hay Argentina $2000', 'Argentina', 'Si']]){
+  const m = mundo(), antes = JSON.stringify(m.hoja.filter(f => f.Pais !== pais)), r = await di(m, t);
+  chk(en(m, pais) === esp && JSON.stringify(m.hoja.filter(f => f.Pais !== pais)) === antes && r.texto.includes('✅ ' + pais + ' quedó en *' + esp + '*') && r.jid === ORD, '"' + t + '" -> ' + pais + ' en ' + esp + ', y ninguna otra fila', r);
+}
+{ const m = mundo(), r = await di(m, 'Hay:\nArgentina\nColombia $2000\nPerú solo envío\nVenezuela no');
+  chk(['Argentina', 'Colombia', 'Perú', 'Venezuela'].map(p => en(m, p)).join() === 'Si,Si,Solo Envio,No' && en(m, 'cuba') === 'No' && en(m, 'Merida-Efectivo Venezuela') === 'Si', 'una lista cambia todos los que nombra, y el efectivo por ciudad no se toca', m.hoja); }
+{ const m = mundo(), r = await di(m, 'Si hay Chile $500');
+  chk(en(m, 'Chile') === 'Solo Envio' && /solo para enviar/.test(r.texto), '"hay Chile $500" habla del saldo: si estaba en Solo Envio, se queda', r); }
+for (const t of ['ya no hay bs por hoy', 'usdt listo por hoy']){ const m = mundo(), a = JSON.stringify(m.hoja), r = await di(m, t); chk(!r.escritos.length && JSON.stringify(m.hoja) === a && /ya no hay/.test(r.texto), '"' + t + '": no toca la hoja', r); }
+for (const t of ['hay argentina?', 'que moneda hay?']){ const m = mundo(), r = await di(m, t); chk(!r.escritos.length && /Argentina: \*No\*/.test(r.texto), '"' + t + '": solo mira', r); }
+{ const m = mundo(), r = await di(m, 'si hay Panamá'); chk(!r.escritos.length && /no hay fila de Panamá/.test(r.texto), 'un pais que no esta en la hoja: lo dice', r); }
+
+console.log('=== 2) Si algo falla, no dice que quedo ===');
+{ const m = mundo(), r = await di(m, 'si hay Argentina', DIA, { falla: true });
+  chk(/No pude cambiar la hoja[\s\S]*Argentina: \*Si\*/.test(r.texto) && !/✅ Argentina/.test(r.texto) && estado(m, DIA + MIN, 'Argentina').e === 'cerrado', 'Google no deja escribir: avisa, y sigue apagado', r); }
+{ const m = mundo(), r = await di(m, 'no hay Colombia', DIA, { sinLeer: true }); chk(/No pude cambiar la hoja/.test(r.texto), 'no se pudo volver a leer: no afirma que quedo', r); }
+{ const m = mundo(), r = await di(m, 'no hay Colombia', DIA, { redisMal: true }); chk(/✅ Colombia quedó en \*No\*/.test(r.texto) && /No lo pude anotar/.test(r.texto), 'Redis falla: dice que la hoja si cambio y lo del dia no', r); }
+{ const m = mundo(); m.publicada = 'Pais,Tasa Envio\nArgentina,10'; const r = await di(m, 'si hay Argentina'); chk(!r.escritos.length && /Anotado ✅/.test(r.texto), 'sin la columna: como antes, solo hasta el cierre', r); }
+
+console.log('=== 3) Lo que ven los clientes, mientras Google publica y despues ===');
+{ const m = mundo(); await di(m, 'si hay Argentina');
+  chk(estado(m, DIA + MIN, 'Argentina').e === 'si', 'recien encendida: vale al momento, aunque Google siga enseñando No');
+  m.publicada = csv(m.hoja); chk(estado(m, DIA + 60 * MIN, 'Argentina').e === 'si', '   ...y despues, igual');
+  m.hoja[0][COL] = 'No'; m.publicada = csv(m.hoja); chk(estado(m, DIA + 60 * MIN, 'Argentina').e === 'cerrado', '   ...si luego la apagan a mano en la hoja, manda la hoja'); }
+{ const m = mundo(); await di(m, 'no hay bs'); let s = estado(m, DIA + MIN, 'Venezuela');
+  chk(s.e === 'cerrado' && s.pronto && /De momento no tenemos bolívares, pero sí tendremos/.test(lib.textoCerrado('Venezuela', s)) && /De momento no tenemos bolívares/.test(lib.textoMonedasIA({ Venezuela: s })), '"no hay bs": apagado al momento, y ese dia le dice al cliente que si tendremos', s);
+  m.publicada = csv(m.hoja); s = estado(m, DIA + 26 * 60 * MIN, 'Venezuela'); chk(s.e === 'cerrado' && !s.pronto, '   ...al otro dia sigue apagado por la hoja', s);
+  m.hoja.find(f => f.Pais === 'Venezuela')[COL] = 'Si'; m.publicada = csv(m.hoja); chk(!estado(m, DIA + 60 * MIN, 'Venezuela'), '   ...y si el mismo dia lo encienden a mano, queda normal'); }
+{ const m = mundo(); await di(m, 'si hay Colombia solo envío'); m.publicada = csv(m.hoja); chk(estado(m, DIA + 60 * MIN, 'Colombia').solo === 'envio', 'solo envio: igual en los bots');
+  await di(m, 'si hay Colombia', DIA + 61 * MIN); chk(!estado(m, DIA + 62 * MIN, 'Colombia').solo && en(m, 'Colombia') === 'Si', '   ..."si hay Colombia" lo quita'); }
+
+console.log('=== 4) Despues del cierre ===');
+{ const NOCHE = Date.parse('2026-11-24T21:00:00-05:00'), m = mundo(), r = await di(m, 'no hay Colombia', NOCHE);
+  chk(en(m, 'Colombia') === 'No' && /quedó en \*No\*/.test(r.texto) && /Ya estamos cerrados/.test(r.texto) && !JSON.parse(m.redis).m.Colombia, 'de noche: cambia la hoja, pero no anota lo del dia', r);
+  const r2 = await di(m, 'ya no hay bs por hoy', NOCHE); chk(/Ya estamos cerrados/.test(r2.texto) && !r2.escritos.length, '   ..."ya no hay por hoy" de noche: nada'); }
+
+console.log('=== 5) Los nodos de Google ===');
+{ const u = nodo(wf, 'Cambiar País Activo'), l = nodo(wf, 'Leer Hoja de Tasas'), p = u.parameters;
+  chk(p.operation === 'update' && p.columns.matchingColumns.join() === 'Pais' && p.sheetName.value === '0' && p.options.handlingExtraData === 'ignoreIt' && p.columns.mappingMode === 'autoMapInputData', 'cambia por la columna "Pais", en la pestaña de tasas, sin crear columnas', p);
+  chk(l.parameters.operation === 'read' && l.executeOnce === true && l.parameters.documentId.value === p.documentId.value, 'despues la vuelve a leer, una sola vez');
+  const m = mundo(), r = await di(m, 'si hay Argentina'); chk(Object.keys(r.escritos[0]).join() === 'Pais,' + COL, 'solo manda el pais y "País activo": ninguna tasa', r.escritos); }
+
+console.log('=== 6) El recordatorio de cada mañana ===');
+{ const arma = async h => (await correr(rec, 'Armar Recordatorio', [{ data: csv(h) }], {}, DIA))[0];
+  const r = await arma(hojaNueva());
+  chk(/Apagados:\* Argentina, República Dominicana, cuba\n/.test(r.texto) && /Solo envío:\* Chile\n/.test(r.texto) && !/Colombia|Solo recibir:/.test(r.texto), 'dice los apagados y los de un solo lado', r);
+  chk(!(await arma(hojaNueva().map(f => Object.assign(f, { [COL]: 'Si' })))), 'todo en Si: se calla');
+  const toca = async f => (await new AsyncFunction('$execution', 'Date', nodo(rec, 'Toca Abrir?').parameters.jsCode)({ mode: 'trigger' }, reloj(Date.parse(f)))).length;
+  chk(await toca('2026-11-24T09:05:00-05:00') === 1 && await toca('2026-11-24T09:35:00-05:00') === 0 && await toca('2026-12-25T09:05:00-05:00') === 0, 'solo al abrir, una vez, y un dia cerrado no');
+  chk(!rec.nodes.some(n => /googleSheets|redis|supabase/i.test(n.type)) && rec.nodes.find(n => n.name === 'Avisar en Ordenes').parameters.jsonBody.includes(ORD), 'solo lee, y avisa en el grupo de ordenes'); }
+console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK'); process.exit(fallos ? 1 : 0);

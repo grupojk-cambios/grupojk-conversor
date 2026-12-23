@@ -64,9 +64,9 @@ function cierreTasa(destino, conMonto){
   const datosP = destino === 'BINANCE' ? 'su billetera, correo o ID de Binance' : destino === 'ZELLE' ? 'los datos del Zelle' : 'los datos de la cuenta que recibe';
   return conMonto ? 'Si está de acuerdo, envíenos ' + datosP + '.' : '¿Cuánto desea? Envíenos el monto y ' + datosP + '.';
 }
-const textoSinMoneda = (id, st) => st.e === 'cerrado' ? textoCerrado(id) : st.e === 'agotado' ? 'Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏' : 'Ahorita no hay ' + nombreMonedaJK(id) + ', estamos esperando moneda 🙏';
+const textoSinMoneda = (id, st) => st.e === 'cerrado' ? textoCerrado(id, st) : st.e === 'agotado' ? 'Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏' : 'Ahorita no hay ' + nombreMonedaJK(id) + ', estamos esperando moneda 🙏';
 // Cuando PREGUNTA si hay (Kelvin, 23/12): "de momento no tenemos, pero sí tendremos; al tener publicamos tasa".
-const textoTendremos = (id, st) => st.e === 'agotado' || st.e === 'cerrado' ? textoSinMoneda(id, st) : 'De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos. Apenas tengamos, publicamos la tasa 🙏';
+const textoTendremos = (id, st) => st.e === 'agotado' || (st.e === 'cerrado' && !st.pronto) ? textoSinMoneda(id, st) : 'De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos. Apenas tengamos, publicamos la tasa 🙏';
 // "¿hay usdt?": '' = no se sabe (nadie lo ha dicho hoy, o pide mas de lo que hay) -> el bot se calla y contesta el equipo.
 function textoDisponibilidad(preg){
   const partes = [];
@@ -76,7 +76,7 @@ function textoDisponibilidad(preg){
     // (sinDecir: solo lo dice la hoja, "Solo envío"; tampoco se sabe si hay)
     const sinSaber = !st || (st.sinDecir && st.solo === 'envio');
     // "cuando tengan bs me avisan" (Kelvin, 23/12): si hoy no hay (o no se sabe), que al tener se publica la tasa.
-    if (preg.aviso && (sinSaber || (st.e !== 'si' && st.e !== 'cerrado'))){
+    if (preg.aviso && (sinSaber || (st.e !== 'si' && (st.e !== 'cerrado' || st.pronto)))){
       partes.push('Claro' + (sinSaber ? ', apenas' : (st.e === 'agotado' ? '. Por hoy ya no hay ' : '. De momento no tenemos ') + nombreMonedaJK(id) + '; apenas') + ' tengamos' + (sinSaber ? ' ' + nombreMonedaJK(id) : '') + ', publicamos la tasa 🙏');
       continue;
     }
