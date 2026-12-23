@@ -408,5 +408,40 @@ console.log('=== Bancolombia mal escrito, cuentas en pedazos de 2 y Banco de Loj
 }
 
 console.log('');
+console.log('=== El "$" entre el monto y el código: "500$ 2489" son 500$ y el código 2489 (Kelvin, 23/12) ===');
+{
+  const reg = m => (((entender(m) || {}).datos || {}).registros || [])[0] || {};
+  const TEL = '0990000001';
+  const prueba = (texto, monto, codigos) => {
+    const r = reg(texto), cods = ((r.datos || {}).codigos || []);
+    const visto = r.monto_usd === undefined ? null : r.monto_usd;
+    chk(r.tipo === 'rst' && visto === monto && cods.join() === codigos, '"' + texto.split(SALTO).join(' / ') + '": ' + (monto === null ? 'sin monto' : monto + '$') + ' y código ' + codigos,
+      '-> ' + JSON.stringify([r.tipo, visto, cods]));
+  };
+  const linea = (medio, monto, codigos, banco) => prueba((banco || 'Pichincha') + ' ' + medio + ' ' + TEL, monto, codigos);
+  linea('500$ 2489.', 500, '2489');
+  linea('500$ 2489', 500, '2489');
+  linea('500$2489', 500, '2489');
+  linea('500 $ 2489', 500, '2489');
+  linea('20$ 2489', 20, '2489');
+  linea('1500$ 2489', 1500, '2489');
+  linea('500$ codigo 2489', 500, '2489');
+  linea('300$ 123456', 300, '123456', 'Produbanco');
+  linea('500$ 2489 1234', 500, '2489,1234', 'Guayaquil');
+  linea('2489 500$', 500, '2489');
+  linea('2489 $500', 500, '2489');
+  linea('2489 $ 500', 500, '2489');
+  linea('$500 2489.', 500, '2489');
+  prueba(bloque('Pichincha', '2489', '$500', TEL), 500, '2489');
+  // el seguro: el código nunca sale como monto
+  linea('codigo 2489$', null, '2489');
+  prueba('Pichincha codigo 2489$ ' + TEL + ' 500', 500, '2489');
+  linea('codigo 1500 monto 1500$', 1500, '1500');
+  // un monto en bolívares y otro en dólares siguen igual
+  const r = reg('Banesco 01340000000000000001 bs 112.955 $100');
+  chk(r.monto_usd === 100 && r.monto_local === 112955, 'Banesco "bs 112.955 $100": 100$ y Bs 112955', '-> ' + JSON.stringify([r.tipo, r.monto_usd, r.monto_local]));
+}
+
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

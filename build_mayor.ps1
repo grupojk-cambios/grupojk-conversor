@@ -211,10 +211,17 @@ function extraerMontos(b){
     const t = toks[i]; if (t.ruido || t.marca) continue;
     const antes = b.slice(Math.max(0, t.ini - 4), t.ini), despues = b.slice(t.fin, t.fin + 14);
     // El "$" nunca salta de linea: "monto 500$" + (otra linea) "1 2403" -> el $ es del 500, no del 1 (25/11).
-    if (/\$[ \t]*$/.test(antes)) { t.marca = 'usd'; continue; }
+    if (/\$[ \t]*$/.test(antes) && !(toks[i - 1] && toks[i - 1].tomoSigno)) { t.marca = 'usd'; continue; }
     if (/^\s*(usdt|usd|dolares|dls|\$)/.test(despues)){
       const sig = toks[i + 1];
-      const pegaConElQueSigue = /^\s*\$/.test(despues) && sig && !sig.ruido && sig.marca !== 'local' && /^\s*\$[ \t]*$/.test(b.slice(t.fin, sig.ini));
+      const entreDos = /^\s*\$/.test(despues) && sig && !sig.ruido && sig.marca !== 'local' && /^\s*\$[ \t]*$/.test(b.slice(t.fin, sig.ini));
+      // (23/12) Un "$" ENTRE dos numeros es del que lo tiene pegado: "500$ 2489" son 500$ y el codigo 2489 (antes se publicaba el
+      // codigo como monto); "2489 $500" son 500$. Con espacio a los dos lados ("500 $ 2489") es del primero, salvo que el primero sea
+      // un numero de 4 cifras o mas y el otro sea menor ("2489 $ 500"). Un numero de 10.000 o mas es moneda local ("350.000$ 100").
+      const mayorQueSigue = entreDos && t.valor > sig.valor;
+      const pegaConElQueSigue = entreDos && ((mayorQueSigue && t.valor >= 10000)
+        || (despues.charAt(0) !== '$' && (b.charAt(sig.ini - 1) === '$' || /^\s*\n/.test(despues) || (mayorQueSigue && t.texto.length >= 4))));
+      if (entreDos && !pegaConElQueSigue) t.tomoSigno = true;
       if (!pegaConElQueSigue) t.marca = 'usd';
     }
   }
@@ -317,9 +324,13 @@ function codigosSueltosDe(b, tels){
   const t = b, out = [];
   // (21/12, Berta: "500 Pichincha.  5478.  0990000004.  1710034065") un punto o una coma que CIERRA el dato (despues viene otro numero
   // o el final del renglon) no es parte del numero (en una frase, "es 919180, recuerda", sigue sin contar): antes el codigo se perdia, el RST se leia como un pedido a Ecuador y no entraba al corte.
-  for (const m of t.matchAll(/(?<![\d.,:$])(\d{4,6})(?!\d|:|[.,](?!\s+\d|\s*(?:\n|$)))/g)){
-    const despues = t.slice(m.index + m[0].length, m.index + m[0].length + 4);
-    if (/^\s*(\$|usd|bs)/.test(despues) || tels.some(x => x.includes(m[1]))) continue;
+  // (23/12) "500$2489" todo pegado: el "$" ya es del 500, el 2489 es el codigo.
+  for (const m of t.matchAll(/(?<![\d.,:]|(?<!\d)\$)(\d{4,6})(?!\d|:|[.,](?!\s+\d|\s*(?:\n|$)))/g)){
+    const despues = t.slice(m.index + m[0].length, m.index + m[0].length + 14);
+    // (23/12) en "2489 $500" y "2489 $ 500" el "$" es del 500: el 2489 si es el codigo.
+    const otro = despues.match(/^\s+\$([ \t]*)(\d[\d.,]*\d|\d)/);
+    const signoDelOtro = otro && (!otro[1] || aNumero(otro[2]) < Number(m[1]));
+    if ((/^\s*(\$|usd|bs)/.test(despues) && !signoDelOtro) || tels.some(x => x.includes(m[1]))) continue;
     out.push(m[1]);
   }
   return out;
@@ -658,11 +669,15 @@ function entenderBloque(bloque){
     // tiene numeros de 3 cifras que tapaban el monto. Caso real del 26/11: "Pichincha 140 / 099 ... / Codigo ...": el 140 pegado
     // al banco es el monto, y el bot le iba a pedir el monto.
     let usdFinal = usd;
+    // SEGURO (23/12): el codigo nunca es el monto. Si el monto leido es igual a un codigo y ese numero esta UNA sola vez en el mensaje,
+    // se descarta: se busca abajo otro monto y, si no aparece, el bot se lo pide al cliente (como a cualquier RST sin monto).
+    const esElCodigo = v => v !== null && cods.some(c => Number(c) === v) && (b.match(/\d[\d.,]*\d|\d/g) || []).filter(x => aNumero(x) === v).length === 1;
+    if (esElCodigo(usdFinal)) usdFinal = null;
     // El SMS del banco pegado tal cual: "Te hiciste un Efectivo Movil de 120.00. Ingresa primero esta clave: ..." (Guayaquil, 03/12):
     // el monto viene sin "$" y quedaba en 0 en el corte. "Efectivo Movil de X" / "retiro sin tarjeta de/por X" / "por un monto de X".
     if (usdFinal === null){
       const sms = b.match(/(?:efectivo m[oó]vil|retiro(?: sin tarjeta)?|un monto)\s+(?:de|por)\s+(?:usd\s*)?\$?\s*(\d{1,5}(?:[.,]\d{1,2})?)(?![\d,])/);
-      if (sms) usdFinal = aNumero(sms[1]);
+      if (sms && !esElCodigo(aNumero(sms[1]))) usdFinal = aNumero(sms[1]);
     }
     if (usdFinal === null){
       const sinTel = b.replace(/(?<![\d.,])(\+?593[ -]?)?0?9\d[ -]?\d{3}[ -]?\d{3,4}(?!\d)/g, ' ').replace(/(?<![\d.,])04(?:12|14|16|24|26)[ -]?\d{7}(?!\d)/g, ' ');
