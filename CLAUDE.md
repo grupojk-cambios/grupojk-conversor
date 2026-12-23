@@ -107,4 +107,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **El grupo de órdenes cambia la hoja ("si hay Argentina" -> Si, "no hay" -> No, "solo envío", "solo recibir"):** lo hace `build_avisos_cuentas.ps1` (escribe, vuelve a leer y
   confirma solo lo que quedó; "ya no hay por hoy" no la toca) y deja en Redis `hoja`/`tHoja`, que leen `activosAlDiaJK` y `conHojaJK` (`disponibilidad_jk.js`): 20 minutos vale lo escrito,
   después vale la hoja. "Recordar países apagados" (`build_recordar_apagados.ps1`) copia `horario_jk.js`, `src/motor.js` y `disponibilidad_jk.js`: si cambian, también se despliega. Prueba: `test_pais_activo_hoja.mjs`.
+- **Historial de tasas ("¿a qué tasa vendí el 12 de diciembre?"):** vive SOLO en `historial_tasas.js` (qué se guarda, cómo se entiende la pregunta y qué se
+  contesta); lo copian `build_historial_tasas` (cada 2 horas guarda lo que cambió en la hoja; a las 11 pm, todo) y `build_avisos_cuentas`: si cambia, se
+  despliegan los dos. Si cambia `src/motor.js` o cómo lee la hoja la app, también `build_historial_tasas`. Tabla `historial_tasas` (`sql/`). Prueba: `test_historial_tasas.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

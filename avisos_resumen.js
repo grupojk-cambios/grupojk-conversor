@@ -150,7 +150,7 @@ if (crudas.bot !== null){
   if (habla(/\b(tasas?|cambio|precio|subi|baj|colombia|peru|venezuela|chile|argentina|brasil)/) && de('tasas').length){
     tit('ULTIMAS TASAS ANOTADAS (historial, 14 días)');
     for (const [pais, x] of Object.entries(agrupar(de('tasas'), y => y.pais))){
-      const u = x[x.length - 1], a = x.length > 1 ? x[x.length - 2] : null;
+      const u = x[x.length - 1], a = x.filter(y => Number(y.tasa_detal) !== Number(u.tasa_detal)).pop() || null;      // la foto de cada noche repite la misma tasa
       L.push('- ' + pais + ' (' + horaEc(u.creado) + '): detal ' + (u.tasa_detal || '-') + ', mayor por cuenta ' + (u.tasa_mayor_cuenta || '-') + ', mayor RST ' + (u.tasa_mayor_rst || '-') + ', mayor 1000$+ ' + (u.tasa_mayor_1000 || '-') + (a ? '. Antes: detal ' + (a.tasa_detal || '-') : ''));
     }
   }
