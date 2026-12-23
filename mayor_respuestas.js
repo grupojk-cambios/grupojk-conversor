@@ -71,6 +71,11 @@ function textoDisponibilidad(preg){
   for (const id of preg.ids){
     const st = MONEDAS_HOY[id];
     // "¿van a sacar bolívares hoy?" y nadie ha dicho si hay: no se afirma ni que sí ni que no.
+    // "cuando tengan bs me avisan" (Kelvin, 23/12): si hoy no hay (o no se sabe), que al tener se publica la tasa.
+    if (preg.aviso && (!st || st.e !== 'si')){
+      partes.push('Claro' + (!st ? ', apenas' : (st.e === 'agotado' ? '. Por hoy ya no hay ' : '. De momento no tenemos ') + nombreMonedaJK(id) + '; apenas') + ' tengamos' + (st ? '' : ' ' + nombreMonedaJK(id)) + ', publicamos la tasa 🙏');
+      continue;
+    }
     if (!st){ if (preg.futuro) partes.push('Estamos confirmando si hoy tendremos ' + nombreMonedaJK(id) + '. Apenas tengamos, publicamos la tasa 🙏'); continue; }
     if (st.e !== 'si'){ partes.push(textoTendremos(id, st)); continue; }
     if (st.solo === 'recibo'){ partes.push(textoNoEnviamos(id)); continue; }

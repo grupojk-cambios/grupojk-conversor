@@ -116,29 +116,36 @@ function faltaDolarJK(texto){
   if (dichoDisponibilidad(texto) || /\$/.test(String(texto || ''))) return false;
   return !!dichoDisponibilidad(String(texto || '').replace(/(\d[\d.,]*\d|\d)/, '$1\$'));
 }
-// Lo que pregunta un cliente: { ids, monto, futuro } o null. futuro = si VAN A TENER ("¿van a sacar bolívares hoy?", Kelvin 23/12). Una charla con "hay" o "tienes" y otra cosa encima no es esto.
+// Lo que pregunta un cliente: { ids, monto, futuro, aviso } o null. futuro = si VAN A TENER ("¿van a sacar bolívares hoy?", Kelvin 23/12);
+// aviso = pide que le AVISEN ("cuando tengan bs me avisan porfa", 23/12). Una charla con "hay" o "tienes" y otra cosa encima no es esto.
 function preguntaDisponibilidad(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 120) return null;
   const s = llanoMonedaJK(crudo).replace(/@\d+/g, ' ');
   if (/\d{8,}/.test(s.replace(/[\s\-]/g, ''))) return null;
-  if (/\b1\s*(?:[-xa]|por)\s*1\b|\buno a uno\b|\ba como\b/.test(s)) return null;      // un precio especial (1-1) lo da el equipo
-  if (/\b(?:cuant[oa]s?|cuentas?|cta|tasas?|precio|efectivo|cash|fisico|billetes?|problemas?|fall\w*|error|refleja\w*|comision\w*|devol\w*|demora\w*|pendientes?|debes?|debo|pagar(?:me|le)?|mand\w+|envi(?:o|e|aste|aron|ado)|pas(?:o|e|aste|aron|ado)|comprobante|captur\w*|cupo|avis\w+)\b/.test(s.replace(/para (?:pasar\w*|enviar\w*)/g, ' '))) return null;
   const n = s.replace(/[^a-z0-9$?¿\s]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const HAY = '(?:hay|tienen?|tienes|tendras?|tendran|queda|quedan|quedo|quedaron|llego|llegaron|disponibles?|nada de|nada)';
   const PUENTE = '(?:\\s+(?:de|del|en|por|para|a|algo|aun|todavia|mas|ni|nada|ya|disponibles?|disponibilidad|enviar|envios?|hoy|unos|algunos|en este momento|\\$?\\d+\\s*\\$?|usd|dolares))*';
+  // "cuando tengan bs me avisan" ("me avisan cuando llegue mi pago movil" o "...los bs" es de un pago suyo: no entra)
+  const pideAviso = /\b(?:avis\w+|dic(?:e|es|en)|dime|digan(?:me)?|escrib\w+|notific\w+|inform\w+)\b/.test(n) && !/\b(?:mi|mis|pedidos?)\b/.test(n)
+    && new RegExp('\\b(?:cuando|apenas|si|al|en cuanto)\\s+(?:ya\\s+)?(?:hay|haya|tener|teng(?:a|as|an)|tienen?|tienes|saquen?|sacan|llegue|lleguen)' + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n);
+  if (/\b1\s*(?:[-xa]|por)\s*1\b|\buno a uno\b|\ba como\b/.test(s)) return null;      // un precio especial (1-1) lo da el equipo
+  if (/\b(?:cuant[oa]s?|cuentas?|cta|tasas?|precio|efectivo|cash|fisico|billetes?|problemas?|fall\w*|error|refleja\w*|comision\w*|devol\w*|demora\w*|pendientes?|debes?|debo|pagar(?:me|le)?|mand\w+|envi(?:o|e|aste|aron|ado)|pas(?:o|e|aste|aron|ado)|comprobante|captur\w*|cupo|avis\w+)\b/.test(s.replace(/para (?:pasar\w*|enviar\w*)/g, ' ').replace(/\bavis(?:a|as|an|ar|ame|anme|arme|e|en|eme|enme)\b/g, m => pideAviso ? ' ' : m))) return null;
+  const HAY = '(?:hay|tienen?|tienes|tendras?|tendran|queda|quedan|quedo|quedaron|llego|llegaron|disponibles?|nada de|nada)';
   // ("¿a que hora llegan los bs?" o "van a sacar los bs de mi pedido" es de un pago suyo: no entra)
   const FUTURO = '(?:van?\\s+a\\s+(?:sacar|tener|haber|trabajar|vender)|sacan|sacaran|habra|tendras?|tendran)';
   const futuro = !/\b(?:mi|mis|pedidos?)\b/.test(n) && (new RegExp('\\b' + FUTURO + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
     || new RegExp('\\b' + RX_MONEDA_JK + '\\s+(?:hoy\\s+)?' + FUTURO + '\\b').test(n));
-  const pide = futuro || new RegExp('\\b' + HAY + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
+  // "Tal vez USDT??", "Buenas tardes para peru???" (Kelvin, 23/12): SOLO la moneda, con saludo o relleno, y preguntando
+  const soloMoneda = (/[?¿]/.test(crudo) || /\b(?:tal vez|quizas?|de casualidad)\b/.test(n)) && new RegExp('\\b' + RX_MONEDA_JK + '\\b').test(n)
+    && !n.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:hola|buen[oa]?s?|dias?|tardes?|noches?|amig[oa]s?|bro|disculpen?|por favor|porfa\w*|tal vez|quizas?|de casualidad|para|pa|y|o|de|hoy|ahorita)\b/g, ' ').replace(/[?¿\s]+/g, '');
+  const pide = futuro || pideAviso || soloMoneda || new RegExp('\\b' + HAY + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n)
     || new RegExp('\\b' + RX_MONEDA_JK + '\\s+(?:hay|disponibles?|tienes|tienen?|tendras?)\\b').test(n);
   if (!pide) return null;
   // sin signo de pregunta solo vale si el mensaje es practicamente eso ("viejo tendrá usdt", "aun nada de bs")
-  if (!/[?¿]/.test(crudo) && (n.split(' ').length > 9 || /\b(?:ya|si|no)\s+(?:hay|tienen?|tienes)\b/.test(n))) return null;
+  if (!pideAviso && !/[?¿]/.test(crudo) && (n.split(' ').length > 9 || /\b(?:ya|si|no)\s+(?:hay|tienen?|tienes)\b/.test(n))) return null;
   const ids = monedasEnJK(n);
   const m = n.match(/\$\s*(\d+)|(\d+)\s*(?:\$|usd|dolares)/) || n.match(/\b(\d{2,6})\b/);
-  return { ids, monto: m ? Number(m[1] || m[2]) : null, futuro };
+  return { ids, monto: m ? Number(m[1] || m[2]) : null, futuro, aviso: pideAviso };
 }
 // Lo guardado en Redis, solo si es de HOY (hora de Ecuador).
 function monedasDeHoy(crudo, ahora){

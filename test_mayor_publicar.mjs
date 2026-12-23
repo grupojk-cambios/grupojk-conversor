@@ -3153,6 +3153,19 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va('van a sacar bolivares hoy?', /Por hoy ya no hay bolívares/, 'van a sacar, y se agotó', M({ Venezuela: { e: 'agotado' } }));
   for (const t of ['van a tener bs hoy?', 'hoy sacan bolivares?', 'cuando sacan bolivares?', 'a que hora sacan bs?', 'habrá bolívares hoy?', 'bolivares van a tener hoy?', 'van a trabajar bs hoy?']) va(t, /De momento no tenemos bolívares/, '', M({ Venezuela: { e: 'no' } }));
   for (const t of ['van a sacar los bs de mi pedido?', 'a que hora llegan los bs?', 'cuanto me sacan en bs?', 'van a abrir hoy?', 'ya van a enviar los bs?']) calla(t, M({ Venezuela: { e: 'no' } }));
+  // (23/12, Kelvin) solo la moneda ("Tal vez USDT??") y "cuando tengan bs me avisan"
+  const NO = id => M({ [id]: { e: 'no' } });
+  va('Buenas tardes. Tal vez USDT??', /^Buenas tardes 👋 De momento no tenemos USDT, pero sí tendremos\. Apenas tengamos, publicamos la tasa 🙏$/, '', NO('BINANCE'));
+  va('Buenas tardes para peru???', /^Buenas tardes 👋 Sí hay soles 👍/, '', M({ 'Perú': { e: 'si' } }));
+  for (const t of ['usdt?', 'Tal vez usdt', 'hoy usdt?', 'de casualidad usdt?']) va(t, /De momento no tenemos USDT/, '', NO('BINANCE'));
+  const AVISEN = 'Cuando tengan bs me avisan porfa';
+  va('Buenas tarde.\nCuando tengan bs me avisan porfa', /^Buenas tardes 👋 Claro\. De momento no tenemos bolívares; apenas tengamos, publicamos la tasa 🙏$/, 'pide que le avisen, y hoy no hay', NO('Venezuela'));
+  va(AVISEN, /^Claro, apenas tengamos bolívares, publicamos la tasa 🙏$/, 'pide que le avisen, y nadie ha dicho nada', {});
+  va(AVISEN, /^Claro\. Por hoy ya no hay bolívares; apenas tengamos, publicamos la tasa 🙏$/, 'pide que le avisen, y se agotó', M({ Venezuela: { e: 'agotado' } }));
+  va(AVISEN, /^Sí hay bolívares 👍/, 'pide que le avisen, y ya hay', M({ Venezuela: { e: 'si' } }));
+  for (const t of ['me avisas cuando haya bs', 'avísame si hay bolivares por favor', 'apenas tengan bs me dicen']) va(t, /^Claro\. De momento no tenemos bolívares; apenas tengamos, publicamos la tasa 🙏$/, '', NO('Venezuela'));
+  for (const t of ['me avisas cuando llegue mi pago movil', 'cuando lleguen los bs me avisan', 'me avisas cuando envies los bs', 'ya le avisé al cliente de los bs', 'me avisan cuando paguen', 'bs', 'puedo pagar con nequi?', 'para mi mama en peru?'])
+    calla(t, M({ Venezuela: { e: 'no' }, 'Perú': { e: 'no' }, Colombia: { e: 'no' } }));
   va('hay pesos chilenos?', /Sí hay pesos chilenos 👍 \(solo para enviar a Chile\)/, '(23/12) Chile solo envio: se lo dice al cliente', M({ Chile: { e: 'si', solo: 'envio' } }));
   const REC = M({ Chile: { e: 'si', solo: 'recibo' } });
   va('hay pesos chilenos?', /^Por ahora no estamos enviando a Chile, solo recibimos desde allá 🙏$/, '(23/12) Chile solo recibir: no se envia', REC);
