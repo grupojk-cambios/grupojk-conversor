@@ -225,6 +225,17 @@ console.log('=== 4b) El cliente PIDE su comprobante: no se le pide la captura (2
     chk(pide(t), 'lo pide: "' + t + '"');
   for (const t of ['ya te paso el comprobante', 'Te mando la captura en un momento', 'le envio el comprobante ahora', 'me pasas la cuenta', 'me pasas la cuenta para enviarte el comprobante', 'ya deposité', 'a cómo está la tasa'])
     chk(!pide(t), 'NO lo pide: "' + t + '"');
+  // Ya paso el deposito y las cuentas: "la captura" es la nuestra, aunque no diga "me pasas" (Kelvin, 23/12).
+  for (const t of ['y el comprobante?', 'la captura amigo', 'el capture porfa', 'amigo necesito el comprobante', 'ya está el recibo?', 'falta el comprobante de mi mamá'])
+    chk(pide(t), 'con el envio en proceso, lo pide: "' + t + '"');
+  for (const t of ['ahí está la captura', 'ya envié el comprobante', 'voy a mandar la captura', 'tengo otra captura de un depósito nuevo'])
+    chk(!pide(t), 'habla de la suya: "' + t + '"');
+  const enviada = [fila({ creado: iso(3 * 3600000), enviada_en: iso(2 * 3600000) })];
+  chk(!/PIDE que le pasemos/.test(revisar(['la captura amigo'], null, enviada).notaIA), 'con el envio ya entregado, "la captura amigo" lo decide la IA');
+  chk(/PIDE que le pasemos/.test(revisar(['me pasas el comprobante'], null, enviada).notaIA), 'con el envio ya entregado, "me pasas el comprobante" si lo pide');
+  const dep = (t, h) => revisar([t], null, h).notaIA;
+  chk(/YA esta recibido/.test(dep('ya deposité', enProc)) && /depósito nuevo/.test(dep('ya deposité', enProc)), '"ya deposité" con envio en proceso: no pide otra vez la misma captura');
+  chk(dep('ya deposité', []) === '' && dep('ya deposité', enviada) === '', '"ya deposité" sin envio pendiente: como siempre (la IA pide la captura)');
   chk(!/PIDE que le pasemos/.test(revisar(['me pasas el comprobante'], null, []).notaIA), 'sin ninguna operacion reciente: no se pone la nota');
   chk(!/PIDE que le pasemos/.test(revisar(['me pasas el comprobante', captura('60.00', '77770009', 'Pichincha', 'eeee5555ffff6666')], null, enProc).notaIA),
       'si en ese turno manda una captura nueva: manda la nota de la captura');
