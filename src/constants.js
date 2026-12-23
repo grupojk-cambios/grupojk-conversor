@@ -44,6 +44,7 @@ export {
   calcularTasaPublica,
   isCajaDolar,
   esEcuador,
+  porcentajeCruceEspecial,
   obtenerTasasProcesadas,
   calcularConversion,
   calcularConversionInversa,
@@ -281,6 +282,7 @@ export async function sincronizarGoogleSheets() {
     const idxComisionVIP = headRow.findIndex(h => h.includes('COMISION VIP') || h.includes('COMISIÓN VIP') || h.includes('FEE VIP'));
     const idxMargenMayorRST = headRow.findIndex(h => h.includes('MARGEN MAYOR X RST') || h.includes('MARGEN MAYOR RST') || h.includes('MAYOR X RST') || h.includes('MAYOR RST'));
     const idxMargenMayorVolumen = headRow.findIndex(h => h.includes('MARGEN MAYOR 1000') || h.includes('MARGEN MAYOR VOLUMEN') || h.includes('MAYOR 1000'));
+    const idxCruces = headRow.findIndex(h => h.includes('CRUCES ESPECIALES') || h.includes('CRUCE ESPECIAL'));
     const idxCiudades = headRow.findIndex(h => h.includes('CIUDADES'));
     const idxMon = headRow.findIndex(h => h.includes('NOMBRE') || h.includes('MONEDA'));
     const idxMinimo = headRow.findIndex(h => h.includes('MINIMO') || h.includes('MÍNIMO') || h.includes('MONTO MIN') || h === 'MIN');
@@ -362,6 +364,7 @@ export async function sincronizarGoogleSheets() {
           comisionVIP: idxComisionVIP !== -1 && row.length > idxComisionVIP ? parseValNullable(row[idxComisionVIP]) : null,
           margenMayorRST: idxMargenMayorRST !== -1 && row.length > idxMargenMayorRST ? parseValNullable(row[idxMargenMayorRST]) : null,
           margenMayorVolumen: idxMargenMayorVolumen !== -1 && row.length > idxMargenMayorVolumen ? parseValNullable(row[idxMargenMayorVolumen]) : null,
+          crucesEspeciales: idxCruces !== -1 && row.length > idxCruces ? row[idxCruces].trim() : '',
           ciudades: idxCiudades !== -1 && row.length > idxCiudades && row[idxCiudades].trim() !== '' ? row[idxCiudades].trim() : ''
         });
       }

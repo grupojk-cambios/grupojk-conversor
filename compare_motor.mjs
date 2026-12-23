@@ -62,7 +62,7 @@ function extraerFuncion(src, nombre) {
 }
 
 const FUNCS = ['parseCSV', 'num', 'numN', 'norm', 'construirPaises',
-  'calcularTasaEnvio', 'calcularTasaRecibo', 'esEcuador', 'isCajaDolar',
+  'calcularTasaEnvio', 'calcularTasaRecibo', 'esEcuador', 'isCajaDolar', 'porcentajeCruceEspecial',
   'obtenerTasasProcesadas', 'calcularConversion', 'calcularConversionInversa'];
 const fuenteBot = FUNCS.map(f => extraerFuncion(CODIGO_NODO, f)).join('\n');
 const MB = new Function(fuenteBot + '\nreturn {' + FUNCS.join(',') + '};')();

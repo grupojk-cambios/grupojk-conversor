@@ -98,4 +98,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   "CUENTAS con ROTACION DIARIA" de `build_ia_atencion.ps1`: si cambia, se construye y despliega también. Prueba: `test_poner_cuenta_hoy.mjs`.
 - **Alarma de saldo de OpenAI (Telegram, cuando queda $1):** la lógica vive SOLO en `saldo_openai.js` (la copia `build_saldo_openai`). El saldo
   es lo que Kelvin anota en el formulario menos lo gastado (OpenAI no deja consultarlo). La Admin key va solo en n8n. Prueba: `test_saldo_openai.mjs`.
+- **Cruces especiales (dólar → lo que sea, solo detal):** columna "Cruces especiales" de la hoja, en la fila de lo que se RECIBE ("Efectivo Venezuela 12"):
+  ese % total manda y no se suman márgenes. La regla vive SOLO en `porcentajeCruceEspecial` de `src/motor.js`; si cambia, se publica la app y se
+  construyen y despliegan `build_ia_atencion`, `build_operacion_publicar` y `build_avisos_cuentas`. Prueba: `test_cruces_especiales.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

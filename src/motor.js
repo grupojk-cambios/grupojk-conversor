@@ -170,6 +170,32 @@ export function isCajaDolar(p) {
 }
 
 /**
+ * CRUCES ESPECIALES (Kelvin, 23/12): columna "Cruces especiales" de la hoja de tasas, en la fila de lo que se RECIBE.
+ * La celda dice hacia donde y el % TOTAL que se cobra: "Efectivo Venezuela 12; Bolivares 10". En ese cruce ya no se suman
+ * los margenes de los dos lados. Solo tarifa DETAL y solo cuando se recibe en caja dolar. Celda vacia = todo como siempre.
+ * Devuelve el % o null. Un % de 0, o de 50 o mas, se toma como error de dedo y se ignora (se cobra lo normal).
+ */
+export function porcentajeCruceEspecial(origen, destino, modo = 'detal') {
+  if (modo !== 'detal' || !origen || !destino || !origen.crucesEspeciales || !isCajaDolar(origen)) return null;
+  const limpiar = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const nombre = limpiar(destino.nombre);
+  if (!nombre) return null;
+  const esEfectivo = nombre.includes('efectivo venezuela');
+  let general = null;
+  const partes = String(origen.crucesEspeciales).matchAll(/([^\d;]+?)\s*(\d+(?:[.,]\d+)?)\s*%?/g);
+  for (const m of partes) {
+    const pct = parseFloat(m[2].replace(',', '.'));
+    if (!(pct > 0 && pct < 50)) continue;
+    let hacia = limpiar(m[1]);
+    if (/^(bs|bolivar|bolivares)$/.test(hacia)) hacia = 'venezuela';
+    // Una ciudad puntual ("Caracas-Efectivo Venezuela 9") manda sobre "Efectivo Venezuela", que vale para todas.
+    if (hacia === nombre) return pct;
+    if (esEfectivo && hacia === 'efectivo venezuela') general = pct;
+  }
+  return general;
+}
+
+/**
  * Cerebro maestro de Tasas para cruces limpios y factores dinámicos.
  */
 export function obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo = 'detal') {
@@ -182,6 +208,14 @@ export function obtenerTasasProcesadas(paisOrigen, paisDestino, paises, modo = '
 
   let tasaOrigenParaDolares = calcularTasaRecibo(origen, modo)
   let tasaDestinoDesdeDolares = calcularTasaEnvio(destino, modo)
+
+  // Cruce con % total puesto a mano en la hoja: manda sobre la suma de margenes.
+  const pctEspecial = porcentajeCruceEspecial(origen, destino, modo)
+  if (pctEspecial !== null) {
+    const rawBase = destino.tasaProveedorEnvio !== undefined ? destino.tasaProveedorEnvio : (destino.tasaProveedor || 0)
+    const base = isCajaDolar(destino) ? 1 : (parseFloat(rawBase) || 0)
+    return { tasaOrigenParaDolares: 1, tasaDestinoDesdeDolares: base * (1 - pctEspecial / 100), origen, destino }
+  }
 
   // LOGICA DE FACTORES ESPECIALES POR PAÍS (Factores base dinámicos aparte de USD)
   const BASES_ESPECIALES = ['EUR', 'USDT', 'GBP', 'EU']
