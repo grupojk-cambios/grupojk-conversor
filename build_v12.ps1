@@ -1711,6 +1711,21 @@ try {
 const quien = String(llave.participant || llave.participantAlt || (llave.fromMe ? 'yo' : '')) || 'alguien';
 const claveFoto = 'ultimaFoto:' + jid + ':' + quien;
 
+// ===== CONFIRMAR EFECTIVO EN LOCAL POR REACCION EMOJI (23/12, Kelvin) =====
+// En TRANSFERIR Y DEPO JK, cuando alguien del equipo reacciona a un aviso de "CONFIRMAR EFECTIVO EN LOCAL":
+// cualquier emoji aprueba y pasa a transferir; ❌ cancela porque no se ha recibido.
+// Redis (efectivoPend:<stanzaId>) autoriza: si reaccionaron a otro mensaje, no pasa nada.
+if (esGrupo && jid === '593961230380-1601657528@g.us' && msg.reactionMessage){
+  const rk = (msg.reactionMessage && msg.reactionMessage.key) || {};
+  const rId = String(rk.id || '');
+  const rEmoji = String((msg.reactionMessage && msg.reactionMessage.text) || '').trim();
+  if (rId && rEmoji){
+    return [{ json: { accionPausa: 'efectivo', stanzaId: rId, claveEfectivo: 'efectivoPend:' + rId,
+                      emoji: rEmoji, jidGrupo: jid, quien } }];
+  }
+  return [];
+}
+
 if (esGrupo && img && citado){
   // Caso normal: la foto va citando la publicacion del bot.
   return [{ json: { accionPausa: 'entregar', stanzaId: citado,
@@ -3394,6 +3409,12 @@ if ($CUENTAS_ACTIVO) {
   while ($connections['Router Pausa'].main.Count -lt 10) { $connections['Router Pausa'].main += ,@() }
   $connections['Router Pausa'].main += ,@( @{ node='Avisos Cuentas y Tasas'; type='main'; index=0 } )
 }
+
+# Salida 11 del Router Pausa ('efectivo', 23/12): reaccion con emoji en TRANSFERIR para aprobar o rechazar efectivo en local.
+$routerNodoEf = $nodes | Where-Object { $_.name -eq 'Router Pausa' }
+$routerNodoEf.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-efectivo'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'efectivo'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'efectivo' }
+while ($connections['Router Pausa'].main.Count -lt 11) { $connections['Router Pausa'].main += ,@() }
+$connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='main'; index=0 } )
 
 # ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====
 # ¿Lo citado es una publicacion del DETAL? (grupoMsg:<id>, la anotan publicar/liberar). Con eso "Solo Estos Numeros" sabe que en un

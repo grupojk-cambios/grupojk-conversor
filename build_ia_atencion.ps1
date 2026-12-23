@@ -1341,12 +1341,61 @@ function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts
 }
 
 // ---------- lo que llego ahora ----------
+// EFECTIVO EN EL LOCAL CON EQUIPO (23/12, Kelvin): reconoce pagos en efectivo dejados con
+// Alicia, Dario, Kelvin, Juan Carlos, Carolina o Glendys (ej. "Ya te deje con Alicia 120$").
+const EQUIPO_EFECTIVO = [
+  { rx: /\bjuan\s+carlos\b/i, nombre: 'Juan Carlos' },
+  { rx: /\balicia\b/i, nombre: 'Alicia' },
+  { rx: /\bdar[ií]o\b/i, nombre: 'Darío' },
+  { rx: /\bkelvin\b/i, nombre: 'Kelvin' },
+  { rx: /\bcarolina\b/i, nombre: 'Carolina' },
+  { rx: /\bglendys\b/i, nombre: 'Glendys' }
+];
+function efectivoEquipoDe(textoCrudo, msgId){
+  const t = textoDelCliente(String(textoCrudo || '')).trim();
+  if (!t || RX_CAPTURA.test(String(textoCrudo || ''))) return null;
+  const norm = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const personaObj = EQUIPO_EFECTIVO.find(e => e.rx.test(t) || e.rx.test(norm));
+  if (!personaObj) return null;
+  const contextoEntrega = /\b(deje|dejado|dejo|entregue|entregado|entrego|di|pague|pagado|abone|abono|efectivo|local|oficina|en\s+mano|recibio)\b/.test(norm)
+    || new RegExp('\\b(con|a)\\s+' + personaObj.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '\\s+') + '\\b').test(norm);
+  if (!contextoEntrega) return null;
+  if (/[?¿]/.test(t) && !/\b(ya|ahi|aqui|aca)\s+(te\s+|le\s+)?(deje|entregue|di|pague|abone)\b/.test(norm)) return null;
+  // Buscar el monto en USD en la(s) linea(s) del mensaje que mencionan al equipo (para no confundir con cuentas pegadas abajo)
+  const lineas = t.split('\n').map(l => l.trim()).filter(Boolean);
+  const lineaEq = lineas.find(l => personaObj.rx.test(l) || personaObj.rx.test(l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) || t;
+  const sinNumsLargos = lineaEq.replace(/[0-9]{6,}/g, ' ');
+  const m = sinNumsLargos.match(/(?:\$|usd|us\$)[ \t]*([0-9]+(?:[.,][0-9]{1,2})?)/i)
+         || sinNumsLargos.match(/([0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:\$|usd|dolares|dolar)/i)
+         || sinNumsLargos.match(/(?:con|a)\s+(?:juan\s+carlos|alicia|dar[ií]o|kelvin|carolina|glendys)[^\d]{0,12}([1-9][0-9]{0,3}(?:[.,][0-9]{1,2})?)\b/i)
+         || sinNumsLargos.match(/\b([1-9][0-9]{0,3}(?:[.,][0-9]{1,2})?)\b[^\d]{0,15}(?:con|a)\s+(?:juan\s+carlos|alicia|dar[ií]o|kelvin|carolina|glendys)/i);
+  if (!m) return null;
+  const monto = parseFloat(String(m[1]).replace(',', '.'));
+  if (isNaN(monto) || monto <= 0) return null;
+  const persona = personaObj.nombre;
+  return {
+    id: msgId || '',
+    texto: '[El cliente envio un COMPROBANTE de efectivo en local con ' + persona + ': Monto: $' + fmtMonto(monto) + ', Moneda: USD]',
+    ref: 'EFECTIVO-' + persona.toUpperCase().replace(/\s+/g, '') + '-' + String(msgId || ahora).slice(-8),
+    monto,
+    moneda: 'USD',
+    huella: '',
+    banco: 'Efectivo (' + persona + ')',
+    destino: persona,
+    esEfectivo: true,
+    efectivoPersona: persona
+  };
+}
 const RX_CAPTURA = /\[El cliente envio un COMPROBANTE[^\]]*\]/i;
 const capturas = [];
 for (const m of mensajes){
   const t = String((m && m.texto) || '');
   const c = t.match(RX_CAPTURA);
   if (c) capturas.push(datosDeCaptura(c[0], (m && m.id) || ''));
+  else {
+    const ef = efectivoEquipoDe(t, (m && m.id) || '');
+    if (ef) capturas.push(ef);
+  }
 }
 
 // Una cuenta: SIN captura de por medio, solo con datos firmes. CON una captura (en este envio o
@@ -1364,8 +1413,9 @@ for (const m of mensajes){
   // una billetera, o palabras de cuenta con un numero de 6 digitos o mas. "Buenos dias", "aqui mi pago" o
   // "para la cuenta de mi mama" son charla, no la cuenta (pedido de Kelvin, 24/11).
   const esPie = RX_CAPTURA.test(String((m && m.texto) || ''));
+  const esMsgEfectivo = !!efectivoEquipoDe(String((m && m.texto) || ''), (m && m.id) || '');
   const conDatos = tieneDatosDeCuenta(resto);
-  const esCuenta = esPie ? conDatos : (datosFirmes(resto) || (corregir && resto.indexOf('?') === -1 && pareceCuenta(resto)) || (hayCaptura && resto.indexOf('?') === -1 && conDatos));
+  const esCuenta = esPie ? conDatos : (esMsgEfectivo ? conDatos : (datosFirmes(resto) || (corregir && resto.indexOf('?') === -1 && pareceCuenta(resto)) || (hayCaptura && resto.indexOf('?') === -1 && conDatos)));
   if (esCuenta) cuentasAhora.push({ id: (m && m.id) || '', texto: resto });
 }
 
@@ -1691,6 +1741,16 @@ if (estado === 'no_cuadra'){
          + 'y recuerdale corto que confirme los montos de ' + lasCuentas + ' o le mande ' + lasCuentas + ' con el monto correcto.');
   }
 }
+// Efectivo en el local (23/12, Kelvin): antes de aprobar y pasar a transferir, se pide confirmacion
+// por emoji en el grupo TRANSFERIR Y DEPO JK (cualquier emoji aprueba, ❌ cancela).
+const efectivoCap = capturasOp.find(c => c && (c.esEfectivo || /^Efectivo \(/i.test(String(c.banco || ''))));
+const efectivoPersona = efectivoCap ? (efectivoCap.efectivoPersona || String(efectivoCap.destino || '').trim() || 'el equipo') : '';
+if (estado === 'completo' && efectivoCap) {
+  estado = 'confirmar_efectivo';
+  NOTA.confirmar_efectivo = hor.abierto
+    ? ('el cliente indico que dejo efectivo en el local con ' + efectivoPersona + ' y ya paso la cuenta destino; el bot mando una solicitud de confirmacion al equipo. Responde SOLO: "Listo, ya confirmo con ' + efectivoPersona + ' y procesamos tu remesa enseguida 👍"')
+    : ('el cliente indico que dejo efectivo en el local con ' + efectivoPersona + ' y ya paso la cuenta destino, pero estamos CERRADOS. Responde SOLO: "Listo, ya confirmo con ' + efectivoPersona + ' 👍 Se procesa ' + hor.cuandoAbre + '"');
+}
 // Fuera de horario la operacion completa NO se pasa a transferir: queda 'en_espera' (ver "Armar
 // Filas Noche") y se publica al abrir. Al cliente solo se le dice que se recibio y cuando se procesa.
 const enEspera = (estado === 'completo') && !hor.abierto;
@@ -1726,10 +1786,10 @@ const huellaDeposito = c => ({ ref: c.ref || '', monto: (c.monto === undefined ?
                                 banco: c.banco || '', destino: c.destino || '', ts: ahora });
 const nueva = { cuenta: null, capturas: [], hechos };
 let textoAprobar = '', mensajesAprobar = [], idImagen = '', registro = null;
-if (estado === 'completo'){
+if (estado === 'completo' || estado === 'confirmar_efectivo'){
   textoAprobar = capturasOp.map(c => c.texto).join('\n') + '\n\n' + cuentasOp.map(m => m.texto).join('\n\n');
   mensajesAprobar = capturasOp.map(c => ({ id: c.id, texto: c.texto })).concat(cuentasOp);
-  idImagen = (capturasOp[0] && capturasOp[0].id) || '';
+  idImagen = (estado === 'confirmar_efectivo') ? '' : ((capturasOp[0] && capturasOp[0].id) || '');
   // Lo que se guarda en Supabase (ver "Armar Fila Supabase").
   registro = {
     capturas: capturasOp.map(c => ({ id: c.id || '', monto: (c.monto === undefined ? null : c.monto), ref: c.ref || '', banco: c.banco || '',
@@ -1743,6 +1803,7 @@ if (estado === 'completo'){
 } else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida' || estado === 'confirmar_pais'){
   nueva.capturas = capturasOp.map(c => ({ id: c.id, texto: c.texto, ts: c.ts, ref: c.ref, monto: c.monto, huella: c.huella,
                                          banco: c.banco || '', destino: c.destino || '',
+                                         esEfectivo: Boolean(c.esEfectivo), efectivoPersona: c.efectivoPersona || '',
                                          hasta: (typeof c.hasta === 'number') ? c.hasta : venceEn(c.ts || ahora) }));
   if (propuestaNueva) nueva.cuentaPropuesta = propuestaNueva;
   // Falta el monto, no cuadra, o cuenta repetida por confirmar: las cuentas quedan guardadas.
@@ -2010,6 +2071,8 @@ return [{ json: Object.assign({}, base, {
   esVip: Boolean(vipGuardado || mencionoVip),
   monedaDeposito: monedaDep || '',
   paisConfirmado: paisConfirmado || '',
+  efectivoPersona: efectivoPersona || '',
+  efectivoEnEspera: Boolean(estado === 'confirmar_efectivo' && !hor.abierto),
   capturasLeidas: capturas.map(c => ({ ref: c.ref, monto: c.monto, clase: c.clase }))
 }), pairedItem: { item: 0 } }];
 '@
@@ -3266,11 +3329,15 @@ try { mensajesCombinar = $('Cuando lo Llama el Bot').first().json.mensajes || []
 // moneda local de las cuentas que van al grupo de su pais, y el pais que confirmo el cliente si se le pregunto.
 let paisesDetal = [];
 try { const sd = $getWorkflowStaticData('global'); if (sd && Array.isArray(sd.paisesData)) paisesDetal = sd.paisesData; } catch(e){}
-return [{ json: { modoPublicar: 'aprobar', aprobado: true, jid, nombre, nombreMostrar, numero, datosCuenta, idCuenta,
+const esConfirmarEfectivo = (ro.estadoOperacion === 'confirmar_efectivo');
+const modoPublicar = esConfirmarEfectivo ? 'confirmar_efectivo' : 'aprobar';
+return [{ json: { modoPublicar, aprobado: !esConfirmarEfectivo, jid, nombre, nombreMostrar, numero, datosCuenta, idCuenta,
                   montoComprobante, idImagen, mensajeCombinado: combinado,
                   mensajesAprobar: desdeOperacion ? (ro.mensajesAprobar || []) : undefined,
                   mensajes: mensajesCombinar, modoTarifa, comisionVip, esVipGlobal, monedaDeposito,
                   registro: desdeOperacion ? (ro.registro || null) : null,
+                  efectivoPersona: String(ro.efectivoPersona || ''),
+                  efectivoEnEspera: Boolean(ro.efectivoEnEspera),
                   paisConfirmado: desdeOperacion ? String(ro.paisConfirmado || '') : '', paises: paisesDetal } }];
 '@
     }

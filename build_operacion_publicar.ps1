@@ -122,6 +122,29 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
             }
             renameOutput = $true
             outputKey = 'noche'
+          },
+          [ordered]@{
+            conditions = [ordered]@{
+              options = [ordered]@{
+                typeValidation = 'loose'
+                leftValue = ''
+                caseSensitive = $true
+              }
+              conditions = @(
+                ,[ordered]@{
+                  id = 'pub-efectivo'
+                  leftValue = '={{ $json.modoPublicar }}'
+                  rightValue = 'confirmar_efectivo'
+                  operator = [ordered]@{
+                    operation = 'equals'
+                    type = 'string'
+                  }
+                }
+              )
+              combinator = 'and'
+            }
+            renameOutput = $true
+            outputKey = 'confirmar_efectivo'
           }
         )
       }
@@ -965,6 +988,143 @@ return separadas.map((c, i) => ({ json: Object.assign({}, base, {
         name = 'Supabase Cambios JK'
       }
     }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      conditions = [ordered]@{
+        options = [ordered]@{
+          caseSensitive = $false
+          leftValue = ''
+          typeValidation = 'loose'
+        }
+        conditions = @(
+          ,[ordered]@{
+            id = 'pub-es-ef-1'
+            leftValue = '={{ String($("Cuando lo Llama el Bot").first().json.efectivoPersona || "").trim() }}'
+            rightValue = ''
+            operator = [ordered]@{
+              type = 'string'
+              operation = 'notEmpty'
+            }
+          }
+        )
+        combinator = 'and'
+      }
+      options = @{}
+    }
+    id = 'pub22000-0040-4a00-9a00-pubefif00001'
+    name = 'Es Efectivo Confirmado?'
+    type = 'n8n-nodes-base.if'
+    typeVersion = 2
+    position = @(
+      2360,
+      120
+    )
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      options = @{}
+      specifyBody = 'json'
+      method = 'POST'
+      headerParameters = [ordered]@{
+        parameters = @(
+          ,[ordered]@{
+            value = 'application/json'
+            name = 'Content-Type'
+          }
+        )
+      }
+      sendBody = $true
+      sendHeaders = $true
+      jsonBody = '={{ JSON.stringify({ number: "593961230380-1601657528@g.us", text: "💵 *EFECTIVO CONFIRMADO* con *" + ($("Cuando lo Llama el Bot").first().json.efectivoPersona || "Equipo") + "* ($" + ($("Cuando lo Llama el Bot").first().json.montoComprobante ?? "") + ") — Cliente: *" + ($("Cuando lo Llama el Bot").first().json.nombreMostrar || "Cliente") + "*" }) }}'
+      genericAuthType = 'httpHeaderAuth'
+      authentication = 'genericCredentialType'
+    }
+    id = 'pub22000-0041-4a00-9a00-pubefok00001'
+    name = 'Enviar Aviso Efectivo Grupo'
+    type = 'n8n-nodes-base.httpRequest'
+    typeVersion = 4
+    position = @(
+      2580,
+      40
+    )
+    onError = 'continueRegularOutput'
+    retryOnFail = $true
+    maxTries = 2
+    waitBetweenTries = 1000
+    alwaysOutputData = $true
+    credentials = [ordered]@{
+      httpHeaderAuth = [ordered]@{
+        id = '70cMtifwmTdIqY1l'
+        name = 'Evolution apikey Kelvin 0380'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      options = @{}
+      specifyBody = 'json'
+      method = 'POST'
+      headerParameters = [ordered]@{
+        parameters = @(
+          ,[ordered]@{
+            value = 'application/json'
+            name = 'Content-Type'
+          }
+        )
+      }
+      sendBody = $true
+      sendHeaders = $true
+      jsonBody = '={{ JSON.stringify({ number: "593961230380-1601657528@g.us", text: "💵 *CONFIRMAR EFECTIVO EN LOCAL*\nCliente: *" + ($json.nombreMostrar || "Cliente") + "*\nMonto: *$" + ($json.montoComprobante ?? "") + "* con *" + ($json.efectivoPersona || "Equipo") + "*\n\nReacciona con 👍 / ✅ para aprobar, o ❌ si no se ha recibido." }) }}'
+      genericAuthType = 'httpHeaderAuth'
+      authentication = 'genericCredentialType'
+    }
+    id = 'pub22000-0042-4a00-9a00-pubefask0001'
+    name = 'Enviar Confirmacion Efectivo'
+    type = 'n8n-nodes-base.httpRequest'
+    typeVersion = 4
+    position = @(
+      2360,
+      940
+    )
+    onError = 'continueRegularOutput'
+    retryOnFail = $true
+    maxTries = 2
+    waitBetweenTries = 1000
+    alwaysOutputData = $true
+    credentials = [ordered]@{
+      httpHeaderAuth = [ordered]@{
+        id = '70cMtifwmTdIqY1l'
+        name = 'Evolution apikey Kelvin 0380'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      value = '={{ JSON.stringify($("Cuando lo Llama el Bot").first().json) }}'
+      expire = $true
+      ttl = 86400
+      keyType = 'string'
+      key = '={{ "efectivoPend:" + (($json.key && $json.key.id) || ($json.data && $json.data.key && $json.data.key.id) || "nada") }}'
+      operation = 'set'
+    }
+    id = 'pub22000-0043-4a00-9a00-pubefred0001'
+    name = 'Redis Guardar Efectivo Pendiente'
+    type = 'n8n-nodes-base.redis'
+    typeVersion = 1
+    position = @(
+      2600,
+      940
+    )
+    onError = 'continueRegularOutput'
+    credentials = [ordered]@{
+      redis = [ordered]@{
+        id = 'SKkvpS5A65SOcmJs'
+        name = 'Redis memoria para Cambios JK'
+      }
+    }
   }
 )
 
@@ -984,7 +1144,7 @@ $connections = [ordered]@{
     main = @(
       @(
         [ordered]@{
-          node = 'Redis Leer ID Imagen'
+          node = 'Es Efectivo Confirmado?'
           type = 'main'
           index = 0
         },
@@ -1009,6 +1169,53 @@ $connections = [ordered]@{
       @(
         ,[ordered]@{
           node = 'Desempacar Filas Noche'
+          type = 'main'
+          index = 0
+        }
+      ),
+      @(
+        ,[ordered]@{
+          node = 'Enviar Confirmacion Efectivo'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Es Efectivo Confirmado?' = [ordered]@{
+    main = @(
+      @(
+        ,[ordered]@{
+          node = 'Enviar Aviso Efectivo Grupo'
+          type = 'main'
+          index = 0
+        }
+      ),
+      @(
+        ,[ordered]@{
+          node = 'Redis Leer ID Imagen'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Enviar Aviso Efectivo Grupo' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Leer Grupos de Pais'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Enviar Confirmacion Efectivo' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Redis Guardar Efectivo Pendiente'
           type = 'main'
           index = 0
         }

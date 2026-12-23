@@ -121,6 +121,29 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
             }
             renameOutput = $true
             outputKey = 'verificar'
+          },
+          [ordered]@{
+            conditions = [ordered]@{
+              options = [ordered]@{
+                typeValidation = 'loose'
+                leftValue = ''
+                caseSensitive = $true
+              }
+              conditions = @(
+                ,[ordered]@{
+                  id = 'op-efectivo'
+                  leftValue = '={{ $json.accionPausa }}'
+                  rightValue = 'efectivo'
+                  operator = [ordered]@{
+                    operation = 'equals'
+                    type = 'string'
+                  }
+                }
+              )
+              combinator = 'and'
+            }
+            renameOutput = $true
+            outputKey = 'efectivo'
           }
         )
       }
@@ -1220,6 +1243,300 @@ return [{ json: Object.assign({}, v, { operacionNueva: JSON.stringify(op) }) }];
         name = 'Evolution apikey Kelvin 0380'
       }
     }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      operation = 'get'
+      key = '={{ $json.claveEfectivo }}'
+      propertyName = 'efectivoPend'
+      keyType = 'string'
+      options = @{}
+    }
+    id = 'ef230000-0001-4a00-9c00-efectivo0001'
+    name = 'Redis Leer Efectivo Pendiente'
+    type = 'n8n-nodes-base.redis'
+    typeVersion = 1
+    position = @(
+      -1060,
+      -1720
+    )
+    onError = 'continueRegularOutput'
+    credentials = [ordered]@{
+      redis = [ordered]@{
+        id = 'SKkvpS5A65SOcmJs'
+        name = 'Redis memoria para Cambios JK'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      jsCode = @'
+// Reaccion con emoji en TRANSFERIR Y DEPO JK a un aviso de "CONFIRMAR EFECTIVO EN LOCAL".
+// Si la clave no existe en Redis (no era un aviso de efectivo o ya se atendio), no hace nada.
+// ❌ (o ✖/❎/🚫/👎) -> rechazar porque no se ha recibido. Cualquier otro emoji -> aprobar y publicar.
+const base = $('Cuando lo Llama el Bot').first().json || {};
+let pend = null;
+try {
+  const crudo = $('Redis Leer Efectivo Pendiente').first().json.efectivoPend;
+  if (crudo) pend = (typeof crudo === 'string') ? JSON.parse(crudo) : crudo;
+} catch(e){ pend = null; }
+if (!pend || !pend.jid) return [];
+
+const emoji = String(base.emoji || '').trim();
+if (!emoji) return [];
+const esRechazo = /❌|✖|❎|🚫|👎/u.test(emoji);
+const persona = String(pend.efectivoPersona || 'el equipo');
+const nombre = String(pend.nombreMostrar || pend.nombre || 'Cliente');
+const monto = (pend.montoComprobante !== null && pend.montoComprobante !== undefined) ? ('$' + pend.montoComprobante) : '';
+
+if (esRechazo){
+  return [{ json: {
+    accionEfectivo: 'rechazar',
+    claveEfectivo: String(base.claveEfectivo || ''),
+    stanzaId: String(base.stanzaId || ''),
+    jidGrupo: String(base.jidGrupo || '593961230380-1601657528@g.us'),
+    jid: String(pend.jid),
+    msgCliente: 'Disculpa 🙏 Nos indican que todavía no se ha recibido ese efectivo con ' + persona + '. Por favor verifícalo y avísanos.',
+    msgGrupo: '❌ Cancelado: efectivo no recibido (' + nombre + (monto ? ' - ' + monto : '') + ' con ' + persona + ').'
+  } }];
+}
+
+const publicar = Object.assign({}, pend, {
+  modoPublicar: 'aprobar',
+  aprobado: true,
+  accionEfectivo: 'aprobar',
+  claveEfectivo: String(base.claveEfectivo || ''),
+  stanzaId: String(base.stanzaId || ''),
+  jidGrupo: String(base.jidGrupo || '593961230380-1601657528@g.us'),
+  msgCliente: 'Listo, confirmado ✅ Procesamos tu remesa enseguida.'
+});
+return [{ json: publicar }];
+'@
+    }
+    id = 'ef230000-0002-4a00-9c00-efectivo0002'
+    name = 'Evaluar Reaccion Efectivo'
+    type = 'n8n-nodes-base.code'
+    typeVersion = 2
+    position = @(
+      -820,
+      -1720
+    )
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      operation = 'delete'
+      key = '={{ $json.claveEfectivo }}'
+    }
+    id = 'ef230000-0003-4a00-9c00-efectivo0003'
+    name = 'Redis Borrar Efectivo Pendiente'
+    type = 'n8n-nodes-base.redis'
+    typeVersion = 1
+    position = @(
+      -580,
+      -1720
+    )
+    onError = 'continueRegularOutput'
+    credentials = [ordered]@{
+      redis = [ordered]@{
+        id = 'SKkvpS5A65SOcmJs'
+        name = 'Redis memoria para Cambios JK'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      conditions = [ordered]@{
+        options = [ordered]@{
+          caseSensitive = $true
+          leftValue = ''
+          typeValidation = 'loose'
+        }
+        conditions = @(
+          ,[ordered]@{
+            id = 'ef-es-aprobar'
+            leftValue = '={{ $("Evaluar Reaccion Efectivo").first().json.accionEfectivo }}'
+            rightValue = 'aprobar'
+            operator = [ordered]@{
+              type = 'string'
+              operation = 'equals'
+            }
+          }
+        )
+        combinator = 'and'
+      }
+      options = @{}
+    }
+    id = 'ef230000-0004-4a00-9c00-efectivo0004'
+    name = 'Efectivo Aprobado?'
+    type = 'n8n-nodes-base.if'
+    typeVersion = 2
+    position = @(
+      -340,
+      -1720
+    )
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      jsCode = @'
+return [{ json: $('Evaluar Reaccion Efectivo').first().json }];
+'@
+    }
+    id = 'ef230000-0005-4a00-9c00-efectivo0005'
+    name = 'Preparar Publicar Efectivo'
+    type = 'n8n-nodes-base.code'
+    typeVersion = 2
+    position = @(
+      -100,
+      -1820
+    )
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      options = @{}
+      specifyBody = 'json'
+      method = 'POST'
+      headerParameters = [ordered]@{
+        parameters = @(
+          ,[ordered]@{
+            value = 'application/json'
+            name = 'Content-Type'
+          }
+        )
+      }
+      sendBody = $true
+      sendHeaders = $true
+      jsonBody = '={{ JSON.stringify({ number: $("Evaluar Reaccion Efectivo").first().json.jid, text: $("Evaluar Reaccion Efectivo").first().json.msgCliente }) }}'
+      genericAuthType = 'httpHeaderAuth'
+      authentication = 'genericCredentialType'
+    }
+    id = 'ef230000-0006-4a00-9c00-efectivo0006'
+    name = 'Avisar Efectivo Aprobado Cliente'
+    type = 'n8n-nodes-base.httpRequest'
+    typeVersion = 4
+    position = @(
+      140,
+      -1900
+    )
+    onError = 'continueRegularOutput'
+    retryOnFail = $true
+    maxTries = 2
+    waitBetweenTries = 1000
+    credentials = [ordered]@{
+      httpHeaderAuth = [ordered]@{
+        id = '70cMtifwmTdIqY1l'
+        name = 'Evolution apikey Kelvin 0380'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      source = 'database'
+      workflowId = [ordered]@{
+        __rl = $true
+        value = 'EVe1KsFiKhZtv4zK'
+        mode = 'id'
+      }
+      workflowInputs = [ordered]@{
+        mappingMode = 'defineBelow'
+        value = @{}
+        matchingColumns = @()
+        schema = @()
+        attemptToConvertTypes = $false
+        convertFieldsToString = $true
+      }
+      mode = 'once'
+      options = [ordered]@{
+        waitForSubWorkflow = $false
+      }
+    }
+    id = 'ef230000-0007-4a00-9c00-efectivo0007'
+    name = 'Publicar Efectivo Aprobado'
+    type = 'n8n-nodes-base.executeWorkflow'
+    typeVersion = 1.3
+    position = @(
+      140,
+      -1740
+    )
+    onError = 'continueRegularOutput'
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      options = @{}
+      specifyBody = 'json'
+      method = 'POST'
+      headerParameters = [ordered]@{
+        parameters = @(
+          ,[ordered]@{
+            value = 'application/json'
+            name = 'Content-Type'
+          }
+        )
+      }
+      sendBody = $true
+      sendHeaders = $true
+      jsonBody = '={{ JSON.stringify({ number: $("Evaluar Reaccion Efectivo").first().json.jid, text: $("Evaluar Reaccion Efectivo").first().json.msgCliente }) }}'
+      genericAuthType = 'httpHeaderAuth'
+      authentication = 'genericCredentialType'
+    }
+    id = 'ef230000-0008-4a00-9c00-efectivo0008'
+    name = 'Avisar Efectivo Rechazado Cliente'
+    type = 'n8n-nodes-base.httpRequest'
+    typeVersion = 4
+    position = @(
+      -100,
+      -1600
+    )
+    onError = 'continueRegularOutput'
+    retryOnFail = $true
+    maxTries = 2
+    waitBetweenTries = 1000
+    credentials = [ordered]@{
+      httpHeaderAuth = [ordered]@{
+        id = '70cMtifwmTdIqY1l'
+        name = 'Evolution apikey Kelvin 0380'
+      }
+    }
+  },
+  [ordered]@{
+    parameters = [ordered]@{
+      url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+      options = @{}
+      specifyBody = 'json'
+      method = 'POST'
+      headerParameters = [ordered]@{
+        parameters = @(
+          ,[ordered]@{
+            value = 'application/json'
+            name = 'Content-Type'
+          }
+        )
+      }
+      sendBody = $true
+      sendHeaders = $true
+      jsonBody = '={{ JSON.stringify({ number: $("Evaluar Reaccion Efectivo").first().json.jidGrupo, text: $("Evaluar Reaccion Efectivo").first().json.msgGrupo, quoted: { key: { id: $("Evaluar Reaccion Efectivo").first().json.stanzaId } } }) }}'
+      genericAuthType = 'httpHeaderAuth'
+      authentication = 'genericCredentialType'
+    }
+    id = 'ef230000-0009-4a00-9c00-efectivo0009'
+    name = 'Confirmar Efectivo Rechazado Grupo'
+    type = 'n8n-nodes-base.httpRequest'
+    typeVersion = 4
+    position = @(
+      140,
+      -1600
+    )
+    onError = 'continueRegularOutput'
+    retryOnFail = $true
+    maxTries = 2
+    waitBetweenTries = 1000
+    credentials = [ordered]@{
+      httpHeaderAuth = [ordered]@{
+        id = '70cMtifwmTdIqY1l'
+        name = 'Evolution apikey Kelvin 0380'
+      }
+    }
   }
 )
 
@@ -1254,6 +1571,91 @@ $connections = [ordered]@{
       @(
         ,[ordered]@{
           node = 'Redis Leer Publicacion Verificar'
+          type = 'main'
+          index = 0
+        }
+      ),
+      @(
+        ,[ordered]@{
+          node = 'Redis Leer Efectivo Pendiente'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Redis Leer Efectivo Pendiente' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Evaluar Reaccion Efectivo'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Evaluar Reaccion Efectivo' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Redis Borrar Efectivo Pendiente'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Redis Borrar Efectivo Pendiente' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Efectivo Aprobado?'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Efectivo Aprobado?' = [ordered]@{
+    main = @(
+      @(
+        ,[ordered]@{
+          node = 'Preparar Publicar Efectivo'
+          type = 'main'
+          index = 0
+        }
+      ),
+      @(
+        ,[ordered]@{
+          node = 'Avisar Efectivo Rechazado Cliente'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Preparar Publicar Efectivo' = [ordered]@{
+    main = @(
+      ,@(
+        [ordered]@{
+          node = 'Avisar Efectivo Aprobado Cliente'
+          type = 'main'
+          index = 0
+        },
+        [ordered]@{
+          node = 'Publicar Efectivo Aprobado'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Avisar Efectivo Rechazado Cliente' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
+          node = 'Confirmar Efectivo Rechazado Grupo'
           type = 'main'
           index = 0
         }
