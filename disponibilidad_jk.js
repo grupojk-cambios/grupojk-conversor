@@ -2,7 +2,9 @@
 // UNICO sitio: disponibilidad_jk.js. Lo copian al construirse el bot principal, "Avisos: pasar cuentas y tasas" y el mayor.
 //   dichoDisponibilidad:     el equipo LO DICE en el grupo de avisos ("hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500").
 //   preguntaDisponibilidad:  un cliente (o el equipo) LO PREGUNTA ("¿hay usdt?", "nada de bs?", "tienes zelle para 280$?").
-// Se guarda en Redis (monedasJK) con el dia: { dia, m: { BINANCE: { e: 'si' | 'no' | 'agotado', max, t } } }. Otro dia = no se sabe = silencio.
+// Se guarda en Redis (monedasJK) con el dia: { dia, m: { BINANCE: { e: 'si' | 'no' | 'agotado', max, t, solo } } }. Otro dia = no se sabe = silencio.
+// solo (Kelvin, 23/12): 'envio' ("Si hay Chile solo(envío)") = se manda a ese país, pero no se recibe desde allá; 'recibo' ("solo recibir") = al revés.
+// Lo copia tambien el bot del detal (build_ia_atencion.ps1): textoMonedasIA y estadoPaisJK.
 // El EFECTIVO no entra: depende de la ciudad, lo contesta el equipo.
 const MONEDAS_JK = [
   ['BINANCE', 'USDT', 'usdt|tether|binance'],
@@ -48,6 +50,9 @@ function dichoDisponibilidad(texto){
     const ids = monedasEnJK(p);
     if (!ids.length) return null;
     let r = ' ' + p.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ') + ' ';
+    let solo = '';
+    r = r.replace(/\b(?:solo|solamente|unicamente)\s+(?:(?:para|de|por|en|hacemos|hago)\s+)*(?:recib(?:os?|e|en|ir|imos))\b(?:\s+(?:de|desde)\b)?/, () => { solo = 'recibo'; return ' '; });
+    r = r.replace(/\b(?:solo|solamente|unicamente)\s+(?:(?:para|de|por|en|hacemos|hago)\s+)*(?:envi(?:os?|a|ar|amos))\b(?:\s+(?:a|para|hacia)\b)?/, () => { solo = solo ? 'los dos' : 'envio'; return ' '; });
     let max = null;
     r = r.replace(/\bhasta\s+\$?\s*(\d+)\s*(?:\$|usd|dolares)?/, (x, n) => { max = Number(n); return ' '; });
     // (22/12, Kelvin: "Si hay bolivares $5000") el monto sin "hasta": con $ siempre; sin $ solo en USDT y Zelle ("hay 500 usdt"), porque
@@ -65,7 +70,7 @@ function dichoDisponibilidad(texto){
     const porHoy = quita(/\b(?:por hoy|hasta manana|para hoy)\b/);
     const no = quita(/\b(?:no hay|no tenemos|no tengo|no queda|no quedan|no quedo|no ha llegado|no llego|no llega|ya no|se acabo|se acabaron|se termino|agotad[oa]s?|esperando|esperamos|nada de|sin|aun no|todavia no|no)\b/);
     const acabo = /se acab|se termin|agotad|ya no/.test(p);
-    const si = quita(/\b(?:si hay|ya hay|hay|tenemos|tengo|quedan?|llego|llegaron|disponibles?|si)\b/) || suma;
+    const si = quita(/\b(?:si hay|si ha|ya hay|hay|tenemos|tengo|quedan?|llego|llegaron|disponibles?|si)\b/) || suma;
     const listo = quita(/\b(?:listos?|listas?)\b/);
     r = r.replace(/\b(?:disponibles?|llego|llegaron|mas|ya|y|o|ni|de|en|el|la|los|las|moneda|hoy|ahora|ahorita|aun|todavia|nada|por|para|envios?|enviar|bastante|bueno|bien|momento|los momentos)\b/g, ' ').replace(/[$\s]+/g, '');
     if (r) return null;
@@ -73,8 +78,11 @@ function dichoDisponibilidad(texto){
     if (listo && !no && !si){ if (porHoy) e = 'agotado'; else { duda = duda || ids[0]; continue; } }
     else if (no) e = (acabo || porHoy) ? 'agotado' : 'no';
     else if (si) e = 'si';
+    if (solo === 'los dos') return null;
+    if (solo && !e) e = 'si';                                    // "Chile solo envío"
+    if (solo && e !== 'si') return null;
     if (!e || (suelto && e !== 'si')) return null;
-    for (const id of ids) out[id] = Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {});
+    for (const id of ids) out[id] = Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {});
   }
   if (duda) return { duda };
   return Object.keys(out).map(k => out[k]);
@@ -138,4 +146,25 @@ function monedasDeHoy(crudo, ahora){
   try { if (typeof v === 'string') v = JSON.parse(v); } catch(e){ v = null; }
   const hoy = new Date(ahora - 5 * 3600000).toISOString().slice(0, 10);
   return (v && v.dia === hoy && v.m) ? v.m : {};
+}
+// Como está hoy un país de la hoja: '' (nada dicho, o normal), 'envio', 'recibo', 'no' o 'agotado'. El efectivo de Venezuela no entra.
+function estadoPaisJK(m, pais){
+  if (/efectivo/i.test(String(pais || ''))) return '';
+  const st = (m || {})[monedasEnJK(pais)[0]];
+  return !st ? '' : st.e !== 'si' ? st.e : (st.solo || '');
+}
+const lugarMonedaJK = id => id === 'BINANCE' ? 'USDT' : id === 'ZELLE' ? 'Zelle' : id === 'Dominicana' ? 'República Dominicana' : id;
+const textoNoRecibimos = id => 'Por ahora no estamos recibiendo desde ' + lugarMonedaJK(id) + ', solo enviamos hacia allá 🙏';
+const textoNoEnviamos = id => 'Por ahora no estamos enviando a ' + lugarMonedaJK(id) + ', solo recibimos desde allá 🙏';
+// Lo mismo para la IA del detal (Kelvin, 23/12: "igual que el mayor"). Con "sí hay" normal, o sin nada dicho, no dice nada: '' = como siempre.
+function textoMonedasIA(m){
+  const L = [];
+  for (const id of Object.keys(m || {})){
+    const st = m[id], lugar = lugarMonedaJK(id);
+    if (st.e === 'si' && st.solo === 'envio') L.push('- ' + lugar + ': SOLO ENVIAMOS HACIA ALLA. Si el cliente quiere pagar, depositar o enviar DESDE ' + lugar + ', o pide la cuenta de ' + lugar + ', NO cotices ni pases cuenta: responde "' + textoNoRecibimos(id) + ' ¿Desde qué otro país puede enviar?". Si quiere enviar HACIA ' + lugar + ' desde otro país, atiéndelo normal.');
+    else if (st.e === 'si' && st.solo === 'recibo') L.push('- ' + lugar + ': SOLO RECIBIMOS DESDE ALLA. Si el cliente quiere enviar HACIA ' + lugar + ', NO cotices: responde "' + textoNoEnviamos(id) + '". Si paga DESDE ' + lugar + ' hacia otro país, atiéndelo normal.');
+    else if (st.e === 'no') L.push('- ' + lugar + ': AHORITA NO HAY ' + nombreMonedaJK(id) + ' para enviar. Si pregunta si hay o si estamos trabajando con eso, responde "De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos 🙏". Si pide la tasa o un monto hacia ' + lugar + ', cotiza y agrega "Ahorita estamos esperando moneda 🙏".');
+    else if (st.e === 'agotado') L.push('- ' + lugar + ': POR HOY YA NO HAY ' + nombreMonedaJK(id) + ' para enviar. Si pregunta si hay, responde "Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏". Si pide la tasa o un monto hacia ' + lugar + ', cotiza y agrega eso mismo.');
+  }
+  return L.length ? 'COMO ESTAN HOY ESTOS PAISES (lo dijo el equipo HOY y MANDA sobre la regla DISPONIBILIDAD, la lista de tasas y los ejemplos; si el mensaje trae "[ESTADO DE LA OPERACION: ...]", manda esa nota):\n' + L.join('\n') : '';
 }

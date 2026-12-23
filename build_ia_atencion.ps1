@@ -537,6 +537,21 @@ try {
   }
 } catch(e){}
 
+// ===== COMO ESTA HOY CADA PAIS (Kelvin, 23/12: "igual que el mayor") =====
+// Lo que el equipo anota en el grupo de ordenes ("Si hay Chile solo envío", "no hay bs"): disponibilidad_jk.js. Si Redis falla o nadie ha dicho
+// nada, todo sigue como siempre. La cuenta de un pais del que hoy NO se recibe no se le pasa a la IA (cuentasIA).
+__DISPONIBILIDAD__
+let monedasHoy = {};
+try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){}
+const monedasHoyTexto = textoMonedasIA(monedasHoy);
+const cuentasIA = cuentas.filter(c => estadoPaisJK(monedasHoy, c.Pais) !== 'envio');
+// Para la calculadora: { 'Chile': 'envio', ... }, con el dia (lo de ayer no vale).
+try {
+  const estados = {};
+  for (const p of paises){ const e = estadoPaisJK(monedasHoy, p.nombre); if (e) estados[p.nombre] = e; }
+  $getWorkflowStaticData('global').estadosHoy = { dia: diaIndex, estados };
+} catch(e){}
+
 // ===== PAIS POR EL PREFIJO DEL NUMERO (solo como valor por defecto) =====
 // 27 de 34 clientes son de Ecuador (+593). Si el cliente pide "la cuenta" sin decir desde donde
 // deposita, se le da la del pais de su numero Y se le dice cual es, para que corrija si no es asi.
@@ -552,7 +567,7 @@ if (/@s\.whatsapp\.net$/.test(String(jid))) {
 }
 if (paisPorPrefijo) {
   const clavePref = normTxt(paisPorPrefijo);
-  const tieneCuentaPref = cuentas.some(c => {
+  const tieneCuentaPref = cuentasIA.some(c => {
     const cp = normTxt(c.Pais) + ' ' + normTxt(c.Metodo);
     if (prefijo === '1') return cp.indexOf('zelle') !== -1 || cp.indexOf('estados unidos') !== -1 || cp.indexOf('eeuu') !== -1;
     return cp.indexOf(clavePref) !== -1;
@@ -563,6 +578,10 @@ if (paisPorPrefijo) {
       + 'dale la de ' + paisPorPrefijo + ' y dilo claro en la misma respuesta (ej. "Te paso la cuenta de ' + paisPorPrefijo + ' 👇"), '
       + 'para que corrija si no es asi. Si dice que deposita desde otro pais, o que deposita otra persona desde otro pais, '
       + 'usa la cuenta de ESE pais. El pais DESTINO (a donde envia) NUNCA lo asumas por su numero.';
+  } else if (estadoPaisJK(monedasHoy, paisPorPrefijo) === 'envio') {
+    clienteContexto = (clienteContexto ? clienteContexto + ' ' : '')
+      + 'Su numero es de ' + paisPorPrefijo + ' (+' + prefijo + '), pero HOY NO RECIBIMOS desde ' + paisPorPrefijo + ' (mira COMO ESTAN HOY ESTOS PAISES). '
+      + 'Si pide la cuenta sin decir desde donde deposita, preguntale desde que otro pais puede enviar.';
   } else {
     clienteContexto = (clienteContexto ? clienteContexto + ' ' : '')
       + 'Su numero es de ' + paisPorPrefijo + ' (+' + prefijo + '), pero HOY NO HAY cuenta de ' + paisPorPrefijo + ' en CUENTAS DEL DIA. '
@@ -578,7 +597,7 @@ if (paisPorPrefijo) {
 let sessionId = '';
 try { sessionId = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 
-return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
+return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -2593,7 +2612,8 @@ Tasas de hoy (Envio/Recibo ya con margen; "N/D" = no disponible):
 {{ JSON.stringify($node["Code in JavaScript"].json.lista) }}
 
 CUENTAS DEL DIA para pagar/depositar (UNA sola cuenta por pais por dia; usa el campo "Datos" tal cual):
-{{ JSON.stringify($node["Code in JavaScript"].json.cuentas) }}
+{{ JSON.stringify($node["Code in JavaScript"].json.cuentasIA || $node["Code in JavaScript"].json.cuentas) }}
+{{ $node["Code in JavaScript"].json.monedasHoyTexto || '' }}
 
 REGLAS:
 - MONTO a convertir, cruce entre paises, o dolares/USDT/euros (EsDolar:true): USA la herramienta calculadora_remesas (pais_origen, pais_destino, monto, direccion "directa"/"inversa", modo "{{ $node["Code in JavaScript"].json.modo }}"). NUNCA calcules tu; da el numero que devuelve la herramienta.
@@ -2810,6 +2830,11 @@ function compute(paises){
   const o = findPais(paises, origenQ); const d = findPais(paises, destinoQ);
   if(!o) return JSON.stringify({ ok:false, error:'No encontre el pais/moneda de ORIGEN: '+origenQ+'. Pide al cliente que lo aclare.' });
   if(!d) return JSON.stringify({ ok:false, error:'No encontre el pais/moneda de DESTINO: '+destinoQ+'. Pide al cliente que lo aclare.' });
+  // (23/12) lo que el equipo dijo HOY: de un pais "solo envio" no se recibe, y a uno "solo recibir" no se envia
+  const _eh = _safe(()=>$getWorkflowStaticData('global').estadosHoy);
+  const _est = (_eh && _eh.dia === Math.floor((Date.now() - 5*3600000) / 86400000) && _eh.estados) || {};
+  if(_est[o.nombre]==='envio') return JSON.stringify({ ok:false, error:'HOY NO RECIBIMOS dinero desde '+o.nombre+', solo enviamos hacia alla. NO des tasa ni monto. Dile: "Por ahora no estamos recibiendo desde '+o.nombre+', solo enviamos hacia allá 🙏 ¿Desde qué otro país puede enviar?"' });
+  if(_est[d.nombre]==='recibo') return JSON.stringify({ ok:false, error:'HOY NO ENVIAMOS a '+d.nombre+', solo recibimos desde alla. NO des tasa ni monto. Dile: "Por ahora no estamos enviando a '+d.nombre+', solo recibimos desde allá 🙏"' });
   if(!(montoN>0)) return JSON.stringify({ ok:false, error:'Falta el monto a convertir o no es valido.' });
   const vipAplica = usarVip && tieneTasaVIP(d);
   const modoCalc = vipAplica ? 'vip' : modoN;
@@ -2855,6 +2880,7 @@ function compute(paises){
   }
   const tasaMostrar = (Math.abs(tasaValor) < 0.005) ? Number(tasaValor.toFixed(6)) : Number(tasaValor.toFixed(2));
   const out = { ok:true, modo:modoN, direccion, origen:o.nombre, monedaOrigen:o.moneda, codigoOrigen:o.codigo, destino:d.nombre, monedaDestino:d.moneda, codigoDestino:d.codigo, monto:montoN, resultado:Number(resultado.toFixed(2)), tasaCruzada:tasaMostrar, unidadTasa, tasaTexto:'1 '+baseTasa+' = '+tasaMostrar+' '+unidadTasa, explicacion };
+  if(_est[d.nombre]==='no' || _est[d.nombre]==='agotado') out.aviso = _est[d.nombre]==='no' ? 'Ahorita no hay moneda para enviar a '+d.nombre+': despues de la cotizacion agrega "Ahorita estamos esperando moneda 🙏".' : 'Por hoy ya no hay moneda para enviar a '+d.nombre+': dilo despues de la cotizacion.';
   if(vipAplica){ out.vipAplicado = true; out.comisionVIP = comisionVIP; }
   else if(usarVip){ out.vipAplicado = false; }
   return JSON.stringify(out);
@@ -3607,6 +3633,15 @@ foreach($n in $nodes){
   if($n.name -eq 'Revisar Operacion'){
     if(-not $n.parameters.jsCode.Contains('__HORARIO_JK__')){ throw 'Falta __HORARIO_JK__ en Revisar Operacion' }
     $n.parameters.jsCode = $n.parameters.jsCode.Replace('__HORARIO_JK__', $horarioJs)
+  }
+}
+
+# ===================== QUE MONEDA HAY HOY (disponibilidad_jk.js, 23/12) =====================
+$dispJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'disponibilidad_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+foreach($n in $nodes){
+  if($n.name -eq 'Code in JavaScript'){
+    if(-not $n.parameters.jsCode.Contains('__DISPONIBILIDAD__')){ throw 'Falta __DISPONIBILIDAD__ en Code in JavaScript' }
+    $n.parameters.jsCode = $n.parameters.jsCode.Replace('__DISPONIBILIDAD__', $dispJs)
   }
 }
 

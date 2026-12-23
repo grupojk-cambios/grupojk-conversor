@@ -3153,6 +3153,13 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va('van a sacar bolivares hoy?', /Por hoy ya no hay bolívares/, 'van a sacar, y se agotó', M({ Venezuela: { e: 'agotado' } }));
   for (const t of ['van a tener bs hoy?', 'hoy sacan bolivares?', 'cuando sacan bolivares?', 'a que hora sacan bs?', 'habrá bolívares hoy?', 'bolivares van a tener hoy?', 'van a trabajar bs hoy?']) va(t, /De momento no tenemos bolívares/, '', M({ Venezuela: { e: 'no' } }));
   for (const t of ['van a sacar los bs de mi pedido?', 'a que hora llegan los bs?', 'cuanto me sacan en bs?', 'van a abrir hoy?', 'ya van a enviar los bs?']) calla(t, M({ Venezuela: { e: 'no' } }));
+  va('hay pesos chilenos?', /Sí hay pesos chilenos 👍 \(solo para enviar a Chile\)/, '(23/12) Chile solo envio: se lo dice al cliente', M({ Chile: { e: 'si', solo: 'envio' } }));
+  const REC = M({ Chile: { e: 'si', solo: 'recibo' } });
+  va('hay pesos chilenos?', /^Por ahora no estamos enviando a Chile, solo recibimos desde allá 🙏$/, '(23/12) Chile solo recibir: no se envia', REC);
+  va('tasa para colombia?', /Tasa Mayor — Colombia[\s\S]*Por ahora no estamos enviando a Colombia/, '   ...y al pedir la tasa no le pide el monto', M({ Colombia: { e: 'si', solo: 'recibo' } }));
+  va('me pasas la cuenta de Peru', /^Por ahora no estamos recibiendo desde Perú, solo enviamos hacia allá 🙏$/, '(23/12) pide la cuenta de un pais solo envio: no se la pasa', M({ 'Perú': { e: 'si', solo: 'envio' } }));
+  va('me pasas la cuenta de Peru', /000-555/, '   ...si es solo recibir, si', M({ 'Perú': { e: 'si', solo: 'recibo' } }));
+  va('hay pesos chilenos?', /Sí hay pesos chilenos 👍(?! \()/, '   ...sin esa nota, como siempre', M({ Chile: { e: 'si' } }));
   va('hay usdt?', /Por hoy ya no hay USDT/, 'agotado', M({ BINANCE: { e: 'agotado' } }));
   chk(!/PEDIDO/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))) && /Sí hay Zelle/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))), '"Hay $300 por zelle?" es una pregunta, no un pedido');
   va('hay 300$ por zelle?', /Sí hay Zelle/, 'dentro del limite', M({ ZELLE: { e: 'si', max: 500 } }));

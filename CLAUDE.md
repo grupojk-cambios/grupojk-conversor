@@ -85,8 +85,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   pregunta, en `avisos_es_pregunta.js` (lo copian `build_avisos_cuentas` y `build_v12`: si cambia, se despliegan los dos).
   Por ahí el bot solo LEE Supabase. Prueba: `test_avisos_cuentas.mjs`.
 - **¿Hay moneda? (grupo de avisos -> clientes del mayor):** vive SOLO en `disponibilidad_jk.js`; lo copian `build_avisos_cuentas`,
-  `build_v12` y `build_mayor`: si cambia, se despliegan los tres. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
-  día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs` y `test_mayor_publicar.mjs`.
+  `build_v12`, `build_mayor` y `build_ia_atencion` (detal): si cambia, se despliegan los cuatro. "Solo envío" = se manda a ese país pero no se
+  recibe desde allá; "solo recibir" = al revés. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
+  día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs`, `test_mayor_publicar.mjs` y `test_detal_monedas.mjs`.
 - **Lo que queda de cada moneda ("hay bs hasta 3000" va bajando):** vive SOLO en `saldo_moneda.js` (suma los pedidos que van en los grupos de
   ese país; no guarda contador; "hay ... hasta" reemplaza el límite, "entraron 4000$ de bs" lo suma); lo copian `build_avisos_cuentas` y `build_mayor`: si cambia, se despliegan los dos. Prueba: `test_saldo_moneda.mjs`.
 - **La cuenta de hoy dicha en avisos ("hoy pasa la internacional de Darío"):** cómo se entiende vive SOLO en `cuenta_hoy_jk.js` (lo copian

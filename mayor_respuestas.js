@@ -58,6 +58,7 @@ function textoTasaMayor(destino, m){
 function cierreTasa(destino, conMonto){
   const st = MONEDAS_HOY[destino];
   if (st && st.e !== 'si') return textoSinMoneda(destino, st);
+  if (st && st.solo === 'recibo') return textoNoEnviamos(destino);
   const datosP = destino === 'BINANCE' ? 'su billetera, correo o ID de Binance' : destino === 'ZELLE' ? 'los datos del Zelle' : 'los datos de la cuenta que recibe';
   return conMonto ? 'Si está de acuerdo, envíenos ' + datosP + '.' : '¿Cuánto desea? Envíenos el monto y ' + datosP + '.';
 }
@@ -72,9 +73,10 @@ function textoDisponibilidad(preg){
     // "¿van a sacar bolívares hoy?" y nadie ha dicho si hay: no se afirma ni que sí ni que no.
     if (!st){ if (preg.futuro) partes.push('Estamos confirmando si hoy tendremos ' + nombreMonedaJK(id) + '. Apenas tengamos, publicamos la tasa 🙏'); continue; }
     if (st.e !== 'si'){ partes.push(textoTendremos(id, st)); continue; }
+    if (st.solo === 'recibo'){ partes.push(textoNoEnviamos(id)); continue; }
     if (st.max && preg.monto && preg.monto > st.max) continue;
     const tt = textoTasaMayor(id, preg.cotiza || null);
-    partes.push('Sí hay ' + nombreMonedaJK(id) + ' 👍' + (tt.ok ? '\n' + tt.texto : '') + '\n\n' + cierreTasa(id, tt.conMonto));
+    partes.push('Sí hay ' + nombreMonedaJK(id) + ' 👍' + (st.solo === 'envio' ? ' (solo para enviar' + (id === 'BINANCE' || id === 'ZELLE' ? '' : ' a ' + lugarMonedaJK(id)) + ')' : '') + (tt.ok ? '\n' + tt.texto : '') + '\n\n' + cierreTasa(id, tt.conMonto));
   }
   return partes.join('\n\n');
 }

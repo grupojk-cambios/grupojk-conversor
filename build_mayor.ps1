@@ -2590,7 +2590,11 @@ else if ($('Hace Falta Publicar?').first().json.motivo === 'cuenta_dia'){
   if (real && abierto){
     const claveC = pideCuentaDelDia(grupo, fila), paisC = claveC === 'peru' ? 'Perú' : claveC === 'mexico' ? 'México' : claveC === 'panama' ? 'Panamá' : claveC.charAt(0).toUpperCase() + claveC.slice(1);
     const cuentaHoy = cuentaHoyDe(claveC);
-    if (cuentaHoy){
+    if (estadoPaisJK(MONEDAS_DICHAS, paisC) === 'envio'){      // (23/12) "Chile solo envío": desde alla no se recibe, no se pasa la cuenta
+      const textoN = textoNoRecibimos(paisC);
+      envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoN, citar: fila.mensaje_id, estado_fila: 'disponibilidad', vista: '➡️ al cliente (pide la cuenta): "' + textoN + '"' });
+      estadoFila = 'disponibilidad';
+    } else if (cuentaHoy){
       const textoC = 'Le paso la cuenta de ' + paisC + ' para hoy 👇 Cuando pague, envíenos el comprobante por aquí.';
       envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoC, citar: fila.mensaje_id, estado_fila: 'cuenta_dada', vista: '➡️ al cliente: "' + textoC + '"' });
       envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: cuentaHoy, estado_fila: 'cuenta_dada', vista: '➡️ al cliente: la cuenta del día' });

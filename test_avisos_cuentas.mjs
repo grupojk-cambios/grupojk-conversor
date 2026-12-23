@@ -524,6 +524,26 @@ console.log('=== 8) GRUPO DE ORDENES (23/12) ===');
   await lista('hay Colombia, Perú, Chile', 'Chile:si,Colombia:si,Perú:si');
   await lista('No hay:\nPerú\nChile', 'Chile:no,Perú:no');
   await lista('Si hay Colombia\nSi hay Perú\nSi hay Chile\nSi hay Argentina\nSi hay Brasil\nSi hay Bolivia\nSi hay Uruguay\nSi hay Paraguay\nSi hay México\nSi hay Europa\nSi hay Zelle', 'Argentina:si,Bolivia:si,Brasil:si,Chile:si,Colombia:si,Europa:si,México:si,Paraguay:si,Perú:si,Uruguay:si,ZELLE:si');
+  // (23/12, Kelvin) "solo envio": se manda a ese pais, pero no se recibe desde alla
+  const soloE = async (t, esp, falt = '') => { const r = await ent(t, O), v = r && r.pedido === 'moneda' ? r.dicho.map(d => d.id + ':' + d.e + (d.max ? ':' + d.max : '') + (d.solo ? ':' + d.solo : '')).sort().join() : r && r.pedido; chk(v === esp && ((r && r.faltan) || []).join() === falt, 'solo envio "' + t.replace(/\n/g, ' / ') + '"', JSON.stringify(r)); };
+  const LISTA_SOLO = 'Si hay Perú\nSi hay Colombia\nSi hay México\nSi hay Chile solo(envío)\nSi hay Brasil solo(envió)';
+  await soloE(LISTA_SOLO, 'Brasil:si:envio,Chile:si:envio,Colombia:si,México:si,Perú:si');
+  for (const t of ['Si hay Chile solo envío', 'hay chile solo para enviar', 'Chile solo envíos', 'hay solo envío a Chile', 'solo enviamos a Chile']) await soloE(t, 'Chile:si:envio');
+  await soloE('hay Chile solo envío hasta 500$', 'Chile:si:500:envio'); await soloE('Si hay Chile', 'Chile:si'); await soloE('hay envío Chile', 'Chile:si');
+  await soloE('Hay:\nPerú\nColombia\nChile solo recibo', 'Chile:si:recibo,Colombia:si,Perú:si');
+  for (const t of ['si ha republica dominicana (solo recibir)', 'Si hay República Dominicana solo recibo', 'dominicana solo para recibir', 'solo recibimos de república dominicana']) await soloE(t, 'Dominicana:si:recibo');
+  await soloE('Hay:\nPerú\nColombia\nChile solo mañana', 'Colombia:si,Perú:si', 'Chile solo mañana');
+  for (const t of ['no hay Chile solo envío', 'no hay Chile solo recibir', 'Chile solo envío solo recibo', 'solo Chile me falta']) chk(((await ent(t, O)) || {}).pedido !== 'moneda', '"' + t + '" no se anota');
+  {
+    const anota = async (t, monedas) => (await correr(cA, { ahora, tablas: { 'Entender Pedido': [await ent(t, O)], 'Redis Leer Monedas': [{ monedas }], 'Pedidos de Moneda': [] } }))[0];
+    const a1 = await anota(LISTA_SOLO, null), g1 = JSON.parse(a1.guardar).m;
+    chk(/pesos chilenos: \*sí hay\*, \*solo para enviar\*/.test(a1.texto) && /reales: \*sí hay\*, \*solo para enviar\*/.test(a1.texto) && /soles: \*sí hay\*(?:\n|$)/.test(a1.texto) && !/no lo entendí/.test(a1.texto), 'solo envio: lo anota y lo dice', a1.texto);
+    chk(g1.Chile.solo === 'envio' && g1.Brasil.solo === 'envio' && !g1['Perú'].solo, '   ...y lo guarda');
+    chk(!JSON.parse((await anota('Si hay Chile', a1.guardar)).guardar).m.Chile.solo, '   ..."Si hay Chile" lo quita');
+    chk(/pesos dominicanos: \*sí hay\*, \*solo para recibir\* \(no enviamos hacia allá\)/.test((await anota('si ha republica dominicana (solo recibir)', null)).texto), '   ...solo recibir: tambien lo dice');
+    const a2 = await anota('hay Chile solo envío hasta 500$', null), g2 = JSON.parse((await anota('entraron 200$ de chile', a2.guardar)).guardar).m.Chile;
+    chk(g2.max === 700 && g2.solo === 'envio', '   ...y al sumarle sigue siendo solo envio', JSON.stringify(g2));
+  }
   chk((await ent('100$ Ecuador a Colombia, Perú', O)).pedido !== 'moneda' && (await ent('Colombia\nPerú', O)).pedido !== 'moneda', 'dos paises sin decir que hay: no es una lista');
   const r = (await correr(cA, { ahora, tablas: { 'Entender Pedido': [await ent('Hay:\nColombia $2000\nBolivia $500\nPerú\nMarte $3', O)], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [] } }))[0];
   chk(/Anotado ✅/.test(r.texto) && /hasta 2000\$, y voy restando lo que pasen a COLOMBIA/.test(r.texto) && /hasta 500\$; no le resto/.test(r.texto) && /no lo anoté:\n• Marte \$3/.test(r.texto) && r.jid === ORD, 'anota la lista, dice lo que no entendio y contesta en ordenes', r.texto);

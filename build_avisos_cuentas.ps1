@@ -492,8 +492,8 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   const sumado = {};
   for (const d of (p.pedido === 'moneda' ? p.dicho : [])){
     const a = m[d.id];
-    if (d.suma && a && a.e === 'si' && a.max > 0 && a.t){ m[d.id] = Object.assign({}, a, { max: Math.round((a.max + d.max) * 100) / 100 }); sumado[d.id] = d.max; }
-    else m[d.id] = { e: d.e, max: d.max || null, t: ahoraM };
+    if (d.suma && a && a.e === 'si' && a.max > 0 && a.t){ m[d.id] = Object.assign({}, a, { max: Math.round((a.max + d.max) * 100) / 100 }, d.solo ? { solo: d.solo } : {}); sumado[d.id] = d.max; }
+    else m[d.id] = Object.assign({ e: d.e, max: d.max || null, t: ahoraM }, d.solo ? { solo: d.solo } : {});
   }
   // (22/12) lo que queda: al limite se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js)
   const itemsM = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return [{ error: 'x' }]; } })();
@@ -508,7 +508,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
     return mas + (queda > 0 ? ' · quedan *' + queda + '$* de ' + m[id].max + '$' : ' · según mi cuenta *ya se agotó* (' + g.usado + '$ de ' + m[id].max + '$), no les digo que hay') + ' (' + g.pedidos + (g.pedidos === 1 ? ' pedido' : ' pedidos') + ')'
       + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
   };
-  const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
+  const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].solo === 'envio' ? ', *solo para enviar* (no recibimos desde allá)' : m[id].solo === 'recibo' ? ', *solo para recibir* (no enviamos hacia allá)' : '') + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
   if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
     : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.'))];
   const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._'
