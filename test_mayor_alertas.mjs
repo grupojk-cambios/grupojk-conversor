@@ -324,7 +324,7 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   // ("Enviar Resumen a Cobros", 16/12: el consolidado de cortes/cierres al grupo COBROS)
   chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Enviar Saldo Disponible', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "Enviar", "Enviar Resumen a Cobros", "Enviar Saldo Disponible" (21/12), "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
   // ("Descargar Audio", 08/12, baja la nota de voz para pasarla a texto: tampoco envia nada)
-  chk(JSON.stringify(mayor.nodes.filter(n => /httpRequest/.test(n.type) && soloLee(n)).map(n => n.name).sort()) === '["Descargar Audio","Descargar Foto","Leer Tasas"]', 'los otros pedidos HTTP del mayor solo LEEN: "Leer Tasas" (la hoja), "Descargar Foto" y "Descargar Audio"');
+  chk(JSON.stringify(mayor.nodes.filter(n => /httpRequest/.test(n.type) && soloLee(n)).map(n => n.name).sort()) === '["Descargar Audio","Descargar Foto","Leer Paises Activos","Leer Tasas"]', 'los otros pedidos HTTP del mayor solo LEEN: "Leer Tasas" y "Leer Paises Activos" (la hoja), "Descargar Foto" y "Descargar Audio"');
   const cobro = nodo(mayor, 'Marcar Cobro').parameters;
   chk(/grupo_jid=eq\./.test(cobro.filterString) && /mensaje_id=eq\./.test(cobro.filterString) && cobro.fieldsUi.fieldValues.map(f => f.fieldId).join() === 'cobro,cobro_en,cobro_emoji,cobrado_por,cobrado_por_nombre', '"Marcar Cobro" actualiza solo ese mensaje de ese grupo (y guarda quien lo cobro)', '-> ' + cobro.filterString);
   const por = cobro.fieldsUi.fieldValues.find(f => f.fieldId === 'cobrado_por').fieldValue;

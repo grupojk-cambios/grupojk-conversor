@@ -3117,6 +3117,23 @@ console.log('=== 23/12: EL CLIENTE PIDE SU DEUDA ACTUALIZADA ===');
   chk(!da(r), 'la operadora no recibe esa respuesta', '-> ' + JSON.stringify(r.envios));
   r = real('me pasas mi deuda?', { grupo: Object.assign({}, GRUPO, { proveedor: true }) });
   chk(!da(r), 'un proveedor tampoco', '-> ' + JSON.stringify(r.envios));
+  // "¿cuánto te tengo de lo de ayer?" (Kelvin, 23/12: el bot le preguntó para qué país quería la tasa)
+  const DE_AYER = 'Claro, nuestra operadora le envía cuánto es lo de ayer y con qué tasa. Denos un momento, por favor 🙏';
+  const TARDE = '2026-11-24T20:00:00Z';
+  r = real('Hola cuánto te tengo', { hora: TARDE });
+  chk(alCli(r).length === 1 && alCli(r)[0] === 'Buenas tardes 👋 ' + ABRE, '"Hola cuánto te tengo": saludo + su deuda', '-> ' + JSON.stringify(alCli(r)));
+  for (const t of ['cuánto te tengo de lo de ayer?', 'Para pagarte lo de ayer', 'Para pagarte los pesos colombiano de ayer', 'cuanto te debo de ayer', 'en cuanto estaba la tasa ayer?', 'a como estaba la tasa de colombia ayer', 'me recuerdas la tasa de ayer', 'cual fue la tasa de ayer?']){
+    r = real(t, { hora: TARDE });
+    chk(alCli(r).length === 1 && alCli(r)[0] === DE_AYER, '"' + t + '": lo de ayer', '-> ' + JSON.stringify(alCli(r)));
+  }
+  r = real('Nose en cuanto estaba la tasa', { hora: TARDE });
+  chk(alCli(r).length === 1 && /^Claro, nuestra operadora le envía cuánto es y con qué tasa\./.test(alCli(r)[0]), '"Nose en cuanto estaba la tasa": no pregunta el país', '-> ' + JSON.stringify(alCli(r)));
+  const HACE = (texto, tipo) => ({ id: 9901, mensaje_id: 'AYER1', autor_numero: '593990000001', autor_rol: 'cliente', tipo: tipo || 'otro', texto, estado: '', fecha_mensaje: new Date((1795000000 + n + 1) * 1000 - 60000).toISOString(), datos: {} });
+  for (const t of ['De lo de ayer', 'Nose en cuanto estaba la tasa', 'Para pagarte lo de ayer', 'Para pagarte los pesos colombiano de ayer'])
+    chk(!alCli(real(t, { hora: TARDE, recientes: [HACE('Hola cuánto te tengo')] })).length, 'ya se le contestó "cuánto te tengo": "' + t + '" no se repite');
+  chk(!alCli(real('Para pagar lo de ayer', { hora: TARDE, recientes: [HACE('', 'captura')] })).length, 'después de la foto del pago, "Para pagar lo de ayer" no se contesta');
+  for (const t of ['te paso para pagar lo de ayer', 'ya te pagué lo de ayer', 'la tasa es la misma de ayer?', 'cuanto te tengo que pasar para colombia?', 'a como estaba la tasa para colombia?', 'como esta la tasa hoy?'])
+    chk(!alCli(real(t, { hora: TARDE })).some(x => /operadora/.test(x)), 'no es su deuda: "' + t + '"', '-> ' + JSON.stringify(alCli(real(t, { hora: TARDE }))));
 }
 
 console.log('');

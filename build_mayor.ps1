@@ -1099,18 +1099,26 @@ function pideCuentaDelDia(grupo, fila){
 // El cliente pide SU DEUDA o su saldo actualizado (Kelvin, 23/12): "me puedes pasar mi deuda actualizada", "cuánto te debo", "mi estado de
 // cuenta". El bot no da el numero (lo pasa la operadora): solo avisa que se la envian. Un pago ("te paso para la deuda"), un monto o
 // "¿cuánto debo pagar por...?" (una cotizacion) no son este pedido.
+// Devuelve '' (no la pide), 'deuda', 'ayer' (lo que quedo debiendo de ayer: "para pagarte lo de ayer") o 'tasa' ("no sé en cuánto estaba la
+// tasa"). La tasa de ayer no se le da: la hoja solo trae la de hoy y pagaria mal (Kelvin, 23/12: "mejor que un operador la atienda").
 function pideDeuda(grupo, fila){
-  if (!grupo || grupo.tipo !== 'cliente' || grupo.proveedor === true || !fila || fila.tipo === 'captura') return false;
-  if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return false;
+  if (!grupo || grupo.tipo !== 'cliente' || grupo.proveedor === true || !fila || fila.tipo === 'captura') return '';
+  if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return '';
   const t = String(fila.texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9$\s]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!t || t.length > 140 || /[\d$]/.test(t)) return false;
-  if (/\b(recarg\w+|clientes?|me\s+(?:debe\w*|deben)|(?:te|le|les)\s+(?:paso|mando|envio|pago|pase|pague)|ya\s+(?:pague|pase|cancele|abone|(?:te|le|les|me)\b)|abon\w+|no\s+(?:tengo|debo|puedo|es)|gracias\s+por)\b/.test(t)) return false;
-  if (/\bcuanto\s+(?:es\s+)?(?:(?:te|le|les)\s+)?(?:(?:lo\s+)?que\s+)?(?:(?:te|le|les)\s+)?(?:debo|adeudo|estoy\s+debiendo|quede\s+debiendo)\b(?!\s+(?:de\s+)?(?:pagar|pasar|enviar|mandar|depositar|transferir|dar)\w*)/.test(t)) return true;
+  if (!t || t.length > 140 || /[\d$]/.test(t)) return '';
+  const deAntes = /\b(?:ayer|anoche|antier|anteayer)\b/.test(t), si = deAntes ? 'ayer' : 'deuda';
+  if (/\b(recarg\w+|clientes?|me\s+(?:debe\w*|deben)|(?:te|le|les)\s+(?:paso|mando|envio|pago|pase|pague)|ya\s+(?:pague|pase|cancele|abone|(?:te|le|les|me)\b)|abon\w+|no\s+(?:tengo|debo|puedo|es)|gracias\s+por)\b/.test(t)) return '';
+  if (/\bcuanto\s+(?:te|le|les)\s+tengo\b(?!\s+que)/.test(t)) return si;
+  if (deAntes && /\bpara\s+(?:pagar|cancelar)\w*\s+(?:lo|los|las|la|el)\b/.test(t)) return 'ayer';
+  // la tasa de ayer; "¿a cómo estaba la tasa para Colombia?" (sin "ayer") puede ser la de hoy: sigue siendo una consulta de tasa
+  if (!/\bhoy\b/.test(t) && (deAntes || !RX_PAIS_TASA.test(t)) && /\b(?:cuanto|como|cual)\s+(?:estaba|estuvo|era|fue)\s+(?:la\s+)?tasa\b/.test(t)) return deAntes ? 'ayer' : 'tasa';
+  if (/\b(?:cual|recuerd\w+|pasa\w*|dime|dame)\b.*\btasa\s+(?:de\s+)?(?:ayer|anoche|antier)\b/.test(t)) return 'ayer';
+  if (/\bcuanto\s+(?:es\s+)?(?:(?:te|le|les)\s+)?(?:(?:lo\s+)?que\s+)?(?:(?:te|le|les)\s+)?(?:debo|adeudo|estoy\s+debiendo|quede\s+debiendo)\b(?!\s+(?:de\s+)?(?:pagar|pasar|enviar|mandar|depositar|transferir|dar)\w*)/.test(t)) return si;
   const DEUDA = '(?:deudas?|estado\\s+de\\s+cuenta|(?:mi|el)\\s+saldo|saldo\\s+(?:pendiente|actual\\w*|total)|lo\\s+que\\s+(?:(?:te|le|les)\\s+)?debo)';
-  if (!new RegExp('\\b' + DEUDA + '\\b').test(t)) return false;
-  if (/\b(?:pas(?:a|as|an|ar|ame|anme|arme|e|en)|mand(?:a|as|an|ar|ame|anme|arme|e|en)|envi(?:a|as|an|ar|ame|anme|arme|e|en)|dar?|das|dan|dame|darme|dime|decir|decirme|regal\w+|indic\w+|actualiz(?:a|as|an|ar|ame|arme)|quiero|quisiera|necesito|saber|cual|cuanto|como\s+(?:va|esta|quedo|quedamos))\b/.test(t)) return true;
+  if (!new RegExp('\\b' + DEUDA + '\\b').test(t)) return '';
+  if (/\b(?:pas(?:a|as|an|ar|ame|anme|arme|e|en)|mand(?:a|as|an|ar|ame|anme|arme|e|en)|envi(?:a|as|an|ar|ame|anme|arme|e|en)|dar?|das|dan|dame|darme|dime|decir|decirme|regal\w+|indic\w+|actualiz(?:a|as|an|ar|ame|arme)|quiero|quisiera|necesito|saber|cual|cuanto|como\s+(?:va|esta|quedo|quedamos))\b/.test(t)) return si;
   // sin verbo solo si es corto: "mi deuda porfa", "buen día, deuda actualizada"
-  return new RegExp('^(?:(?:hola|buenas?|buenos|buen|dias?|tardes?|noches?|amig[oa]s?|bro|la|mi)\\s+)*' + DEUDA + '(?:\\s+(?:actualizad[ao]|total|de\\s+hoy|hoy|por\\s+favor|porfa\\w*|porfis|amig[oa]s?))*$').test(t);
+  return new RegExp('^(?:(?:hola|buenas?|buenos|buen|dias?|tardes?|noches?|amig[oa]s?|bro|la|mi)\\s+)*' + DEUDA + '(?:\\s+(?:actualizad[ao]|total|de\\s+hoy|hoy|por\\s+favor|porfa\\w*|porfis|amig[oa]s?))*$').test(t) ? si : '';
 }
 // Respuesta corta con el pais tras pedir la tasa sin pais ("Para colombia amigo", "Colombia"):
 function esSeguimientoPaisTasa(grupo, fila){
@@ -2614,9 +2622,13 @@ else if ($('Hace Falta Publicar?').first().json.motivo === 'deuda'){
   // ---------- "ME PASAS MI DEUDA ACTUALIZADA" (Kelvin, 23/12) ---------- el bot no da el numero: avisa que la operadora se la envia.
   // Una sola vez cada 30 minutos. Si saludo, el saludo va delante (bloque SALUDO). Cerrados no se le promete "en un momento".
   real = (MODO === 'real') && grupo.publicar === true;
-  if (real && !recientesDelCliente(30).some(r => pideDeuda(grupo, r))){
-    const textoDe = abierto ? 'Claro, nuestra operadora le envía su deuda apenas la actualice. Denos un momento, por favor 🙏'
-      : 'Claro. En este momento estamos cerrados; al abrir, nuestra operadora le envía su deuda actualizada 🙏';
+  // "Para pagarte lo de ayer" despues de una foto es el pie de su pago, no una pregunta.
+  const queDeuda = pideDeuda(grupo, fila);
+  const pieDePago = /^\W*para\s/i.test(String(fila.texto || '')) && recientesDelCliente(10).some(r => r.tipo === 'captura');
+  if (real && !pieDePago && !recientesDelCliente(30).some(r => pideDeuda(grupo, r))){
+    const queEnvia = { ayer: 'cuánto es lo de ayer y con qué tasa', tasa: 'cuánto es y con qué tasa' }[queDeuda];
+    const textoDe = abierto ? 'Claro, nuestra operadora le envía ' + (queEnvia || 'su deuda apenas la actualice') + '. Denos un momento, por favor 🙏'
+      : 'Claro. En este momento estamos cerrados; al abrir, nuestra operadora le envía ' + (queEnvia || 'su deuda actualizada') + ' 🙏';
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoDe, citar: fila.mensaje_id, estado_fila: 'deuda_pedida', vista: '➡️ al cliente (pide su deuda): "' + textoDe + '"' });
     estadoFila = 'deuda_pedida';
   }
