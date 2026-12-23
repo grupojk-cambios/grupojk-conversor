@@ -154,12 +154,33 @@ function monedasDeHoy(crudo, ahora){
   const hoy = new Date(ahora - 5 * 3600000).toISOString().slice(0, 10);
   return (v && v.dia === hoy && v.m) ? v.m : {};
 }
-// Como está hoy un país de la hoja: '' (nada dicho, o normal), 'envio', 'recibo', 'no' o 'agotado'. El efectivo de Venezuela no entra.
+// Como está hoy un país de la hoja: '' (nada dicho, o normal), 'envio', 'recibo', 'no', 'agotado' o 'cerrado' (apagado en la hoja). El efectivo de Venezuela no entra.
 function estadoPaisJK(m, pais){
   if (/efectivo/i.test(String(pais || ''))) return '';
-  const st = (m || {})[monedasEnJK(pais)[0]];
+  const st = (m || {})[monedasEnJK(pais)[0] || String(pais || '').trim()];
   return !st ? '' : st.e !== 'si' ? st.e : (st.solo || '');
 }
+// La columna "País activo" de la hoja de tasas (Kelvin, 23/12): [{ nombre, activo }] solo de los que NO estan normales. (estadoActivo: src/motor.js)
+function activosDeHojaJK(csv){
+  const filas = String(csv || '').split('\n').map(l => { const c = []; let q = false, cur = ''; for (const x of l.trim()){ if (x === '"') q = !q; else if (x === ',' && !q){ c.push(cur); cur = ''; } else cur += x; } c.push(cur); return c; });
+  const i = (filas[0] || []).findIndex(h => /activo/i.test(h));
+  if (i === -1) return [];
+  return filas.slice(1).map(c => ({ nombre: String(c[0] || '').trim(), activo: estadoActivo(c[i]) })).filter(p => p.nombre && p.activo);
+}
+// Lo dicho HOY en el grupo + lo fijo de la hoja. La hoja solo QUITA: "No" manda siempre ('cerrado'), y si entre las dos no queda ningun lado,
+// tambien. sinDecir = nadie dijo hoy que haya (la hoja no dice que SI hay moneda). El efectivo de Venezuela va por ciudad: aqui no entra.
+function conHojaJK(m, paises){
+  const out = Object.assign({}, m || {});
+  for (const p of (paises || [])){
+    if (!p || !p.activo || /efectivo/i.test(p.nombre)) continue;
+    const id = monedasEnJK(p.nombre)[0] || String(p.nombre).trim(), st = out[id], hay = !st || st.e === 'si';
+    if (p.activo === 'envio' && hay && !(st && st.solo === 'recibo')) out[id] = Object.assign({ sinDecir: !st }, st || { e: 'si' }, { solo: 'envio' });
+    else if (p.activo === 'recibo' && !(st && st.e === 'si' && st.solo === 'envio')) out[id] = { e: 'si', solo: 'recibo' };
+    else out[id] = { e: 'cerrado' };
+  }
+  return out;
+}
+const textoCerrado = id => 'Por ahora ' + lugarMonedaJK(id) + ' no está disponible 🙏';
 const lugarMonedaJK = id => id === 'BINANCE' ? 'USDT' : id === 'ZELLE' ? 'Zelle' : id === 'Dominicana' ? 'República Dominicana' : id;
 const textoNoRecibimos = id => 'Por ahora no estamos recibiendo desde ' + lugarMonedaJK(id) + ', solo enviamos hacia allá 🙏';
 const textoNoEnviamos = id => 'Por ahora no estamos enviando a ' + lugarMonedaJK(id) + ', solo recibimos desde allá 🙏';
@@ -170,6 +191,7 @@ function textoMonedasIA(m){
     const st = m[id], lugar = lugarMonedaJK(id);
     if (st.e === 'si' && st.solo === 'envio') L.push('- ' + lugar + ': SOLO ENVIAMOS HACIA ALLA. Si el cliente quiere pagar, depositar o enviar DESDE ' + lugar + ', o pide la cuenta de ' + lugar + ', NO cotices ni pases cuenta: responde "' + textoNoRecibimos(id) + ' ¿Desde qué otro país puede enviar?". Si quiere enviar HACIA ' + lugar + ' desde otro país, atiéndelo normal.');
     else if (st.e === 'si' && st.solo === 'recibo') L.push('- ' + lugar + ': SOLO RECIBIMOS DESDE ALLA. Si el cliente quiere enviar HACIA ' + lugar + ', NO cotices: responde "' + textoNoEnviamos(id) + '". Si paga DESDE ' + lugar + ' hacia otro país, atiéndelo normal.');
+    else if (st.e === 'cerrado') L.push('- ' + lugar + ': NO DISPONIBLE POR AHORA, ni para enviar ni para recibir. NO cotices, NO des la tasa ni pases su cuenta: responde "' + textoCerrado(id) + '". Si ya había pagado, atiéndelo normal.');
     else if (st.e === 'no') L.push('- ' + lugar + ': AHORITA NO HAY ' + nombreMonedaJK(id) + ' para enviar. Si pregunta si hay o si estamos trabajando con eso, responde "De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos 🙏". Si pide la tasa o un monto hacia ' + lugar + ', cotiza y agrega "Ahorita estamos esperando moneda 🙏".');
     else if (st.e === 'agotado') L.push('- ' + lugar + ': POR HOY YA NO HAY ' + nombreMonedaJK(id) + ' para enviar. Si pregunta si hay, responde "Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏". Si pide la tasa o un monto hacia ' + lugar + ', cotiza y agrega eso mismo.');
   }

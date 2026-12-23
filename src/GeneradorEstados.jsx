@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import html2canvas from 'html2canvas'
-import { cargarPaises, obtenerTasasProcesadas, getFlagUrl, formatearMonto, sincronizarGoogleSheets, isCajaDolar, calcularConversionInversa, calcularTasaEnvio, calcularTasaRecibo, tieneTasaVIP, obtenerComisionVIP, calcularTasaEnvioVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, calcularTasaEnvioMayorRST, calcularTasaEnvioMayorVolumen } from './constants'
+import { cargarPaises, obtenerTasasProcesadas, getFlagUrl, formatearMonto, sincronizarGoogleSheets, isCajaDolar, calcularConversionInversa, calcularTasaEnvio, calcularTasaRecibo, tieneTasaVIP, obtenerComisionVIP, calcularTasaEnvioVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, calcularTasaEnvioMayorRST, calcularTasaEnvioMayorVolumen, seEnvia, seRecibe } from './constants'
 import './GeneradorEstados.css'
 
 /**
@@ -72,7 +72,7 @@ export default function GeneradorEstados() {
   useEffect(() => {
     if (paisOrigen) {
       // Filtrar que no sea el Origen y que tenga tasa
-      const paisesDestino = todosPaises.filter(p => p.id !== paisOrigen.id)
+      const paisesDestino = todosPaises.filter(p => p.id !== paisOrigen.id && seEnvia(p))
 
       // Calcular la tasa enviar para cada país desde el Origen
       const paisesConTasa = paisesDestino.map(pais => {
@@ -122,7 +122,7 @@ export default function GeneradorEstados() {
 
   useEffect(() => {
     if (modoGlobal) {
-      const paisesLocales = todosPaises.filter(p => !isCajaDolar(p))
+      const paisesLocales = todosPaises.filter(p => !isCajaDolar(p) && p.activo !== 'no')
       const size = 9
       const newChunks = []
       for (let i = 0; i < paisesLocales.length; i += size) {
@@ -189,7 +189,7 @@ export default function GeneradorEstados() {
 
   const generarTextoPizarra = () => {
     const fechaHoy = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const paisesLocales = todosPaises.filter(p => !isCajaDolar(p));
+    const paisesLocales = todosPaises.filter(p => !isCajaDolar(p) && p.activo !== 'no');
     const paisReferencia = todosPaises.find(p => p.id === 9);
     
     let texto = `🚛 *GRUPO JK - PIZARRA GLOBAL* 🚛\n`;
@@ -197,8 +197,8 @@ export default function GeneradorEstados() {
     texto += `💵 *BASE $ ECUADOR*\n\n`;
     
     paisesLocales.forEach(pais => {
-      const rawEnvio = parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
-      const rawRecibo = parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
+      const rawEnvio = !seEnvia(pais) ? 0 : parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
+      const rawRecibo = !seRecibe(pais) ? 0 : parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
       
       let tasaEnvio = 0;
       let tasaRecibo = 0;
@@ -591,7 +591,7 @@ export default function GeneradorEstados() {
           <button
             onClick={() => {
               setModoGlobal(true)
-              const paisesLocales = todosPaises.filter(p => !isCajaDolar(p))
+              const paisesLocales = todosPaises.filter(p => !isCajaDolar(p) && p.activo !== 'no')
               const size = 9
               const newChunks = []
               for (let i = 0; i < paisesLocales.length; i += size) {
@@ -897,8 +897,8 @@ export default function GeneradorEstados() {
 
           {chunk.map(pais => {
             const paisReferencia = todosPaises.find(p => p.id === 9);
-            const rawEnvio = parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
-            const rawRecibo = parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
+            const rawEnvio = !seEnvia(pais) ? 0 : parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
+            const rawRecibo = !seRecibe(pais) ? 0 : parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
             
             let tasaEnvio = 0;
             let tasaRecibo = 0;

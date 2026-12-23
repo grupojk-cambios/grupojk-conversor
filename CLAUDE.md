@@ -101,4 +101,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **Cruces especiales (dólar → lo que sea, solo detal):** columna "Cruces especiales" de la hoja, en la fila de lo que se RECIBE ("Efectivo Venezuela 12"):
   ese % total manda y no se suman márgenes. La regla vive SOLO en `porcentajeCruceEspecial` de `src/motor.js`; si cambia, se publica la app y se
   construyen y despliegan `build_ia_atencion`, `build_operacion_publicar` y `build_avisos_cuentas`. Prueba: `test_cruces_especiales.mjs`.
+- **País activo (Sí / No / Solo envío / Solo recibir):** columna "País activo" de la hoja de tasas. Se lee con `estadoActivo` (`src/motor.js`) y se junta con lo
+  dicho hoy en el grupo de órdenes en `conHojaJK` (`disponibilidad_jk.js`): la hoja en "No" manda. Si cambia, se publica la app y se construyen y despliegan
+  `build_ia_atencion`, `build_mayor`, `build_avisos_cuentas` y `build_v12`. Pruebas: `test_detal_monedas.mjs`, `test_mayor_publicar.mjs` y `test_avisos_cuentas.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

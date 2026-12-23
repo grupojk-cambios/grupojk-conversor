@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { cargarPaises, calcularTasaEnvio, calcularTasaRecibo, formatearMonto, getFlagUrl, obtenerTasasProcesadas } from './constants'
+import { cargarPaises, calcularTasaEnvio, calcularTasaRecibo, formatearMonto, getFlagUrl, obtenerTasasProcesadas, seEnvia, seRecibe } from './constants'
 import HojaTasas from './HojaTasas'
 
 
@@ -48,6 +48,9 @@ export default function ListaPaises({ modo = 'detal' }) {
       return tasaOrigenParaDolares
     }
   }
+
+  // Columna "País activo" de la hoja: apagado del todo, o solo de este lado
+  const estaActivo = (pais) => listaActiva === 'enviar' ? seEnvia(pais) : seRecibe(pais)
 
   const labelColumna = listaActiva === 'enviar' ? 'Tasa Enviar / USD' : 'Tasa Recibir / USD'
 
@@ -163,7 +166,8 @@ export default function ListaPaises({ modo = 'detal' }) {
             {paisesFiltrados.map((pais, idx) => {
               const tp = getTasa(pais)
               const esUSD = pais.codigo === 'USD'
-              const esNavidadVzla = !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
+              const activo = estaActivo(pais)
+              const esNavidadVzla = activo && !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
               const tasaNormal10 = esNavidadVzla ? (tp * (0.90 / (1 - (Number(pais.margenEnvio) || 6) / 100))) : null
               return (
                 <div
@@ -206,10 +210,10 @@ export default function ListaPaises({ modo = 'detal' }) {
                         {formatearMonto(tasaNormal10, pais.codigo)}
                       </p>
                     )}
-                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: '1rem', fontFamily: 'Manrope, sans-serif' }}>
-                      {formatearMonto(tp, pais.codigo)}
+                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: activo ? '1rem' : '0.72rem', opacity: activo ? 1 : 0.6, fontFamily: 'Manrope, sans-serif' }}>
+                      {activo ? formatearMonto(tp, pais.codigo) : 'No disponible por ahora'}
                     </p>
-                    <p style={{ fontSize: '0.65rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>
+                    {activo && <p style={{ fontSize: '0.65rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>}
                   </div>
                 </div>
               )
@@ -244,7 +248,8 @@ export default function ListaPaises({ modo = 'detal' }) {
             {paisesFiltrados.map((pais, idx) => {
               const tp = getTasa(pais)
               const esUSD = pais.codigo === 'USD'
-              const esNavidadVzla = !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
+              const activo = estaActivo(pais)
+              const esNavidadVzla = activo && !esMayor && listaActiva === 'enviar' && pais.codigo === 'VES' && !pais.nombre.toUpperCase().includes('EFECTIVO') && Number(pais.margenEnvio) <= 6
               const tasaNormal10 = esNavidadVzla ? (tp * (0.90 / (1 - (Number(pais.margenEnvio) || 6) / 100))) : null
               return (
                 <div
@@ -296,10 +301,10 @@ export default function ListaPaises({ modo = 'detal' }) {
                         {formatearMonto(tasaNormal10, pais.codigo)}
                       </p>
                     )}
-                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: '1.1rem', fontFamily: 'Manrope, sans-serif' }}>
-                      {formatearMonto(tp, pais.codigo)}
+                    <p style={{ fontWeight: 800, color: esNavidadVzla ? '#fbbf24' : 'var(--primary-color)', fontSize: activo ? '1.1rem' : '0.85rem', opacity: activo ? 1 : 0.6, fontFamily: 'Manrope, sans-serif' }}>
+                      {activo ? formatearMonto(tp, pais.codigo) : 'No disponible por ahora'}
                     </p>
-                    <p style={{ fontSize: '0.7rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>
+                    {activo && <p style={{ fontSize: '0.7rem', color: 'var(--text-low)' }}>{pais.codigo}/USD</p>}
                   </div>
                 </div>
               )

@@ -9,7 +9,9 @@ const fmtMil = v => {
   return dec ? (entFmt + ',' + dec) : entFmt;
 };
 // (22/12) lo que QUEDA: al limite anotado se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js).
-const MONEDAS_DICHAS = (() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return {}; } })();
+// (23/12) + la columna "País activo" de la hoja. Cuando piden la cuenta, "Leer Tasas" baja la de CUENTAS: ahi viene de "Leer Paises Activos".
+const ACTIVOS_HOJA = (() => { const de = n => { try { return activosDeHojaJK($(n).first().json.data); } catch(e){ return []; } }; const a = de('Leer Paises Activos'); return a.length ? a : de('Leer Tasas'); })();
+const MONEDAS_DICHAS = conHojaJK((() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return {}; } })(), ACTIVOS_HOJA);
 const FILAS_MONEDA = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return []; } })();
 const CSV_MONEDA = (() => { try { return String($('Leer Tasas').first().json.data || ''); } catch(e){ return ''; } })();
 const MONEDAS_HOY = (() => { try { return monedasConSaldoJK(MONEDAS_DICHAS, FILAS_MONEDA, CSV_MONEDA); } catch(e){ return MONEDAS_DICHAS; } })();
@@ -62,21 +64,23 @@ function cierreTasa(destino, conMonto){
   const datosP = destino === 'BINANCE' ? 'su billetera, correo o ID de Binance' : destino === 'ZELLE' ? 'los datos del Zelle' : 'los datos de la cuenta que recibe';
   return conMonto ? 'Si está de acuerdo, envíenos ' + datosP + '.' : '¿Cuánto desea? Envíenos el monto y ' + datosP + '.';
 }
-const textoSinMoneda = (id, st) => st.e === 'agotado' ? 'Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏' : 'Ahorita no hay ' + nombreMonedaJK(id) + ', estamos esperando moneda 🙏';
+const textoSinMoneda = (id, st) => st.e === 'cerrado' ? textoCerrado(id) : st.e === 'agotado' ? 'Por hoy ya no hay ' + nombreMonedaJK(id) + ' 🙏' : 'Ahorita no hay ' + nombreMonedaJK(id) + ', estamos esperando moneda 🙏';
 // Cuando PREGUNTA si hay (Kelvin, 23/12): "de momento no tenemos, pero sí tendremos; al tener publicamos tasa".
-const textoTendremos = (id, st) => st.e === 'agotado' ? textoSinMoneda(id, st) : 'De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos. Apenas tengamos, publicamos la tasa 🙏';
+const textoTendremos = (id, st) => st.e === 'agotado' || st.e === 'cerrado' ? textoSinMoneda(id, st) : 'De momento no tenemos ' + nombreMonedaJK(id) + ', pero sí tendremos. Apenas tengamos, publicamos la tasa 🙏';
 // "¿hay usdt?": '' = no se sabe (nadie lo ha dicho hoy, o pide mas de lo que hay) -> el bot se calla y contesta el equipo.
 function textoDisponibilidad(preg){
   const partes = [];
   for (const id of preg.ids){
     const st = MONEDAS_HOY[id];
     // "¿van a sacar bolívares hoy?" y nadie ha dicho si hay: no se afirma ni que sí ni que no.
+    // (sinDecir: solo lo dice la hoja, "Solo envío"; tampoco se sabe si hay)
+    const sinSaber = !st || (st.sinDecir && st.solo === 'envio');
     // "cuando tengan bs me avisan" (Kelvin, 23/12): si hoy no hay (o no se sabe), que al tener se publica la tasa.
-    if (preg.aviso && (!st || st.e !== 'si')){
-      partes.push('Claro' + (!st ? ', apenas' : (st.e === 'agotado' ? '. Por hoy ya no hay ' : '. De momento no tenemos ') + nombreMonedaJK(id) + '; apenas') + ' tengamos' + (st ? '' : ' ' + nombreMonedaJK(id)) + ', publicamos la tasa 🙏');
+    if (preg.aviso && (sinSaber || (st.e !== 'si' && st.e !== 'cerrado'))){
+      partes.push('Claro' + (sinSaber ? ', apenas' : (st.e === 'agotado' ? '. Por hoy ya no hay ' : '. De momento no tenemos ') + nombreMonedaJK(id) + '; apenas') + ' tengamos' + (sinSaber ? ' ' + nombreMonedaJK(id) : '') + ', publicamos la tasa 🙏');
       continue;
     }
-    if (!st){ if (preg.futuro) partes.push('Estamos confirmando si hoy tendremos ' + nombreMonedaJK(id) + '. Apenas tengamos, publicamos la tasa 🙏'); continue; }
+    if (sinSaber){ if (preg.futuro) partes.push('Estamos confirmando si hoy tendremos ' + nombreMonedaJK(id) + '. Apenas tengamos, publicamos la tasa 🙏'); continue; }
     if (st.e !== 'si'){ partes.push(textoTendremos(id, st)); continue; }
     if (st.solo === 'recibo'){ partes.push(textoNoEnviamos(id)); continue; }
     if (st.max && preg.monto && preg.monto > st.max) continue;

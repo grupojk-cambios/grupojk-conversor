@@ -11,9 +11,9 @@ const TASAS = ['Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Codigo,Mo
 const fila = (p, n) => p + ',Banco,si,"*CUENTA AUTORIZADA*\n' + n + '\nPersona Prueba",,';
 const CUENTAS = ['Pais,Metodo,Disponible,Datos,Notas,Tipo', fila('Ecuador', '000-111'), fila('Chile', '000-222'), fila('Colombia', '000-333')].join('\n');
 const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
-function correr(m, { dia = hoy, tel = '593990000001', redis } = {}){
+function correr(m, { dia = hoy, tel = '593990000001', redis, tasas = TASAS } = {}){
   const sd = {};
-  const T = { 'Consultar Tasas': { data: TASAS }, 'Consultar Cuentas': { data: CUENTAS }, 'Cuando lo Llama el Bot': { body: { data: { key: { remoteJid: tel + '@s.whatsapp.net' } } } },
+  const T = { 'Consultar Tasas': { data: tasas }, 'Consultar Cuentas': { data: CUENTAS }, 'Cuando lo Llama el Bot': { body: { data: { key: { remoteJid: tel + '@s.whatsapp.net' } } } },
     'Redis Leer Monedas': redis || { monedas: m ? JSON.stringify({ dia, m }) : null } };
   const $ = n => T[n] ? { first: () => ({ json: T[n] }), all: () => [{ json: T[n] }] } : { first: () => ({ json: {} }), all: () => [] };
   const r = new Function('$', '$getWorkflowStaticData', principal)($, () => sd)[0].json;
@@ -43,6 +43,25 @@ const n = correr({ Venezuela: { e: 'no' }, Chile: { e: 'agotado' } }), v = n.cal
 chk(v.ok && /esperando moneda/.test(v.aviso) && /ya no hay/.test(n.calc('Ecuador', 'Chile').aviso), 'cotiza y avisa que ahorita no hay', JSON.stringify(v));
 chk(!n.calc('Venezuela', 'Ecuador').aviso && !n.calc('Ecuador', 'Efectivo Venezuela Zulia').aviso, 'pagar desde Venezuela y el efectivo: sin aviso');
 chk(/De momento no tenemos bolívares, pero sí tendremos/.test(n.r.monedasHoyTexto) && paisesIA(n) === 'Chile,Colombia,Ecuador', 'se lo explica a la IA y las cuentas siguen');
+
+console.log('=== columna "País activo" de la hoja (Kelvin, 23/12) ===');
+{
+  const hoja = o => TASAS.split('\n').map((l, i) => l + ',' + (i ? (o[l.split(',')[0]] || '') : 'País activo')).join('\n');
+  const con = (o, m = null, x = {}) => correr(m, Object.assign({ tasas: hoja(o) }, x));
+  const igual = con({ Ecuador: 'Sí', Chile: 'SI', Colombia: '' }), antes = correr(null);
+  chk(JSON.stringify(igual.r) === JSON.stringify(antes.r) && JSON.stringify(igual.calc('Chile', 'Colombia')) === JSON.stringify(antes.calc('Chile', 'Colombia')), 'todo en Sí o vacío: exactamente como sin la columna');
+  const no = con({ Chile: 'No' }), it = p => no.r.lista.find(z => z.Pais === p);
+  chk([no.calc('Chile', 'Colombia'), no.calc('Ecuador', 'Chile')].every(c => !c.ok && /Por ahora Chile no está disponible/.test(c.error) && !/\d/.test(c.error)), 'Chile en No: la calculadora no cotiza ni desde ni hacia');
+  chk(it('Chile').Envio === 'N/D' && it('Chile').Recibo === 'N/D' && it('Colombia').Envio !== 'N/D' && paisesIA(no) === 'Colombia,Ecuador' && /Chile: NO DISPONIBLE POR AHORA/.test(no.r.monedasHoyTexto) && no.calc('Ecuador', 'Colombia').ok, '   ...sin tasa ni cuenta en la IA, y los demás normales', no.r.monedasHoyTexto);
+  const e = con({ Chile: 'Solo envío', 'Republica Dominicana': 'solo recibir' });
+  chk(!e.calc('Chile', 'Colombia').ok && e.calc('Ecuador', 'Chile').ok && !e.calc('Ecuador', 'Republica Dominicana').ok && e.calc('Republica Dominicana', 'Ecuador').ok && paisesIA(e) === 'Colombia,Ecuador', 'Solo envío y Solo recibir');
+  chk(!con({ Chile: 'No' }, { Chile: { e: 'si' } }).calc('Ecuador', 'Chile').ok, 'la hoja en No manda sobre "si hay Chile" del grupo');
+  chk(!con({ Chile: 'Solo envío' }, { Chile: { e: 'si', solo: 'recibo' } }).calc('Ecuador', 'Chile').ok, 'hoja solo envío + grupo solo recibir: no queda ningún lado');
+  chk(!con({ Chile: 'Sí' }, { Chile: { e: 'si', solo: 'envio' } }).calc('Chile', 'Ecuador').ok, 'la hoja en Sí no borra lo que dijo el grupo hoy');
+  const ev = con({ 'Efectivo Venezuela-Zulia': 'No' });
+  chk(!ev.calc('Ecuador', 'Efectivo Venezuela Zulia').ok && ev.calc('Ecuador', 'Venezuela').ok && !ev.r.hayEfectivoVe && /EFECTIVO \(dolares\) EN VENEZUELA: NO DISPONIBLE/.test(ev.r.monedasHoyTexto), 'el efectivo se apaga por ciudad, sin tocar los bolívares', ev.r.monedasHoyTexto);
+  chk(/HOY NO RECIBIMOS desde Colombia/.test(con({ Colombia: 'No' }, null, { tel: '573000000001' }).r.clienteContexto), 'cliente con número de Colombia y Colombia en No: no le ofrece esa cuenta');
+}
 
 const prompt = nodo('AI Agent').parameters.options.systemMessage;
 chk(prompt.includes('json.monedasHoyTexto') && prompt.includes('json.cuentasIA ||'), 'el texto de la IA lo trae');

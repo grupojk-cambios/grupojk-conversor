@@ -29,6 +29,7 @@ $redisCred = @{ redis = @{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para C
 $HORAS_MAPA_PUBLICACION = 24 * 7     # cuanto se recuerda que mensaje del banco corresponde a que cliente
 # La hoja de tasas publicada (la misma de src/constants.js y del bot del detal): precios de BINANCE / ZELLE del mayor (27/11).
 $URL_HOJA_TASAS = '={{ "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?" + ($("Hace Falta Publicar?").first().json.motivo === "cuenta_dia" ? "gid=908170655&single=true&" : "") + "output=csv&nocache=" + $now.toMillis() }}'
+$URL_SOLO_TASAS = '={{ "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv&nocache=" + $now.toMillis() }}'
 
 # ===================== CODIGO: ENTENDER MENSAJE =====================
 $entenderCode = @'
@@ -2566,7 +2567,10 @@ else if (esCerrarTasa(grupo, fila)){
       }
     }
   }
-  if (!destino && tasaVal === null && pctVal === null){
+  if (destino && !esEquipo && (MONEDAS_HOY[destino] || {}).e === 'cerrado'){      // apagado en la hoja: no se le cierra tasa a un cliente
+    const texto = textoCerrado(destino);
+    envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (cerrar tasa): "' + texto + '"' });
+  } else if (!destino && tasaVal === null && pctVal === null){
     const texto = '¿Para qué país o caja (ej. Venezuela, Colombia, Binance, Zelle) y qué monto deseas cerrar tasa?';
     envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto, citar: fila.mensaje_id, vista: '➡️ al cliente (faltó país para cerrar tasa): "' + texto + '"' });
   } else if (tasaVal === null && pctVal === null){
@@ -2590,8 +2594,9 @@ else if ($('Hace Falta Publicar?').first().json.motivo === 'cuenta_dia'){
   if (real && abierto){
     const claveC = pideCuentaDelDia(grupo, fila), paisC = claveC === 'peru' ? 'Perú' : claveC === 'mexico' ? 'México' : claveC === 'panama' ? 'Panamá' : claveC.charAt(0).toUpperCase() + claveC.slice(1);
     const cuentaHoy = cuentaHoyDe(claveC);
-    if (estadoPaisJK(MONEDAS_DICHAS, paisC) === 'envio'){      // (23/12) "Chile solo envío": desde alla no se recibe, no se pasa la cuenta
-      const textoN = textoNoRecibimos(paisC);
+    const estadoC = estadoPaisJK(MONEDAS_DICHAS, paisC);
+    if (estadoC === 'envio' || estadoC === 'cerrado'){      // (23/12) "Chile solo envío", o en No en la hoja: desde alla no se recibe, no se pasa la cuenta
+      const textoN = estadoC === 'cerrado' ? textoCerrado(paisC) : textoNoRecibimos(paisC);
       envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoN, citar: fila.mensaje_id, estado_fila: 'disponibilidad', vista: '➡️ al cliente (pide la cuenta): "' + textoN + '"' });
       estadoFila = 'disponibilidad';
     } else if (cuentaHoy){
@@ -2645,13 +2650,13 @@ else if ((esConsultaTasa(grupo, fila) ? (!datos.pieza || montoDeConsulta(fila.te
     let destinosT = DESTINOS_TASA.filter(([, rx]) => rx.test(normD)).map(x => x[0]);
     if (destinosT.length > 1) destinosT = destinosT.filter(x => x !== 'Ecuador');
     const montoT = destinosT.length === 1 ? (montoDeConsulta(fila.texto) || (seguimientoDe && montoDeConsulta(seguimientoDe.texto)) || null) : null;
-    const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, textoTasaMayor(x, montoT)));
+    const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, (MONEDAS_HOY[x] || {}).e === 'cerrado' ? { ok: true, cerrado: true, texto: textoCerrado(x) } : textoTasaMayor(x, montoT)));
     const ok = resps.every(x => x.ok);
     const resp = resps.length ? resps.map(x => x.texto).join('\n\n') : '¿Para qué país necesitas la tasa?';
     const contestar = ok && destinosT.length <= 3 && !destinosT.includes('Ecuador') && !destinosT.includes('Europa') && (!!seguimientoDe || tasaParaContestar(fila));
     if (contestar && MODO === 'real' && grupo.publicar === true && grupo.proveedor !== true && abierto){
       real = true;
-      const textoU = resps.length === 1 ? resp + '\n\n' + cierreTasa(resps[0].destino, resps[0].conMonto) : resp;
+      const textoU = resps.length === 1 && !resps[0].cerrado ? resp + '\n\n' + cierreTasa(resps[0].destino, resps[0].conMonto) : resp;
       envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoU, citar: fila.mensaje_id, estado_fila: 'tasa_dada', vista: '➡️ al cliente (tasa): "' + textoU + '"' });
       estadoFila = 'tasa_dada';
     } else {
@@ -4844,6 +4849,16 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true
   },
   [ordered]@{
+    # (23/12) Cuando piden la CUENTA, "Leer Tasas" baja la hoja de cuentas: la columna "País activo" se lee aparte, solo en ese caso.
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ $("Hace Falta Publicar?").first().json.motivo === "cuenta_dia" }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0096-4b00-8b00-mayor0000096'; name = '¿Pide la Cuenta?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(1848,660)
+  },
+  [ordered]@{
+    parameters = @{ method = 'GET'; url = $URL_SOLO_TASAS; options = @{ timeout = 10000; response = @{ response = @{ responseFormat = 'text'; outputPropertyName = 'data' } } } }
+    id = 'c1d2e3f4-0097-4b00-8b00-mayor0000097'; name = 'Leer Paises Activos'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1936,660)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true
+  },
+  [ordered]@{
     # Que moneda hay HOY, segun lo que dijo el equipo en el grupo de avisos ("hay usdt"). Lo guarda "Avisos: pasar cuentas y tasas" (21/12).
     parameters = @{ operation = 'get'; key = 'monedasJK'; keyType = 'string'; propertyName = 'monedas'; options = @{} }
     id = 'c1d2e3f4-0088-4b00-8b00-mayor0000088'; name = 'Redis Leer Monedas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1936,300)
@@ -5353,7 +5368,9 @@ $connections = [ordered]@{
   'Revisar Borrado'        = @{ main = @( ,@( @{ node='Cobro de lo Publicado'; type='main'; index=0 } ) ) }
   'Cobro de lo Publicado'  = @{ main = @( ,@( @{ node='Redis Leer Sin Banco'; type='main'; index=0 } ) ) }
   'Redis Leer Sin Banco'   = @{ main = @( ,@( @{ node='Leer Tasas'; type='main'; index=0 } ) ) }
-  'Leer Tasas'             = @{ main = @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) }
+  'Leer Tasas'             = @{ main = @( ,@( @{ node='¿Pide la Cuenta?'; type='main'; index=0 } ) ) }
+  '¿Pide la Cuenta?'       = @{ main = ( @( ,@( @{ node='Leer Paises Activos'; type='main'; index=0 } ) ) + @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) ) }
+  'Leer Paises Activos'    = @{ main = @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) }
   'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Pedidos de Moneda'; type='main'; index=0 } ) ) }
   'Pedidos de Moneda'      = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { cargarPaises, calcularTasaPublica, calcularConversion, calcularConversionInversa, calcularConversionVIP, calcularConversionInversaVIP, tieneTasaVIP, obtenerComisionVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, isCajaDolar, formatearMonto, calcularTasaEnvio, calcularTasaRecibo, getFlagUrl, isCustomFlag, isEfectivoVenSubEntry, agruparEfectivoVenezuela, getPaisesParaSelector, parsearMonto, formatearMontoInput, obtenerTasasProcesadas } from './constants'
+import { cargarPaises, calcularTasaPublica, calcularConversion, calcularConversionInversa, calcularConversionVIP, calcularConversionInversaVIP, tieneTasaVIP, obtenerComisionVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, isCajaDolar, formatearMonto, calcularTasaEnvio, calcularTasaRecibo, seEnvia, seRecibe, getFlagUrl, isCustomFlag, isEfectivoVenSubEntry, agruparEfectivoVenezuela, getPaisesParaSelector, parsearMonto, formatearMontoInput, obtenerTasasProcesadas } from './constants'
 import { supabase } from './lib/supabase'
 
 // Componente interno para selector de países con buscador responsivo
@@ -335,7 +335,7 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
       const modoEfectivo = esMayor ? tipoTasaMayor : (vipActivo ? 'vip' : modo)
       const tOrigenRecibo = calcularTasaRecibo(origen, modo)
       const tDestinoEnvio = calcularTasaEnvio(destino, modoEfectivo)
-      const isDisp = tOrigenRecibo > 0 && tDestinoEnvio > 0
+      const isDisp = tOrigenRecibo > 0 && tDestinoEnvio > 0 && seRecibe(origen) && seEnvia(destino)
 
       const numMonto = parsearMonto(monto)
       const numMontoRecibir = parsearMonto(montoRecibir)
@@ -477,12 +477,15 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
   const tasaPublicaOrigen = origen ? calcularTasaPublica(origen) : 0
   const tasaPublicaDestino = destino ? calcularTasaPublica(destino) : 0
 
-  const tOrigenCheck = origen ? calcularTasaRecibo(origen) : 1;
-  const tDestinoCheck = destino ? calcularTasaEnvio(destino) : 1;
+  // (columna "País activo" de la hoja: si está en No, o solo del otro lado, es como si no hubiera tasa)
+  const tOrigenCheck = origen ? (seRecibe(origen) ? calcularTasaRecibo(origen) : 0) : 1;
+  const tDestinoCheck = destino ? (seEnvia(destino) ? calcularTasaEnvio(destino) : 0) : 1;
   const isDisponible = origen && destino ? (tOrigenCheck > 0 && tDestinoCheck > 0) : true;
 
   const getMotivoNoDisponible = () => {
     if (!origen || !destino || isDisponible) return '';
+    const cerrado = [origen, destino].find(p => p.activo === 'no')
+    if (cerrado) return `${cerrado.nombre} no está disponible por ahora.`
     if (tOrigenCheck === 0 && tDestinoCheck === 0) {
       return `Por el momento no estamos recibiendo ${origen.moneda} (${origen.nombre}) ni enviando hacia ${destino.nombre}.`;
     } else if (tOrigenCheck === 0) {

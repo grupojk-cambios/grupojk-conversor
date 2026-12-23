@@ -286,7 +286,7 @@ const idx = {
   mRMayor: head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')),
   mEVIP: head.findIndex(h=>h.includes('MARGEN ENVIO VIP')||h.trim()==='MARGEN VIP'||h.trim()==='VIP'),
   comVIP: head.findIndex(h=>h.includes('COMISION VIP')||h.includes('FEE VIP')),
-  ciudades: head.findIndex(h=>h.includes('CIUDADES')), cruces:head.findIndex(h=>h.includes('CRUCES ESPECIALES')||h.includes('CRUCE ESPECIAL')),
+  ciudades: head.findIndex(h=>h.includes('CIUDADES')), cruces:head.findIndex(h=>h.includes('CRUCES ESPECIALES')||h.includes('CRUCE ESPECIAL')), activo:head.findIndex(h=>h.includes('ACTIVO')),
 };
 const paises=[];
 for(let i=1;i<filas.length;i++){
@@ -296,7 +296,7 @@ for(let i=1;i<filas.length;i++){
   const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6;
   if(tE===0 && tR===0) continue;
   const codigo = idx.cod!==-1 && row[idx.cod] ? row[idx.cod].toUpperCase() : nombre.substring(0,3).toUpperCase();
-  paises.push({ nombre, codigo, moneda: idx.moneda!==-1 && row[idx.moneda] ? row[idx.moneda] : 'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), crucesEspeciales: idx.cruces!==-1&&row[idx.cruces]?String(row[idx.cruces]).trim():'', ciudades: idx.ciudades!==-1 && row[idx.ciudades] ? String(row[idx.ciudades]).trim() : '' });
+  paises.push({ nombre, codigo, moneda: idx.moneda!==-1 && row[idx.moneda] ? row[idx.moneda] : 'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), activo: idx.activo!==-1?estadoActivo(row[idx.activo]):'', crucesEspeciales: idx.cruces!==-1&&row[idx.cruces]?String(row[idx.cruces]).trim():'', ciudades: idx.ciudades!==-1 && row[idx.ciudades] ? String(row[idx.ciudades]).trim() : '' });
 }
 
 // Guardar datos crudos para la calculadora (mismo dato que el prompt)
@@ -313,8 +313,8 @@ const lista = paises
     let envio, recibo;
     if (!ecuRef || (p.nombre||'').toLowerCase()==='ecuador') { envio = calcularTasaEnvio(p, modo); recibo = calcularTasaRecibo(p, modo); }
     else { envio = calcularConversion(ecuRef, p, 1, paises, modo); recibo = calcularConversionInversa(p, ecuRef, 1, paises, modo); }
-    const item = { Pais:p.nombre, Codigo:p.codigo, Moneda:p.moneda, Envio: envio? Number(envio.toFixed(2)):'N/D', Recibo: recibo? Number(recibo.toFixed(2)):'N/D', EsDolar: isCajaDolar(p) };
-    if (modo === 'detal' && tieneTasaVIP(p)) {
+    const item = { Pais:p.nombre, Codigo:p.codigo, Moneda:p.moneda, Envio: envio && seEnvia(p)? Number(envio.toFixed(2)):'N/D', Recibo: recibo && seRecibe(p)? Number(recibo.toFixed(2)):'N/D', EsDolar: isCajaDolar(p) };
+    if (modo === 'detal' && tieneTasaVIP(p) && seEnvia(p)) {
       let envioVIP = 0;
       if (!ecuRef || (p.nombre||'').toLowerCase()==='ecuador') { envioVIP = calcularTasaEnvioVIP(p); }
       else { const { tasaOrigenParaDolares: tOV, tasaDestinoDesdeDolares: tDV } = obtenerTasasProcesadas(ecuRef, p, paises, 'vip'); envioVIP = (1 / tOV) * tDV; }
@@ -326,7 +326,9 @@ const lista = paises
 // Efectivo Venezuela = dolares en efectivo. El CSV trae varias filas "Efectivo Venezuela-Estado" o "Estado-Efectivo Venezuela" con sus Ciudades.
 // IMPORTANTE: el precio PUEDE variar por ciudad, asi que leemos CADA fila por separado con SU propia tasa (NO se colapsa).
 // Es 100% dinamico: cualquier fila nueva (otro estado/ciudad, u otro pais) entra sola sin tocar el codigo.
-const evEntries = paises.filter(p=>/efectivo venezuela/i.test(p.nombre));
+// (columna "País activo": la ciudad donde hoy no se entrega no se ofrece)
+const evEntries = paises.filter(p=>/efectivo venezuela/i.test(p.nombre) && seEnvia(p));
+const efectivoApagado = !evEntries.length && paises.some(p=>/efectivo venezuela/i.test(p.nombre));
 let evUbicaciones = [];
 if (evEntries.length) {
   evUbicaciones = evEntries.map(p => {
@@ -543,12 +545,15 @@ try {
 __DISPONIBILIDAD__
 let monedasHoy = {};
 try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){}
-const monedasHoyTexto = textoMonedasIA(monedasHoy);
-const cuentasIA = cuentas.filter(c => estadoPaisJK(monedasHoy, c.Pais) !== 'envio');
+// + la columna "País activo" de la hoja (23/12): lo fijo, hasta que Kelvin lo cambie. Un "No" ahi manda sobre lo dicho en el grupo.
+monedasHoy = conHojaJK(monedasHoy, paises);
+const noSeRecibe = pais => ['envio', 'cerrado'].indexOf(estadoPaisJK(monedasHoy, pais)) !== -1;
+const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : ''].filter(Boolean).join('\n');
+const cuentasIA = cuentas.filter(c => !noSeRecibe(c.Pais));
 // Para la calculadora: { 'Chile': 'envio', ... }, con el dia (lo de ayer no vale).
 try {
   const estados = {};
-  for (const p of paises){ const e = estadoPaisJK(monedasHoy, p.nombre); if (e) estados[p.nombre] = e; }
+  for (const p of paises){ const e = /efectivo venezuela/i.test(p.nombre) ? (p.activo === 'no' ? 'cerrado' : p.activo) : estadoPaisJK(monedasHoy, p.nombre); if (e) estados[p.nombre] = e; }
   $getWorkflowStaticData('global').estadosHoy = { dia: diaIndex, estados };
 } catch(e){}
 
@@ -578,7 +583,7 @@ if (paisPorPrefijo) {
       + 'dale la de ' + paisPorPrefijo + ' y dilo claro en la misma respuesta (ej. "Te paso la cuenta de ' + paisPorPrefijo + ' 👇"), '
       + 'para que corrija si no es asi. Si dice que deposita desde otro pais, o que deposita otra persona desde otro pais, '
       + 'usa la cuenta de ESE pais. El pais DESTINO (a donde envia) NUNCA lo asumas por su numero.';
-  } else if (estadoPaisJK(monedasHoy, paisPorPrefijo) === 'envio') {
+  } else if (noSeRecibe(paisPorPrefijo)) {
     clienteContexto = (clienteContexto ? clienteContexto + ' ' : '')
       + 'Su numero es de ' + paisPorPrefijo + ' (+' + prefijo + '), pero HOY NO RECIBIMOS desde ' + paisPorPrefijo + ' (mira COMO ESTAN HOY ESTOS PAISES). '
       + 'Si pide la cuenta sin decir desde donde deposita, preguntale desde que otro pais puede enviar.';
@@ -2800,9 +2805,9 @@ function norm(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300
 function construirPaises(text){
   const filas = parseCSV(text); if(!filas.length) return [];
   const head=(filas[0]||[]).map(h=>String(h||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
-  const idx={ factorEUR:head.findIndex(h=>h.includes('FACTOR EUR')||h.includes('VALOR EUR')), factorUSDT:head.findIndex(h=>h.includes('FACTOR USDT')||h.includes('VALOR USDT')), cod:head.findIndex(h=>h.includes('CODIGO')||h.includes('BANCO')), moneda:head.findIndex(h=>h.includes('NOMBRE')||h.includes('MONEDA')), mEMayor:head.findIndex(h=>h.includes('MARGEN ENVIO MAYOR')), mRMayor:head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')), mEVIP:head.findIndex(h=>h.includes('MARGEN ENVIO VIP')||h.trim()==='MARGEN VIP'||h.trim()==='VIP'), comVIP:head.findIndex(h=>h.includes('COMISION VIP')||h.includes('FEE VIP')), ciudades:head.findIndex(h=>h.includes('CIUDADES')), cruces:head.findIndex(h=>h.includes('CRUCES ESPECIALES')||h.includes('CRUCE ESPECIAL')) };
+  const idx={ factorEUR:head.findIndex(h=>h.includes('FACTOR EUR')||h.includes('VALOR EUR')), factorUSDT:head.findIndex(h=>h.includes('FACTOR USDT')||h.includes('VALOR USDT')), cod:head.findIndex(h=>h.includes('CODIGO')||h.includes('BANCO')), moneda:head.findIndex(h=>h.includes('NOMBRE')||h.includes('MONEDA')), mEMayor:head.findIndex(h=>h.includes('MARGEN ENVIO MAYOR')), mRMayor:head.findIndex(h=>h.includes('MARGEN RECIBO MAYOR')), mEVIP:head.findIndex(h=>h.includes('MARGEN ENVIO VIP')||h.trim()==='MARGEN VIP'||h.trim()==='VIP'), comVIP:head.findIndex(h=>h.includes('COMISION VIP')||h.includes('FEE VIP')), ciudades:head.findIndex(h=>h.includes('CIUDADES')), cruces:head.findIndex(h=>h.includes('CRUCES ESPECIALES')||h.includes('CRUCE ESPECIAL')), activo:head.findIndex(h=>h.includes('ACTIVO')) };
   const paises=[];
-  for(let i=1;i<filas.length;i++){ const row=filas[i]; const nombre=(row[0]||'').trim(); if(!nombre) continue; const tE=num(row[1]); const mE=(row[2]!==undefined)?num(row[2]):6; const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6; if(tE===0&&tR===0) continue; const codigo=idx.cod!==-1&&row[idx.cod]?row[idx.cod].toUpperCase():nombre.substring(0,3).toUpperCase(); paises.push({ nombre, codigo, moneda: idx.moneda!==-1&&row[idx.moneda]?row[idx.moneda]:'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), crucesEspeciales: idx.cruces!==-1&&row[idx.cruces]?String(row[idx.cruces]).trim():'', ciudades: idx.ciudades!==-1&&row[idx.ciudades]?String(row[idx.ciudades]).trim():'' }); }
+  for(let i=1;i<filas.length;i++){ const row=filas[i]; const nombre=(row[0]||'').trim(); if(!nombre) continue; const tE=num(row[1]); const mE=(row[2]!==undefined)?num(row[2]):6; const tR=num(row[3]); const mR=(row[4]!==undefined)?num(row[4]):6; if(tE===0&&tR===0) continue; const codigo=idx.cod!==-1&&row[idx.cod]?row[idx.cod].toUpperCase():nombre.substring(0,3).toUpperCase(); paises.push({ nombre, codigo, moneda: idx.moneda!==-1&&row[idx.moneda]?row[idx.moneda]:'Divisa local', tasaProveedorEnvio:tE, margenEnvio:mE, tasaProveedorRecibo:tR, margenRecibo:mR, margenEnvioMayor: idx.mEMayor!==-1?numN(row[idx.mEMayor]):null, margenReciboMayor: idx.mRMayor!==-1?numN(row[idx.mRMayor]):null, margenEnvioVIP: idx.mEVIP!==-1?numN(row[idx.mEVIP]):null, comisionVIP: idx.comVIP!==-1?numN(row[idx.comVIP]):null, factorEUR: (idx.factorEUR!==-1?num(row[idx.factorEUR]):0), factorUSDT: (idx.factorUSDT!==-1?num(row[idx.factorUSDT]):0), activo: idx.activo!==-1?estadoActivo(row[idx.activo]):'', crucesEspeciales: idx.cruces!==-1&&row[idx.cruces]?String(row[idx.cruces]).trim():'', ciudades: idx.ciudades!==-1&&row[idx.ciudades]?String(row[idx.ciudades]).trim():'' }); }
   return paises;
 }
 // ---- MOTOR DE CALCULO: inyectado desde src/motor.js (fuente unica, compartida con la app) ----
@@ -2833,6 +2838,10 @@ function compute(paises){
   // (23/12) lo que el equipo dijo HOY: de un pais "solo envio" no se recibe, y a uno "solo recibir" no se envia
   const _eh = _safe(()=>$getWorkflowStaticData('global').estadosHoy);
   const _est = (_eh && _eh.dia === Math.floor((Date.now() - 5*3600000) / 86400000) && _eh.estados) || {};
+  // (la columna "País activo" viene ya junta en estadosHoy; si no se pudo leer, vale la de la fila)
+  for(const p of [o, d]) if(!_est[p.nombre] && p.activo) _est[p.nombre] = p.activo==='no' ? 'cerrado' : p.activo;
+  const _cerrado = [o, d].find(p=>_est[p.nombre]==='cerrado');
+  if(_cerrado) return JSON.stringify({ ok:false, error:_cerrado.nombre+' NO ESTA DISPONIBLE por ahora, ni para enviar ni para recibir. NO des tasa ni monto. Dile: "Por ahora '+_cerrado.nombre+' no está disponible 🙏"' });
   if(_est[o.nombre]==='envio') return JSON.stringify({ ok:false, error:'HOY NO RECIBIMOS dinero desde '+o.nombre+', solo enviamos hacia alla. NO des tasa ni monto. Dile: "Por ahora no estamos recibiendo desde '+o.nombre+', solo enviamos hacia allá 🙏 ¿Desde qué otro país puede enviar?"' });
   if(_est[d.nombre]==='recibo') return JSON.stringify({ ok:false, error:'HOY NO ENVIAMOS a '+d.nombre+', solo recibimos desde alla. NO des tasa ni monto. Dile: "Por ahora no estamos enviando a '+d.nombre+', solo recibimos desde allá 🙏"' });
   if(!(montoN>0)) return JSON.stringify({ ok:false, error:'Falta el monto a convertir o no es valido.' });

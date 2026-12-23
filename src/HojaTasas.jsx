@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
-import { getFlagUrl, obtenerTasasProcesadas, formatearMonto, isCajaDolar } from './constants'
+import { getFlagUrl, obtenerTasasProcesadas, formatearMonto, isCajaDolar, seEnvia, seRecibe } from './constants'
 
 export default function HojaTasas({ paisOrigen, paises, modo = 'detal', onBack }) {
   if (!paisOrigen) return null
 
   // Mostrar TODOS los países disponibles como destino (excepto el origen)
-  const destinos = paises.filter(p => p.id !== paisOrigen.id)
+  // (columna "País activo" de la hoja: fuera los que hoy no se envían; y si de este país no se recibe, no hay tasas que mostrar)
+  const destinos = seRecibe(paisOrigen) ? paises.filter(p => p.id !== paisOrigen.id && seEnvia(p)) : []
 
   const handleShare = async () => {
     const url = window.location.href
@@ -105,6 +106,9 @@ export default function HojaTasas({ paisOrigen, paises, modo = 'detal', onBack }
           </div>
           
           <div style={{ padding: '0.5rem' }}>
+            {destinos.length === 0 && (
+              <p style={{ padding: '1.5rem 1rem', textAlign: 'center', opacity: 0.7 }}>No estamos recibiendo desde {paisOrigen.nombre} por ahora.</p>
+            )}
             {destinos.map((destino) => {
               const { tasaDestinoDesdeDolares, tasaOrigenParaDolares } = obtenerTasasProcesadas(paisOrigen, destino, paises, modo)
               let tasaCruzada = (1 / tasaOrigenParaDolares) * tasaDestinoDesdeDolares

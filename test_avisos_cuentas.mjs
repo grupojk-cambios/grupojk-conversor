@@ -211,6 +211,17 @@ const resp = (pedido, opc = {}) => correr(armar, Object.assign({ tablas: {
   const mem = { csvCuentas: CSV_C, csvCuentasTs: MIE - 3600000 };
   const copia = await resp({ pedido: 'cuenta', paises: ['peru'], modo: '' }, { ahora: MIE, csvC: '', memoria: mem });
   chk(copia.length === 2 && copia[0].texto.includes('000-666') && /última copia buena/.test(copia[1].texto), '   ...con una copia buena de hace 1 h: la usa y avisa al final', JSON.stringify(copia.map(x => x.texto.slice(0, 40))));
+  // (23/12) la columna "País activo" de la hoja
+  const csvA = CSV_T.split('\n').map((l, i) => l + ',' + (i ? ({ Chile: 'No', Colombia: 'Solo envío' }[l.split(',')[0]] || '') : 'País activo')).join('\n');
+  const monA = p => correr(armar, { ahora: MIE, tablas: { 'Entender Pedido': [Object.assign({ msgId: 'M1', jid: AVISOS, texto: 'x', audio: false }, p)], 'Consultar Tasas': [{ data: csvA }], 'Consultar Cuentas': [{ data: CSV_C }], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [{}] } });
+  const choca = await monA({ pedido: 'moneda', dicho: [{ id: 'Chile', e: 'si', max: null }] });
+  chk(choca.length === 1 && /manda la hoja \(País activo\): Chile está en \*No\*/.test(choca[0].texto) && !/Colombia/.test(choca[0].texto), '"hay Chile" con Chile en No en la hoja: lo avisa', JSON.stringify(choca));
+  const veA = await monA({ pedido: 'moneda_ver' });
+  chk(/Fijo en la hoja \(País activo\):\n• Colombia: \*Solo envío\*\n• Chile: \*No\*/.test(veA[0].texto), '"¿qué moneda hay?": recuerda lo fijo de la hoja', JSON.stringify(veA));
+  const piA = await resp({ pedido: 'pizarra', paises: [], modo: 'detal' }, { ahora: MIE, csvT: csvA });
+  chk(!/Chile/.test(piA[0].texto) && /Colombia.*📥 \*N\/A\*/.test(piA[0].texto) && /Perú/.test(piA[0].texto), 'la pizarra: Chile no sale y Colombia sale sin recibo', JSON.stringify(piA));
+  const coA = await resp({ pedido: 'cotizar', paises: ['ecuador', 'chile'], monto: 100, modo: 'detal' }, { ahora: MIE, csvT: csvA });
+  chk(/CLP/.test(coA[0].texto) && /⚠️ En la hoja, hoy no se envía a Chile/.test(coA[0].texto), 'cotizar Chile en el grupo: da el número con el aviso', JSON.stringify(coA));
   const preg = await resp({ pedido: 'preguntar', pregunta: '¿Mayor o detal?', audio: true, texto: 'pasame las tasas' });
   chk(preg.length === 1 && /^🎤 Entendí: "pasame las tasas"\n¿Mayor o detal\?/.test(preg[0].texto), 'una pregunta por audio -> "🎤 Entendí: ..." + la pregunta', JSON.stringify(preg));
 }
@@ -229,7 +240,7 @@ console.log('=== 3b) "Armar Respuesta": tasas = la Pizarra Global de la app ==='
   const iniF = jsx.indexOf('const formatearTasa = (valor) => {'), finF = jsx.indexOf('\n}\n', iniF);
   const formatearTasa = new Function('formatearMonto', jsx.slice(iniF, finF + 2) + '\nreturn formatearTasa;')(app.formatearMonto);
   const nombres = ['isCajaDolar', 'calcularTasaEnvio', 'calcularTasaRecibo', 'tieneTasaVIP', 'obtenerComisionVIP', 'calcularTasaEnvioVIP', 'tieneTasaMayorRST',
-                   'tieneTasaMayorVolumen', 'calcularTasaEnvioMayorRST', 'calcularTasaEnvioMayorVolumen', 'obtenerTasasProcesadas', 'calcularConversionInversa'];
+                   'tieneTasaMayorVolumen', 'calcularTasaEnvioMayorRST', 'calcularTasaEnvioMayorVolumen', 'obtenerTasasProcesadas', 'calcularConversionInversa', 'seEnvia', 'seRecibe'];
   const pizarraApp = modo => new Function('todosPaises', 'modoCalculo', 'formatearTasa', ...nombres, jsx.slice(ini, fin + 5) + '\nreturn generarTextoPizarra();')(
     todos, modo, formatearTasa, ...nombres.map(n => app[n]));
   const sinFecha = t => t.split('\n').filter(l => !l.startsWith('📅')).join('\n');

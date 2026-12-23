@@ -40,7 +40,7 @@ const sacar = nombre => {
   const fin = codigo.slice(p).match(/\r?\n\}|^[^\n]*\}(?=\r?\n)/); return codigo.slice(p, p + fin.index + fin[0].length);
 };
 const FN = ['parseCSV', 'num', 'numN', 'norm', 'construirPaises', 'tieneTasaVIP', 'tieneTasaMayorRST', 'tieneTasaMayorVolumen', 'calcularTasaEnvio', 'calcularTasaRecibo',
-  'esEcuador', 'isCajaDolar', 'porcentajeCruceEspecial', 'obtenerTasasProcesadas', 'calcularConversion', 'calcularConversionInversa'];
+  'esEcuador', 'isCajaDolar', 'porcentajeCruceEspecial', 'estadoActivo', 'obtenerTasasProcesadas', 'calcularConversion', 'calcularConversionInversa'];
 const bot = new Function(FN.map(sacar).join('\n') + '\nreturn {' + FN.join(',') + '};')();
 
 const app = await leerApp(csvCon), appSin = await leerApp(csvSin);

@@ -204,7 +204,7 @@ console.log('=== 5) El workflow del mayor ===');
       && JSON.stringify(sale('Rastro en Bancos')) === '["Revisar Borrado"]' && JSON.stringify(sale('Revisar Borrado')) === '["Cobro de lo Publicado"]'
       // (12/12: el "NO COBRAR") Revisar Borrado -> Cobro de lo Publicado -> Redis Leer Sin Banco
       && JSON.stringify(sale('Cobro de lo Publicado')) === '["Redis Leer Sin Banco"]'
-      && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["Redis Leer Monedas"]' && JSON.stringify(sale('Redis Leer Monedas')) === '["Pedidos de Moneda"]' && JSON.stringify(sale('Pedidos de Moneda')) === '["Formas de Pago Vistas"]'
+      && JSON.stringify(sale('Redis Leer Sin Banco')) === '["Leer Tasas"]' && JSON.stringify(sale('Leer Tasas')) === '["¿Pide la Cuenta?"]' && JSON.stringify(mayor.connections['¿Pide la Cuenta?'].main.map(r => r.map(c => c.node))) === '[["Leer Paises Activos"],["Redis Leer Monedas"]]' && JSON.stringify(sale('Leer Paises Activos')) === '["Redis Leer Monedas"]' && nodo(mayor, 'Leer Paises Activos').onError === 'continueRegularOutput' && nodo(mayor, 'Leer Paises Activos').alwaysOutputData === true && JSON.stringify(sale('Redis Leer Monedas')) === '["Pedidos de Moneda"]' && JSON.stringify(sale('Pedidos de Moneda')) === '["Formas de Pago Vistas"]'
       && JSON.stringify(sale('Formas de Pago Vistas')) === '["Saldo del Cliente"]' && JSON.stringify(sale('Saldo del Cliente')) === '["Corte del Cobrador"]'
       && JSON.stringify(sale('Corte del Cobrador')) === '["Filas de Cobros"]' && JSON.stringify(sale('Filas de Cobros')) === '["¿Foto de Pago?"]'
       && JSON.stringify(sale('Leer Pago')) === '["Decidir Publicacion"]',

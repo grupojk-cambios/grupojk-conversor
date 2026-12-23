@@ -31,6 +31,7 @@ export const PAISES_DESTACADOS_IDS = [8, 10, 17, 7, 3, 19] // Colombia, Venezuel
 //  El bot de n8n inyecta ESE MISMO archivo, asi que app y bot no se pueden
 //  volver a despegar.  Verificalo con: npm run verificar-motor
 // ============================================================================
+import { estadoActivo } from './motor.js'
 export {
   tieneTasaVIP,
   obtenerComisionVIP,
@@ -45,6 +46,9 @@ export {
   isCajaDolar,
   esEcuador,
   porcentajeCruceEspecial,
+  estadoActivo,
+  seEnvia,
+  seRecibe,
   obtenerTasasProcesadas,
   calcularConversion,
   calcularConversionInversa,
@@ -283,6 +287,7 @@ export async function sincronizarGoogleSheets() {
     const idxMargenMayorRST = headRow.findIndex(h => h.includes('MARGEN MAYOR X RST') || h.includes('MARGEN MAYOR RST') || h.includes('MAYOR X RST') || h.includes('MAYOR RST'));
     const idxMargenMayorVolumen = headRow.findIndex(h => h.includes('MARGEN MAYOR 1000') || h.includes('MARGEN MAYOR VOLUMEN') || h.includes('MAYOR 1000'));
     const idxCruces = headRow.findIndex(h => h.includes('CRUCES ESPECIALES') || h.includes('CRUCE ESPECIAL'));
+    const idxActivo = headRow.findIndex(h => h.includes('ACTIVO'));
     const idxCiudades = headRow.findIndex(h => h.includes('CIUDADES'));
     const idxMon = headRow.findIndex(h => h.includes('NOMBRE') || h.includes('MONEDA'));
     const idxMinimo = headRow.findIndex(h => h.includes('MINIMO') || h.includes('MÍNIMO') || h.includes('MONTO MIN') || h === 'MIN');
@@ -365,6 +370,7 @@ export async function sincronizarGoogleSheets() {
           margenMayorRST: idxMargenMayorRST !== -1 && row.length > idxMargenMayorRST ? parseValNullable(row[idxMargenMayorRST]) : null,
           margenMayorVolumen: idxMargenMayorVolumen !== -1 && row.length > idxMargenMayorVolumen ? parseValNullable(row[idxMargenMayorVolumen]) : null,
           crucesEspeciales: idxCruces !== -1 && row.length > idxCruces ? row[idxCruces].trim() : '',
+          activo: idxActivo !== -1 && row.length > idxActivo ? estadoActivo(row[idxActivo]) : '',
           ciudades: idxCiudades !== -1 && row.length > idxCiudades && row[idxCiudades].trim() !== '' ? row[idxCiudades].trim() : ''
         });
       }

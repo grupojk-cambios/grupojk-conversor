@@ -97,6 +97,7 @@ function correr(texto, opciones) {
       if (nombre === 'Retiros Recientes') return { all: () => (o.recientes || []).map(json => ({ json })) };
       if (nombre === 'Redis Leer Sin Banco') return { first: () => ({ json: { sinBanco: o.sinBanco ? JSON.stringify(o.sinBanco) : null } }) };
       if (nombre === 'Leer Tasas' && hfRes[0] && hfRes[0].json.motivo === 'cuenta_dia') return { first: () => ({ json: { data: o.cuentas === undefined ? CSV_CUENTAS : o.cuentas } }) };
+      if (nombre === 'Leer Paises Activos'){ if (!(hfRes[0] && hfRes[0].json.motivo === 'cuenta_dia')) throw new Error('el nodo Leer Paises Activos no corrio'); return { first: () => ({ json: { data: o.tasas || CSV_TASAS } }) }; }
       if (nombre === 'Redis Leer Monedas') return { first: () => ({ json: { monedas: o.monedas ? JSON.stringify(o.monedas) : null } }) };
       if (nombre === 'Pedidos de Moneda') return { all: () => (o.filasMoneda || [{}]).map(json => ({ json })) };
       if (nombre === 'Leer Tasas') return { first: () => ({ json: { data: o.sinTasas ? '' : (o.tasas || CSV_TASAS) } }) };
@@ -3173,6 +3174,18 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va('me pasas la cuenta de Peru', /^Por ahora no estamos recibiendo desde Perú, solo enviamos hacia allá 🙏$/, '(23/12) pide la cuenta de un pais solo envio: no se la pasa', M({ 'Perú': { e: 'si', solo: 'envio' } }));
   va('me pasas la cuenta de Peru', /000-555/, '   ...si es solo recibir, si', M({ 'Perú': { e: 'si', solo: 'recibo' } }));
   va('hay pesos chilenos?', /Sí hay pesos chilenos 👍(?! \()/, '   ...sin esa nota, como siempre', M({ Chile: { e: 'si' } }));
+  // (23/12, Kelvin) la columna "País activo" de la hoja
+  const HOJA = (o, m) => Object.assign({ tasas: (CSV_TASAS + SALTO + 'Perú,3.4,6,3.6,6,,PE,PEN,Sol,4,4,,Prueba,10,,,,').split(SALTO).map((l, i) => l + ',' + (i ? (o[l.split(',')[0]] || 'Sí') : 'País activo')).join(SALTO) }, m ? M(m) : {});
+  va('tasa para colombia?', /^(?:.*👋 )?Por ahora Colombia no está disponible 🙏$/, 'hoja en No: no da la tasa', HOJA({ Colombia: 'No' }));
+  va('hay usdt?', /Por ahora USDT no está disponible 🙏$/, '   ...ni dice que hay, aunque el grupo diga que si', HOJA({ USDT: 'No' }, { BINANCE: { e: 'si' } }));
+  va('me pasas la cuenta de Peru', /^Por ahora Perú no está disponible 🙏$/, '   ...ni pasa la cuenta', HOJA({ 'Perú': 'No' }));
+  va('me pasas la cuenta de Peru', /^Por ahora no estamos recibiendo desde Perú/, 'hoja en Solo envío: no pasa la cuenta', HOJA({ 'Perú': 'Solo envío' }));
+  va('me pasas la cuenta de Peru', /000-555/, '   ...en Sí, la pasa', HOJA({}));
+  va('tasa para colombia y venezuela?', /Tasa Mayor — Venezuela[\s\S]*Por ahora Colombia no|Por ahora Colombia no[\s\S]*Tasa Mayor — Venezuela/, 'dos paises, uno apagado', HOJA({ Colombia: 'No' }));
+  va('tasa para colombia?', /Tasa Mayor — Colombia[\s\S]*¿Cuánto desea\?/, 'todo en Sí: como siempre', HOJA({}));
+  va('cuando tengan usdt me avisan porfa', /Por ahora USDT no está disponible 🙏$/, '"cuando tengan me avisan" con la hoja en No', HOJA({ USDT: 'No' }));
+  va('cuando tengan pesos colombianos me avisan', /Claro, apenas tengamos [^;]*, publicamos la tasa 🙏$/, '   ...y con Solo envío, sin nada dicho hoy', HOJA({ Colombia: 'Solo envío' }));
+  calla('hay pesos colombianos?', HOJA({ Colombia: 'Solo envío' }), 'Solo envío no quiere decir que HAY: si nadie lo ha dicho hoy, se calla');
   va('hay usdt?', /Por hoy ya no hay USDT/, 'agotado', M({ BINANCE: { e: 'agotado' } }));
   chk(!/PEDIDO/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))) && /Sí hay Zelle/.test(dice('Hay $300 por zelle?', M({ ZELLE: { e: 'si' } }))), '"Hay $300 por zelle?" es una pregunta, no un pedido');
   va('hay 300$ por zelle?', /Sí hay Zelle/, 'dentro del limite', M({ ZELLE: { e: 'si', max: 500 } }));

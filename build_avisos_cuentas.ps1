@@ -509,9 +509,15 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
       + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
   };
   const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].solo === 'envio' ? ', *solo para enviar* (no recibimos desde allá)' : m[id].solo === 'recibo' ? ', *solo para recibir* (no enviamos hacia allá)' : '') + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
+  // (23/12) la columna "País activo" de la hoja: se recuerda, y se avisa si lo que acaban de decir choca con ella
+  const hojaM = activosDeHojaJK((() => { try { return $('Consultar Tasas').first().json.data; } catch(e){ return ''; } })()).filter(x => !/efectivo/i.test(x.nombre));
+  const comoEsta = a => a === 'no' ? '*No*' : a === 'envio' ? '*Solo envío*' : '*Solo recibir*';
+  const enHoja = hojaM.length ? '\n\n📄 Fijo en la hoja (País activo):\n' + hojaM.map(x => '• ' + x.nombre + ': ' + comoEsta(x.activo)).join('\n') : '';
+  const chocan = p.pedido !== 'moneda' ? [] : hojaM.filter(x => p.dicho.some(d => d.id === monedasEnJK(x.nombre)[0] && d.e === 'si' && d.solo !== x.activo));
+  const avisoHoja = chocan.length ? '\n\n⚠️ Ojo, manda la hoja (País activo): ' + chocan.map(x => x.nombre + ' está en ' + comoEsta(x.activo)).join(', ') + '. Cámbialo ahí si ya no es así.' : '';
   if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
-    : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.'))];
-  const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._'
+    : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.') + enHoja)];
+  const j = { texto: oido + 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + '\n_Vale hasta el cierre._' + avisoHoja
     + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : ''),
     msgId: p.msgId, jid: p.jid, guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM) }) };
   return [{ json: j }];
@@ -627,6 +633,8 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
         || todosPaises.find(x => normP(x.nombre).indexOf(c) !== -1 && !/efectivo venezuela/.test(normP(x.nombre)));
   };
   const labelModo = m => m === 'mayor' ? 'MAYOR' : m === 'mayor_rst' ? 'MAYOR RST' : m === 'vip' ? 'VIP' : 'DETAL';
+  // apagado en la hoja: al equipo se le da el numero igual, con el aviso
+  const notaActivo = (o, d) => [!seRecibe(o) ? '⚠️ En la hoja, hoy no se recibe desde ' + o.nombre + '.' : '', !seEnvia(d) ? '⚠️ En la hoja, hoy no se envía a ' + d.nombre + '.' : ''].filter(Boolean);
   const tasaPar = (orig, dest, m) => {
     const res = calcularConversion(orig, dest, 1, todosPaises, m);
     return (res > 0 && isFinite(res)) ? res : 0;
@@ -674,7 +682,7 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
       salidas.push(salida('¿De *' + orig.nombre + '* hacia qué otro país quieres la tasa?'));
     } else if (p.pedido === 'tasa_par'){
       const modos = p.modo === 'ambos' ? ['detal', 'mayor'] : p.modo ? [p.modo] : ['detal', 'mayor'];
-      const lineas = ['💱 *' + orig.nombre + ' ➔ ' + dest.nombre + '*'];
+      const lineas = ['💱 *' + orig.nombre + ' ➔ ' + dest.nombre + '*'].concat(notaActivo(orig, dest));
       for (const m of modos){
         const t = tasaPar(orig, dest, m);
         if (t > 0) lineas.push('• *' + labelModo(m) + ':* 1 ' + orig.codigo + ' = *' + formatearTasa(t) + ' ' + dest.codigo + '*');
@@ -720,7 +728,7 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
           if (recM > 0 && isFinite(recM)) lineas.push('_En MAYOR reciben: ' + fmtCant(recM, dest) + '_');
         }
       }
-      salidas.push(salida(lineas.join('\n').trim()));
+      salidas.push(salida(lineas.concat(notaActivo(orig, dest)).join('\n').trim()));
     }
   }
   if (respaldo.tasas) salidas.push(salida('ℹ️ Google no contestó: son las tasas de la última copia buena de la hoja (de las últimas 3 h).'));

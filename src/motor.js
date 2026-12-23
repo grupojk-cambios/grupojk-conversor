@@ -170,6 +170,30 @@ export function isCajaDolar(p) {
 }
 
 /**
+ * PAIS ACTIVO (Kelvin, 23/12): columna "País activo" de la hoja de tasas. Devuelve '' (sí, o vacía: normal), 'no', 'envio' (solo se
+ * manda hacia allá) o 'recibo' (solo se recibe desde allá). Lo que no se entienda cuenta como activo.
+ */
+export function estadoActivo(valor) {
+  const t = String(valor || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  if (/^(no\b|inactiv|desactiv|apagad|false|falso)/.test(t)) return 'no';
+  if (/^(solo|solamente|unicamente)\b/.test(t)) {
+    if (/\benvi/.test(t) && !/\brecib/.test(t)) return 'envio';
+    if (/\brecib/.test(t) && !/\benvi/.test(t)) return 'recibo';
+  }
+  return '';
+}
+
+/** ¿Se puede MANDAR dinero a ese país? */
+export function seEnvia(pais) {
+  return !pais || (pais.activo !== 'no' && pais.activo !== 'recibo');
+}
+
+/** ¿Se puede RECIBIR dinero desde ese país? */
+export function seRecibe(pais) {
+  return !pais || (pais.activo !== 'no' && pais.activo !== 'envio');
+}
+
+/**
  * CRUCES ESPECIALES (Kelvin, 23/12): columna "Cruces especiales" de la hoja de tasas, en la fila de lo que se RECIBE.
  * La celda dice hacia donde y el % TOTAL que se cobra: "Efectivo Venezuela 12; Bolivares 10". En ese cruce ya no se suman
  * los margenes de los dos lados. Solo tarifa DETAL y solo cuando se recibe en caja dolar. Celda vacia = todo como siempre.
