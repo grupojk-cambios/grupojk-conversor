@@ -3089,6 +3089,36 @@ console.log('=== EL BOT DEVUELVE EL SALUDO, COMO EL DETAL (Kelvin, 21/12: "que s
 }
 
 console.log('');
+console.log('=== 23/12: EL CLIENTE PIDE SU DEUDA ACTUALIZADA ===');
+{
+  const ABRE = 'Claro, nuestra operadora le envía su deuda apenas la actualice. Denos un momento, por favor 🙏';
+  const CIERRA = 'Claro. En este momento estamos cerrados; al abrir, nuestra operadora le envía su deuda actualizada 🙏';
+  const alCli = r => r.envios.filter(e => e.jid === GRUPO.grupo_jid).map(e => e.texto);
+  const da = r => r.envios.some(e => e.estado_fila === 'deuda_pedida' || /le envía su deuda/.test(e.texto || ''));
+  let r = real('Buen día porfiis me puedes pasar mi deuda actualizada');
+  chk(r.envios.length === 1 && alCli(r)[0] === 'Buenos días 👋 ' + ABRE && r.envios[0].estado_fila === 'deuda_pedida', 'saluda y pide su deuda: un solo mensaje, con el saludo delante', '-> ' + JSON.stringify(r.envios));
+  for (const t of ['me pasas mi deuda?', 'Cuánto te debo?', 'cuanto debo en total', 'cuanto es lo que debo', 'mi deuda porfa', 'pásame el estado de cuenta', 'quiero saber mi saldo', 'me envías mi saldo actualizado por favor',
+    'dime cuanto les debo', 'actualízame la deuda', 'me pasas mi deuda para pagar', 'pasame la cuenta de lo que debo']){
+    r = real(t);
+    chk(r.envios.length === 1 && alCli(r)[0] === ABRE && r.envios[0].estado_fila === 'deuda_pedida', 'pide su deuda: "' + t + '"', '-> ' + JSON.stringify(r.envios));
+  }
+  for (const t of ['te paso para pagar la deuda', 'ya pagué mi deuda', 'cuanto debo pagar por 200$ a colombia', 'cuánto debo enviar?', 'mi deuda es 300$', 'un cliente me debe la deuda', 'recarga de saldo', 'no tengo deuda',
+    'me pasas la cuenta', 'tasa para colombia?', 'ok gracias']){
+    r = real(t);
+    chk(!da(r), 'no está pidiendo su deuda: "' + t + '"', '-> ' + JSON.stringify(r.envios));
+  }
+  r = real('me pasas mi deuda?', { hora: CERRADO });
+  chk(r.envios.length === 1 && alCli(r)[0] === CIERRA, 'cerrados: se le dice que se la envían al abrir', '-> ' + JSON.stringify(r.envios));
+  const hace5 = new Date((1795000000 + n + 1) * 1000 - 5 * 60000).toISOString();
+  r = real('me pasas mi deuda?', { recientes: [{ id: 9900, mensaje_id: 'DEUDA1', autor_numero: '593990000001', autor_rol: 'cliente', tipo: 'otro', texto: 'mi deuda porfa', estado: 'deuda_pedida', fecha_mensaje: hace5, datos: {} }] });
+  chk(!r.envios.length, 'si la pidió hace 5 minutos, no se le repite', '-> ' + JSON.stringify(r.envios));
+  r = real('me pasas mi deuda?', { extra: { numero: '593990000003' } });
+  chk(!da(r), 'la operadora no recibe esa respuesta', '-> ' + JSON.stringify(r.envios));
+  r = real('me pasas mi deuda?', { grupo: Object.assign({}, GRUPO, { proveedor: true }) });
+  chk(!da(r), 'un proveedor tampoco', '-> ' + JSON.stringify(r.envios));
+}
+
+console.log('');
 console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿hay moneda? y la cuenta ===');
 {
   const alCli = r => r.envios.filter(e => e.jid === GRUPO.grupo_jid);
@@ -3157,7 +3187,7 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   const chi = real('me pasas la cuenta de Chile');
   chk(!alCli(chi).length && chi.envios.some(e => e.jid === AVISOS && /una de Chile MAYOR/.test(e.texto)), 'Chile no esta en la hoja: al cliente nada, y avisa al equipo');
   va('me pasas la cuenta', /000-111/, 'el sabado: solo Pichincha o Guayaquil', { hora: '2026-11-28T15:00:00Z' });
-  for (const t of ['me pasas la cuenta para enviar 200$ a Venezuela', 'dame la cuenta para pagar un envio a Peru', 'cuenta para transferir a Colombia', 'me pasas la cuenta de zelle', 'paso cuenta banesco', 'te paso la cuenta de Colombia', 'pasa a la cuenta de colombia', 'esta cuenta es de Bancolombia', 'me pasas la cuenta de Colombia o Peru', 'Cuenta para usdt', 'Hay que pagar el hotel a esa cuenta', 'Saquen bien la cuenta que ayer faltó', 'La cuenta que se envio sirve para pichincha?', 'manejan cuenta con llave?', 'esta es la cuenta del cliente', 'pasame la cuenta de lo que debo', 'la cuenta que me diste no sirve', 'Una cuenta banesco']) calla(t);
+  for (const t of ['me pasas la cuenta para enviar 200$ a Venezuela', 'dame la cuenta para pagar un envio a Peru', 'cuenta para transferir a Colombia', 'me pasas la cuenta de zelle', 'paso cuenta banesco', 'te paso la cuenta de Colombia', 'pasa a la cuenta de colombia', 'esta cuenta es de Bancolombia', 'me pasas la cuenta de Colombia o Peru', 'Cuenta para usdt', 'Hay que pagar el hotel a esa cuenta', 'Saquen bien la cuenta que ayer faltó', 'La cuenta que se envio sirve para pichincha?', 'manejan cuenta con llave?', 'esta es la cuenta del cliente', 'la cuenta que me diste no sirve', 'Una cuenta banesco']) calla(t);
   const sin = real('me pasas la cuenta', { cuentas: '<html>error</html>' });
   chk(!alCli(sin).length && sin.envios.some(e => e.jid === AVISOS && /no encontré una de Ecuador MAYOR/.test(e.texto)), 'si la hoja falla: al cliente nada, y avisa al equipo', '-> ' + JSON.stringify(sin.envios));
 }
