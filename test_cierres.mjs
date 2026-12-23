@@ -255,7 +255,7 @@ console.log('=== 9) Como quedo conectado ===');
   chk(sale('¿Qué Responder?', 0).join() === 'Sticker A Su Orden', 'salida "gracias" -> Sticker A Su Orden');
   chk(sale('¿Qué Responder?', 1).length === 0, 'salida "callar" -> nada');
   chk(sale('¿Qué Responder?', 2).join() === 'AI Agent', 'todo lo demas (incluido lo inesperado) -> AI Agent');
-  chk(sale('AI Agent').indexOf('Redis Marcar Pregunta') !== -1, 'AI Agent -> Redis Marcar Pregunta (recuerda si pregunto)');
+  chk(sale('Respuesta Final').indexOf('Redis Marcar Pregunta') !== -1, 'Respuesta Final -> Redis Marcar Pregunta (recuerda si pregunto)');
 
   const sw = nodo('¿Qué Responder?');
   const reglas = sw.parameters.rules.values.map(v => v.outputKey + '=' + v.conditions.conditions[0].rightValue);

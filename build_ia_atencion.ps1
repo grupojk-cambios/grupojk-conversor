@@ -2623,6 +2623,9 @@ CUENTAS DEL DIA para pagar/depositar (UNA sola cuenta por pais por dia; usa el c
 REGLAS:
 - MONTO a convertir, cruce entre paises, o dolares/USDT/euros (EsDolar:true): USA la herramienta calculadora_remesas (pais_origen, pais_destino, monto, direccion "directa"/"inversa", modo "{{ $node["Code in JavaScript"].json.modo }}"). NUNCA calcules tu; da el numero que devuelve la herramienta.
 - LLAMA LA HERRAMIENTA SIEMPRE (LA REGLA MAS IMPORTANTE DE TODAS): para dar CUALQUIER cifra (tasa, monto, "recibes X") DEBES llamar calculadora_remesas en ESTE MISMO turno. Si en este turno no llamaste la herramienta, NO puedes escribir ningun numero: en ese caso pregunta lo que falte en vez de inventar.
+- EL ORIGEN Y EL DESTINO SALEN DE LO ULTIMO QUE DIJO EL CLIENTE (23/12): si antes cotizaste desde Ecuador y ahora escribe "200$ EEUU a Venezuela", el origen es EEUU, no Ecuador: es OTRA cotizacion y hay que calcularla de nuevo. "EEUU", "USA" o "Estados Unidos" como origen = pais_origen "Zelle".
+- EFECTIVO VENEZUELA, DE QUIEN ES EL MONTO (regla de Kelvin, 23/12): si el cliente dice un monto en $ hacia efectivo en Venezuela SIN aclarar ("200$ EEUU a Venezuela en efectivo", "100$ para Caracas"), ese monto es lo que debe LLEGAR: usa direccion "inversa" y responde lo que debe enviar (ej. "Para que reciban 200$ en efectivo en Caracas, debes enviar X$ por Zelle."). Usa "directa" SOLO si aclara que es lo que EL envia o tiene ("tengo 200$", "te deposito 200$", "si envio 200$ cuanto llega").
+- EFECTIVO VENEZUELA, SOLO MULTIPLOS DE 10: en efectivo se entregan solo 180, 190, 200, 210... NUNCA digas que llegan 178$ o 205$: da los montos redondos que devuelve la herramienta.
 - LA CONVERSACION NO ES FUENTE DE TASAS: esta PROHIBIDO copiar, repetir o "acordarte" de una tasa o monto que aparezca mas arriba en el historial, aunque lo hayas dicho tu hace un minuto. Las tasas cambian durante el dia y la tarifa del cliente (detal/mayor) pudo haber cambiado entre mensajes: un numero viejo puede estar MAL aunque parezca correcto. Vuelve a llamar la herramienta SIEMPRE, incluso si la pregunta es identica a una anterior, si el cliente solo dice "dame la tasa" / "y ahora?" / "cuanto es?" / "si" / "ok", o si esta citando un mensaje tuyo. Repetir un numero sin recalcular es un ERROR GRAVE.
 - La tarifa vigente AHORA es "{{ $node["Code in JavaScript"].json.modo }}" y ese es el valor exacto que debes pasar en el parametro modo. Ignora cualquier tarifa que se haya usado antes en la conversacion.
 - DECIMALES AL RESPONDER: escribe SIEMPRE las tasas y los montos con 2 decimales, ni uno mas. Los numeros que devuelve la herramienta ya vienen redondeados a 2: copialos TAL CUAL, no les agregues decimales ni los recalcules. Ej: escribe "Tasa: 816.19 Bs", nunca "816.192". (Unica excepcion: si la herramienta te devuelve un numero con mas decimales porque es diminuto, ahi si lo copias completo.) Esto es para que la tasa se vea igual que en la pizarra y en la app.
@@ -2873,6 +2876,26 @@ function compute(paises){
       explicacion += ' ATENCION: el resultado es menos de $0.50 USD ('+resultado.toFixed(2)+' '+d.codigo+'). Probablemente el cliente quiere que LLEGUEN '+montoN+' '+d.codigo+' en '+d.nombre+' (direccion "inversa"): en ese caso debe enviar '+inv.toFixed(2)+' '+o.codigo+' desde '+o.nombre+'. Vuelve a llamar calculadora_remesas con direccion="inversa" si el cliente dio el monto en dolares.';
     }
   }
+  // EFECTIVO VENEZUELA (misma regla que la app, Cotizador.jsx): se entregan solo multiplos de 10, y lo que se cobra sale de lo que debe LLEGAR.
+  // Y un monto en $ sin aclarar es lo que debe llegar (Kelvin, 23/12): si se llamo con "directa", va tambien esa cuenta por si la IA se equivoco.
+  if(!vipAplica && /efectivo venezuela/i.test(d.nombre)){
+    const debe = r => Number(calcularConversionInversa(o,d,r,paises,modoN).toFixed(2));
+    const linea = r => 'para que reciban '+r+' USD en efectivo debe enviar '+debe(r).toFixed(2)+' '+o.codigo+' desde '+o.nombre;
+    if(direccion==='inversa'){
+      if(montoN % 10 !== 0){
+        const abajo = Math.floor(montoN/10)*10, arriba = abajo+10;
+        resultado = debe(arriba);
+        explicacion = 'En efectivo en Venezuela solo se entregan multiplos de 10: '+montoN+' USD NO se puede. Ofrece estas opciones: '+(abajo>0 ? linea(abajo)+'; o ' : '')+linea(arriba)+'.';
+      }
+    } else {
+      let r = Math.max(0, Math.floor(resultado/10)*10);
+      while(debe(r+10) <= montoN + 0.005) r += 10;
+      resultado = r;
+      explicacion = 'En efectivo en Venezuela solo se entregan multiplos de 10. Si '+montoN+' '+o.codigo+' es lo que el cliente ENVIA: '
+        + (r>0 ? 'le alcanza para '+r+' USD ('+linea(r)+'); o ' : 'no alcanza para el minimo; ')+linea(r+10)+'.';
+      if(isCajaDolar(o) && montoN % 10 === 0) explicacion += ' ATENCION: si el cliente NO aclaro que '+montoN+'$ es lo que el envia, ese monto es lo que debe LLEGAR y la respuesta es SOLO esta: '+linea(montoN)+'.';
+    }
+  }
   if(usarVip && !vipAplica){
     explicacion = d.nombre+' no tiene Tasa VIP configurada; se cotiza con tarifa detal normal. ' + explicacion;
   }
@@ -3009,7 +3032,7 @@ return mensajes.map(m => ({ json: { ...base, output: m } }));
 let modo = 'detal', cuentas = [], out = '', jid = '';
 try { const cj = $('Code in JavaScript').first().json || {}; modo = cj.modo || 'detal'; cuentas = Array.isArray(cj.cuentas) ? cj.cuentas : []; } catch(e){}
 if (modo === 'mayor') return [];
-try { out = String($('AI Agent').first().json.output || ''); } catch(e){}
+try { out = String($('Respuesta Final').first().json.output || ''); } catch(e){}
 try { jid = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 if (!out || !jid) return [];
 
@@ -3509,65 +3532,15 @@ $connections = [ordered]@{
       )
     )
   }
-  'AI Agent' = [ordered]@{
-    main = @(
-      ,@(
-        ,[ordered]@{
-          node = 'Separar Respuesta'
-          type = 'main'
-          index = 0
-        }
-        ,[ordered]@{
-          node = 'Detectar Asesor'
-          type = 'main'
-          index = 0
-        }
-        ,[ordered]@{
-          node = 'Detectar Aprobación'
-          type = 'main'
-          index = 0
-        }
-        ,[ordered]@{
-          node = 'Redis Marcar Pregunta'
-          type = 'main'
-          index = 0
-        }
-      )
-    )
-  }
-  'OpenAI Model' = [ordered]@{
-    ai_languageModel = @(
-      ,@(
-        ,[ordered]@{
-          node = 'AI Agent'
-          type = 'ai_languageModel'
-          index = 0
-        }
-      )
-    )
-  }
-  'Memoria de Chat' = [ordered]@{
-    ai_memory = @(
-      ,@(
-        ,[ordered]@{
-          node = 'AI Agent'
-          type = 'ai_memory'
-          index = 0
-        }
-      )
-    )
-  }
-  'Calculadora de Conversion' = [ordered]@{
-    ai_tool = @(
-      ,@(
-        ,[ordered]@{
-          node = 'AI Agent'
-          type = 'ai_tool'
-          index = 0
-        }
-      )
-    )
-  }
+  # La aprobacion no espera a la revision del precio: no depende de lo que contesto la IA.
+  'AI Agent' = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Detectar Aprobación'; type = 'main'; index = 0 }, [ordered]@{ node = 'Revisar Precio'; type = 'main'; index = 0 } ) ) }
+  'Revisar Precio' = [ordered]@{ main = @( ,@( [ordered]@{ node = '¿Precio sin Calcular?'; type = 'main'; index = 0 } ) ) }
+  '¿Precio sin Calcular?' = [ordered]@{ main = @( @( [ordered]@{ node = 'AI Agent Recalcular'; type = 'main'; index = 0 } ), @( [ordered]@{ node = 'Respuesta Final'; type = 'main'; index = 0 } ) ) }
+  'AI Agent Recalcular' = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Respuesta Final'; type = 'main'; index = 0 } ) ) }
+  'Respuesta Final' = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Separar Respuesta'; type = 'main'; index = 0 }, [ordered]@{ node = 'Detectar Asesor'; type = 'main'; index = 0 }, [ordered]@{ node = 'Redis Marcar Pregunta'; type = 'main'; index = 0 } ) ) }
+  'OpenAI Model' = [ordered]@{ ai_languageModel = @( ,@( [ordered]@{ node = 'AI Agent'; type = 'ai_languageModel'; index = 0 }, [ordered]@{ node = 'AI Agent Recalcular'; type = 'ai_languageModel'; index = 0 } ) ) }
+  'Memoria de Chat' = [ordered]@{ ai_memory = @( ,@( [ordered]@{ node = 'AI Agent'; type = 'ai_memory'; index = 0 }, [ordered]@{ node = 'AI Agent Recalcular'; type = 'ai_memory'; index = 0 } ) ) }
+  'Calculadora de Conversion' = [ordered]@{ ai_tool = @( ,@( [ordered]@{ node = 'AI Agent'; type = 'ai_tool'; index = 0 }, [ordered]@{ node = 'AI Agent Recalcular'; type = 'ai_tool'; index = 0 } ) ) }
   'Separar Respuesta' = [ordered]@{
     main = @(
       ,@(
@@ -3635,6 +3608,61 @@ $connections = [ordered]@{
     )
   }
 }
+
+# ===================== NINGUN PRECIO SIN CALCULAR (23/12) =====================
+# A una clienta que cambio de "Ecuador" a "EEUU" la IA le repitio el precio que ya le habia dado, sin llamar a la calculadora, aunque el
+# prompt se lo prohibe. Ahora se comprueba: si la respuesta trae un precio y en ESTE turno no se uso la calculadora, no sale; la IA lo
+# hace otra vez. Si ni asi lo calcula (o falla), al cliente se le dice que un asesor le confirma el precio, y "Detectar Asesor" avisa.
+$agente = $nodes | Where-Object { $_.name -eq 'AI Agent' }
+$agente.parameters.options['returnIntermediateSteps'] = $true
+$precioJs = @'
+// ¿La respuesta trae un precio ("Tasa: 0.87 USD", "recibes 174 USD")? Una cuenta para pagar o la nota del estado no cuentan.
+function traePrecio(out, conEstado){
+  const t = String(out || '').split(/^\s*\*?\s*cuenta\s+autorizada\b/im)[0].replace(/\*/g, '');
+  if (/\btasa(?:\s+[a-záéíóúñ]+){0,4}\s*(?::|\bes\b|\best[aá]\b)\s*(?:en|a|de)?\s*\$?\d/i.test(t)) return true;   // ("Tasa Especial Navideña sin $1 de comisión" no es un precio)
+  if (conEstado) return false;
+  const MONTO = '(?:\\$\\s*\\d[\\d.,]*|\\d[\\d.,]*\\s*(?:\\$|usdt?|eur|euros?|d[oó]lares|bs\\b|bol[ií]vares|ves|cop|pesos|pen|soles|clp|brl|reales|ars|mxn|dop|uyu|pyg|bob))';
+  return new RegExp('\\b(?:recib(?:e|es|en|ir[ií]as?|ir[aá]s?|ir[aá]n)|llegan?|llegar[ií]an?|llegar[aá]n?|deb(?:e|es|er[ií]as?) (?:enviar|pasar|depositar|transferir))\\b[^\\n]{0,60}?' + MONTO, 'i').test(t);
+}
+const calculo = j => !Array.isArray((j || {}).intermediateSteps) || j.intermediateSteps.length > 0;   // sin ese dato no se juzga
+'@
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = $precioJs + @'
+
+const j = $input.first().json || {};
+let conEstado = false;
+try { conEstado = !!$('Revisar Operacion').first().json.notaIA; } catch(e){}
+return [{ json: Object.assign({}, j, { recalcular: traePrecio(j.output, conEstado) && !calculo(j) }) }];
+'@ }
+  type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2180, 700); id = 'e7f8a9b0-0001-4c00-8c00-revisaprec01'; name = 'Revisar Precio'
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ conditions = [ordered]@{ boolean = @( ,[ordered]@{ value1 = '={{ $json.recalcular === true }}'; value2 = $true } ) } }
+  type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2380, 700); id = 'e7f8a9b0-0002-4c00-8c00-preciosinc01'; name = '¿Precio sin Calcular?'
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{
+    promptType = $agente.parameters.promptType
+    options = $agente.parameters.options
+    text = $agente.parameters.text.Substring(0, $agente.parameters.text.LastIndexOf('}}')).TrimEnd() + ' + ''\n\n[AVISO DEL SISTEMA: tu respuesta anterior a este mensaje NO se envio, porque daba un precio sin usar la calculadora. Llama AHORA a calculadora_remesas con el origen, el destino y el monto que dice el cliente en este mensaje (lo que no diga aqui, de lo ultimo que hablaron) y responde con ese resultado. Si falta un dato, preguntalo sin dar numeros. No menciones este aviso.]'' }}'
+  }
+  type = $agente.type; typeVersion = $agente.typeVersion; position = @(2580, 640); id = 'e7f8a9b0-0003-4c00-8c00-recalcular01'; name = 'AI Agent Recalcular'
+  executeOnce = $true; retryOnFail = $true; maxTries = 2; waitBetweenTries = 3000; onError = 'continueRegularOutput'; alwaysOutputData = $true
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = $precioJs + @'
+
+// Lo que de verdad se le contesta al cliente.
+const j = $input.first().json || {};
+const { intermediateSteps, recalcular, ...resto } = j;
+if (recalcular === false) return [{ json: resto }];                      // la primera respuesta estaba bien
+const out = String(j.output || '').trim();
+if (out && !(traePrecio(out, false) && !calculo(j))) return [{ json: resto }];   // la segunda si calculo, o pregunto lo que faltaba
+return [{ json: { output: 'Un asesor te confirma el precio enseguida 🙏' } }];
+'@ }
+  type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2780, 700); id = 'e7f8a9b0-0004-4c00-8c00-respfinal001'; name = 'Respuesta Final'
+}
+if($agente.parameters.text -notmatch '\}\}\s*$'){ throw 'El texto de AI Agent no termina en }}: no puedo armar AI Agent Recalcular.' }
 
 # ===================== HORARIO (habitual y eventual, de horario_jk.js) =====================
 . (Join-Path $PSScriptRoot 'horario_jk.ps1')
