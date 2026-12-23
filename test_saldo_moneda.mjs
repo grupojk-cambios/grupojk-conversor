@@ -19,6 +19,8 @@ V('Pago movil\n0102\n04240000000\nV-12345678\n100$ 105.000 bs', 100, 'pago movil
 V(CTA + '\n100$ 105.000 bs\n' + CTA2 + '\n200$ 210.000 bs', 300, 'dos cuentas: se suman'); V(CTA + '\n100$ 105.000\n' + CTA2 + '\n200$ 210.000\ntotal 300$ 315.000', 300, 'el total no se cuenta dos veces');
 V(CTA + '\n100$ 105.000\n' + CTA2 + '\n100$ 105.000', 200, 'dos cuentas con el mismo monto');
 V(c(''), null, 'sin monto: no se inventa');
+chk(J.dolaresDelPedidoJK('ES00 0000 0000 0000 0000 0000\nPersona\n90 euros', 0.9) === 100, 'Europa: 90 euros / 0.9 = 100');
+chk(J.monedaDelGrupoJK('PANAMÁ') === 'Panamá' && J.monedaDelGrupoJK('EURO') === 'Europa' && J.monedaDelGrupoJK('CUBA') === 'Cuba', 'grupos de Panama, Cuba y Euro');
 V(CTA + '\nPersona Prueba\n9123456\nBs 53,350', 50, 'cedula suelta de 7 cifras y Bs marcado'); V(CTA + '\nPersona Prueba\n9.123.456\nBs 53.350', 50, 'cedula suelta con puntos');
 V(CTA + '\nPersona Prueba\n9123456', null, 'solo la cedula: no es un monto'); V(CTA + '\nPersona Prueba\n1.067.000', 1000, 'un millon redondo sin decir Bs si');
 chk(J.dolaresDelPedidoJK('Yape 900000000\nPersona\n102 soles', 3.4) === 30, 'Peru: 102 soles / 3.4 = 30');

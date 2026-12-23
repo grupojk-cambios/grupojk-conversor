@@ -79,7 +79,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 8 workflows que lo copian:
   `build_debounce_admin`, `build_ia_atencion`, `build_mayor`, `build_mayor_alertas`, `build_mayor_noche`, `build_liberar_noche`,
   `build_apertura_cierre` y `build_avisos_cuentas`, y correr `test_horario.mjs` y `test_horario_eventual.mjs`.
-- **Preguntas en el grupo de avisos:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
+- **Dos grupos de Kelvin (23/12):** en "Notificaciones Clientes" (avisos) el bot solo deja los avisos; las órdenes y preguntas (cuentas, tasas,
+  cotizar, qué monedas hay y cuánto queda) se atienden en "Ordenes Para el BOT de Cambios JK" (`$GRUPO_ORDENES` en `build_v12.ps1`).
+- **Preguntas en el grupo de órdenes:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
   pregunta, en `avisos_es_pregunta.js` (lo copian `build_avisos_cuentas` y `build_v12`: si cambia, se despliegan los dos).
   Por ahí el bot solo LEE Supabase. Prueba: `test_avisos_cuentas.mjs`.
 - **¿Hay moneda? (grupo de avisos -> clientes del mayor):** vive SOLO en `disponibilidad_jk.js`; lo copian `build_avisos_cuentas`,

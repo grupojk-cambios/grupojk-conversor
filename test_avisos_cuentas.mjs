@@ -489,5 +489,47 @@ console.log('=== 6) QUE MONEDA HAY HOY (21/12) ===');
 }
 
 console.log('');
+console.log('=== 8) GRUPO DE ORDENES (23/12) ===');
+{
+  const code = nodo(wfBot, 'Solo Estos Numeros').parameters.jsCode.replace('const CUENTAS_AVISOS = false;', 'const CUENTAS_AVISOS = true;');
+  const ORD = (code.match(/const GRUPO_ORDENES = '([^']+)'/) || [])[1] || '';
+  chk(/^\d{15,20}@g\.us$/.test(ORD) && ORD !== AVISOS, 'el grupo de ordenes tiene su id, y no es el de avisos', ORD);
+  const filtrar = ({ jid = ORD, fromMe = true, id = 'KELVIN01', message, contextInfo = null }) => {
+    const data = { key: { remoteJid: jid, fromMe, id }, pushName: 'Equipo', messageTimestamp: Math.floor(Date.now() / 1000), message };
+    if (contextInfo) data.contextInfo = contextInfo;
+    const items = [{ json: { body: { data } } }], t$ = hacer$({ 'Clientes Detal Permitidos': [], 'Perfiles Detal App': [], 'Redis Leer Pausa': [{}], 'Redis Leer Aviso': [{}],
+      'Grupos Mayor': [{ grupo_jid: ORD, nombre: 'X', tipo: 'cliente', activo: true }], 'Redis Leer Registro': [{}], 'Redis Leer Registro Aviso': [{}], 'Redis Leer Aviso Mayor': [{}] });
+    const $ = n => n === 'Webhook Evolution API' ? { all: () => items, first: () => items[0] } : t$(n);
+    return new Function('$input', '$', code)({ all: () => [{ json: {} }] }, $).map(i => i.json);
+  };
+  const T = t => ({ conversation: t });
+  const h = filtrar({ message: T('hola') });
+  chk(h.length === 1 && h[0].accionPausa === 'cuentas' && h[0].ordenes === true && h[0].jid === ORD && h[0].quien === 'kelvin' && !h[0].mover, 'ordenes: cualquier texto pasa ("hola"), aunque lo carguen en grupos_mayor', JSON.stringify(h));
+  chk(filtrar({ fromMe: false, message: T('cuenta Ecuador') })[0].quien === 'equipo' && filtrar({ message: { audioMessage: { seconds: 3 } } })[0].audio === true, '   ...el equipo tambien, y los audios');
+  chk(filtrar({ message: T('¿y ayer?'), contextInfo: { stanzaId: '3EB0X', quotedMessage: T('algo') } })[0].citado === 'algo', '   ...citando, con lo citado');
+  chk(!filtrar({ id: '3EB0AB', message: T('cuenta Ecuador') }).length && !filtrar({ message: { imageMessage: { caption: '' } } }).length, '   ...lo del bot y las fotos: nada');
+  const m = filtrar({ jid: AVISOS, message: T('hay bs $4000') })[0], q = filtrar({ jid: AVISOS, message: T('¿y ayer?'), contextInfo: { stanzaId: '3EB0X', quotedMessage: T('algo') } })[0];
+  chk(m.mover === true && !m.ordenes && q && !q.mover, 'avisos: una orden sin citar va con mover; una pregunta citando un aviso no', JSON.stringify([m, q]));
+
+  const cE = nodo(wf, 'Entender Pedido').parameters.jsCode, cA = nodo(wf, 'Armar Respuesta').parameters.jsCode, ahora = Date.parse('2026-12-21T16:00:00Z');
+  const ent = async (texto, o) => (await correr(cE, { entrada: Object.assign({ texto, msgId: 'M1', jid: ORD, quien: 'kelvin' }, o), ahora }))[0] || null;
+  const O = { ordenes: true }, A = { mover: true, jid: AVISOS };
+  for (const t of ['hay bs $4000', 'cuenta Ecuador', '¿Cuánto debe Juan Pérez?', 'pizarra mayor']){ const r = await ent(t, A); chk(r && r.pedido === 'preguntar' && /Ordenes Para el BOT/.test(r.pregunta) && r.jid === AVISOS, 'en avisos "' + t + '" -> dice donde va', JSON.stringify(r)); }
+  for (const t of ['¿ya almorzaste?', 'ya le pagué al cliente']){ const r = await ent(t, A); chk(!r, 'en avisos "' + t + '" -> callado', JSON.stringify(r)); }
+  for (const [t, e] of [['cuenta Ecuador', 'cuenta'], ['100$ Ecuador a Colombia', 'cotizar'], ['tasa Colombia mayor', 'tasa_par'], ['¿qué moneda hay?', 'moneda_ver'], ['hola', 'preguntaIA'], ['anota que hoy abrimos tarde', 'preguntaIA'], ['hay bs 4000', 'preguntar']]){ const r = await ent(t, O); chk(r && r.pedido === e && r.ordenes === true, 'en ordenes "' + t + '" -> ' + e, JSON.stringify(r)); }
+  const lista = async (t, esp, falt = '') => { const r = await ent(t, O), v = r && r.pedido === 'moneda' ? r.dicho.map(d => d.id + ':' + d.e + (d.max ? ':' + d.max : '') + (d.suma ? ':suma' : '')).sort().join() : r && r.pedido; chk(v === esp && (r.faltan || []).join() === falt, 'lista "' + t.replace(/\n/g, ' / ') + '"', JSON.stringify(r)); };
+  await lista('Hay:\nColombia $2000\nPerú 1.500$\nChile no\n🇻🇪 Venezuela $4000', 'Chile:no,Colombia:si:2000,Perú:si:1500,Venezuela:si:4000');
+  await lista('Países que hay hoy:\nColombia\nPerú\nPanamá\nCuba', 'Colombia:si,Cuba:si,Panamá:si,Perú:si');
+  await lista('Colombia $2000\nPerú $1000\nMarte $300', 'Colombia:si:2000,Perú:si:1000', 'Marte $300');
+  await lista('hay Colombia, Perú, Chile', 'Chile:si,Colombia:si,Perú:si');
+  await lista('No hay:\nPerú\nChile', 'Chile:no,Perú:no');
+  await lista('Si hay Colombia\nSi hay Perú\nSi hay Chile\nSi hay Argentina\nSi hay Brasil\nSi hay Bolivia\nSi hay Uruguay\nSi hay Paraguay\nSi hay México\nSi hay Europa\nSi hay Zelle', 'Argentina:si,Bolivia:si,Brasil:si,Chile:si,Colombia:si,Europa:si,México:si,Paraguay:si,Perú:si,Uruguay:si,ZELLE:si');
+  chk((await ent('100$ Ecuador a Colombia, Perú', O)).pedido !== 'moneda' && (await ent('Colombia\nPerú', O)).pedido !== 'moneda', 'dos paises sin decir que hay: no es una lista');
+  const r = (await correr(cA, { ahora, tablas: { 'Entender Pedido': [await ent('Hay:\nColombia $2000\nBolivia $500\nPerú\nMarte $3', O)], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [] } }))[0];
+  chk(/Anotado ✅/.test(r.texto) && /hasta 2000\$, y voy restando lo que pasen a COLOMBIA/.test(r.texto) && /hasta 500\$; no le resto/.test(r.texto) && /no lo anoté:\n• Marte \$3/.test(r.texto) && r.jid === ORD, 'anota la lista, dice lo que no entendio y contesta en ordenes', r.texto);
+  const prompt = JSON.stringify(wf.nodes.map(x => x.parameters));
+  chk(/GRUPO DE ORDENES/.test(prompt) && /QUIEN ESCRIBE/.test(prompt), 'la IA sabe que es el grupo de ordenes y quien escribe');
+}
+
 console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
 process.exit(fallos ? 1 : 0);

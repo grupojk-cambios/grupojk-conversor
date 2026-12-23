@@ -6,7 +6,8 @@
 // NO se restan: lo del detal que va a "transferir", lo que publica el propio bot (no queda en esa tabla) ni MONEY Venezuela (es efectivo).
 const GRUPOS_MONEDA_JK = {
   Venezuela: ['venezuela', 'banesco'], BINANCE: ['binance'], ZELLE: ['zelle'], Colombia: ['colombia'], 'Perú': ['peru'], Chile: ['chile'],
-  Argentina: ['argentina'], Brasil: ['brasil'], Paraguay: ['paraguay'], 'México': ['mexico']
+  Argentina: ['argentina'], Brasil: ['brasil'], Paraguay: ['paraguay'], 'México': ['mexico'],
+  'Panamá': ['panama'], Cuba: ['cuba'], Europa: ['euro', 'euros', 'europa']
 };
 const nombreGrupoJK = s => llanoMonedaJK(s).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const monedaDelGrupoJK = nombre => Object.keys(GRUPOS_MONEDA_JK).find(id => GRUPOS_MONEDA_JK[id].includes(nombreGrupoJK(nombre))) || '';
@@ -42,7 +43,7 @@ function dolaresDelPedidoJK(texto, tasa){
     const v = numeroJK(x[0]), antes = s.slice(Math.max(0, x.index - 12), x.index), desp = s.slice(x.index + x[0].length, x.index + x[0].length + 14);
     if (!(v > 0) || /^%/.test(desp) || /[a-z]$/.test(antes.replace(/(?:bs|usd|x)$/, ''))) continue;
     nums.push({ v, usd: /\$[ \t]*$/.test(antes) || /^[ \t]*(?:\$(?!(?: |\t)*\d)|usd|usdt|dolar|x?[ \t]*rst)/.test(desp),
-      bs: /(?:^|[^a-z])bs\.?s?[ \t]*[:.]?[ \t]*$/.test(antes) || /^[ \t.]*(?:bs|bolivares|soles|pesos|cop|clp|ars|brl|reales|pen|mxn|pyg|guaranies)(?=[^a-z]|$)(?!(?: |\t|\.|:)*\d)/.test(desp),
+      bs: /(?:^|[^a-z])bs\.?s?[ \t]*[:.]?[ \t]*$/.test(antes) || /^[ \t.]*(?:bs|bolivares|soles|pesos|cop|clp|ars|brl|reales|pen|mxn|pyg|guaranies|euros?|eur|€)(?=[^a-z]|$)(?!(?: |\t|\.|:)*\d)/.test(desp),
       tasa: /(?:tasa|@)[ \t]*:?[ \t]*$/.test(antes), monto: /\bmonto[ \t]*:?[ \t]*\$?[ \t]*$/.test(antes) });
   }
   const r2 = v => Math.round(v * 100) / 100;
@@ -143,5 +144,5 @@ function avisoAgotadaJK(m, filas, csv, fila){
   if (antes.usado >= m[id].max || total.usado < m[id].max) return '';
   const corto = { Venezuela: 'bs', BINANCE: 'usdt', ZELLE: 'zelle' }[id] || llanoMonedaJK(id);
   return '🔻 Según mi cuenta ya se agotó: ' + nombreMonedaJK(id) + '.\nAnotaron ' + m[id].max + '$ y van ' + total.usado + '$ en ' + total.pedidos + (total.pedidos === 1 ? ' pedido' : ' pedidos')
-    + ' (' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ').\nYa no les digo a los clientes que sí hay.\n• Si queda más, escribe *hay ' + corto + ' hasta 2000* (lo que quede), o *entraron 2000$ de ' + corto + '* para sumarle.\n• Si no, escribe *ya no hay ' + corto + '*.';
+    + ' (' + GRUPOS_MONEDA_JK[id].map(x => x.toUpperCase()).join(' y ') + ').\nYa no les digo a los clientes que sí hay.\n• Si queda más, escribe en *Ordenes Para el BOT*: *hay ' + corto + ' hasta 2000* (lo que quede), o *entraron 2000$ de ' + corto + '* para sumarle.\n• Si no, escribe *ya no hay ' + corto + '*.';
 }

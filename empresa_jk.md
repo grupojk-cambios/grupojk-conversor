@@ -6,5 +6,5 @@
 - Un pedido de detal está completo con la foto del depósito y los datos de la cuenta que recibe. Fuera de horario se recibe igual y se publica al abrir.
 - En un chat, "bot off" calla al bot 12 horas y "bot on" lo vuelve a encender.
 - Los cobradores marcan un RST como cobrado con una reacción; la ❌ quiere decir que no se cobró. Con "corte hasta aquí" el bot les dice cuánto cobraron, y Kelvin o la operadora citan ese corte con "recibido" y el monto cuando entregan el efectivo.
-- En el grupo de avisos el bot también pasa: "cuenta Ecuador", "tasa Colombia mayor", "pizarra detal", "100$ Ecuador a Colombia" y "horario".
-- De dónde saca el bot lo que contesta en el grupo de avisos: de los DOS sitios. Los pedidos, RST, cobradores, cortes, entregas y el saldo "según el bot" salen de lo que el bot anotó en los grupos de WhatsApp. Las ganancias, ventas, gastos, nómina, deudas y cuentas salen del sistema contable. Solo lee: no cambia nada.
+- Hay dos grupos: en el de avisos el bot solo deja los avisos; las órdenes y preguntas se escriben en el grupo "Ordenes Para el BOT de Cambios JK". Ahí el bot también pasa: "cuenta Ecuador", "tasa Colombia mayor", "pizarra detal", "100$ Ecuador a Colombia" y "horario".
+- De dónde saca el bot lo que contesta en el grupo de órdenes: de los DOS sitios. Los pedidos, RST, cobradores, cortes, entregas y el saldo "según el bot" salen de lo que el bot anotó en los grupos de WhatsApp. Las ganancias, ventas, gastos, nómina, deudas y cuentas salen del sistema contable. Solo lee: no cambia nada.

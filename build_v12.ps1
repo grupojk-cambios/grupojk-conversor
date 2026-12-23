@@ -104,6 +104,9 @@ $SEGUNDOS_ESPERA_OPERACION = 100
 $MINUTOS_PAUSA = 60
 $HORAS_PAUSA_MANUAL = 12
 $GRUPO_AVISOS = '120363413942097019@g.us'   # grupo "Notificaciones Clientes"
+# (23/12, Kelvin) Grupo "Ordenes Para el BOT de Cambios JK": aqui se le pide todo al bot (cuentas, tasas, cotizar, que monedas hay). El de
+# avisos queda solo para los avisos (y para citarlos: ensenarle, aprobar clientes, "forzar").
+$GRUPO_ORDENES = '120363415347753453@g.us'
 
 # Grupo donde las operadoras reciben el comprobante y la cuenta del cliente, hacen la
 # transferencia y responden con la foto del envio. Estaba escrito a mano en dos nodos.
@@ -1462,6 +1465,7 @@ const MINUTOS_ENTRE_AVISOS = __MINUTOS_ENTRE_AVISOS__;
 const PALABRAS_AVISO = __PALABRAS_AVISO__;
 const REGISTRO_NUEVOS = __REGISTRO_NUEVOS__;
 const GRUPO_AVISOS_REG = '__GRUPO_AVISOS_REG__';
+const GRUPO_ORDENES = '__GRUPO_ORDENES__';
 const APRENDER_AVISOS = __APRENDER_AVISOS__;
 const CUENTAS_AVISOS = __CUENTAS_AVISOS__;
 
@@ -1652,6 +1656,16 @@ if (APRENDER_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && llave.fromMe === t
 // ahi mismo con los datos de la hoja. Aqui solo se filtra lo obvio (un texto corto con "cuenta" o "tasa", o un audio): el workflow
 // decide si de verdad es un pedido y, si no, se calla. Citando algo es otra cosa (aprender, arriba; la entrega, abajo).
 // Lo que manda el propio bot (id 3EB0) nunca: se contestaria a si mismo.
+// (23/12, Kelvin) Lo de arriba ahora se atiende en el grupo de ORDENES: ahi todo texto o audio (menos lo del bot) es para el bot, y nada mas
+// de este nodo le toca. En AVISOS solo se contesta una pregunta que CITA un aviso; una orden sin citar va con mover = true y el workflow
+// contesta donde se escribe ahora.
+if (esGrupo && jid === GRUPO_ORDENES){
+  const mO = dat.message || {}, ctxO = dat.contextInfo || (mO.extendedTextMessage && mO.extendedTextMessage.contextInfo) || (mO.audioMessage && mO.audioMessage.contextInfo) || {};
+  if (!CUENTAS_AVISOS || loEscribioElBot || (!texto && !mO.audioMessage)) return [];
+  let citadoO = '';
+  try { const qO = ctxO.quotedMessage || {}; citadoO = String(qO.conversation || (qO.extendedTextMessage || {}).text || (qO.imageMessage || {}).caption || ''); } catch(e){}
+  return [{ json: { accionPausa: 'cuentas', ordenes: true, texto: texto.slice(0, 1000), citado: citadoO.slice(0, 600), audio: !texto, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
+}
 if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   const mC = dat.message || {};
   const ctxC = dat.contextInfo || (mC.extendedTextMessage && mC.extendedTextMessage.contextInfo) || (mC.audioMessage && mC.audioMessage.contextInfo) || {};
@@ -1671,7 +1685,7 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   // (21/12) "hay usdt", "no hay bs", "usdt listo por hoy": el equipo dice que moneda hay (disponibilidad_jk.js)
 __DISPONIBILIDAD__
   const dichoC = !ctxC.stanzaId && !!texto && (!!dichoDisponibilidad(texto) || !!dichoCuentaHoy(texto));   // (22/12) o "hoy pasa la internacional de Dario" (cuenta_hoy_jk.js)
-  if ((!ctxC.stanzaId && pideC) || preguntaC || dichoC) return [{ json: { accionPausa: 'cuentas', texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
+  if ((!ctxC.stanzaId && pideC) || preguntaC || dichoC) return [{ json: { accionPausa: 'cuentas', mover: !ctxC.stanzaId, texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
 }
 
 // ===== LA OPERADORA DEVUELVE EL COMPROBANTE DEL ENVIO =====
@@ -1938,13 +1952,13 @@ $soloEstosCode = $soloEstosCode.Replace('__HORAS_PAUSA_MANUAL__', [string]$HORAS
 $soloEstosCode = $soloEstosCode.Replace('__MINUTOS_ENTRE_AVISOS__', [string]$MINUTOS_ENTRE_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS)
 $soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
-$soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS)
+$soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS).Replace('__GRUPO_ORDENES__', $GRUPO_ORDENES)
 $soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
 $esPreguntaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'avisos_es_pregunta.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd()
 $soloEstosCode = $soloEstosCode.Replace('__ES_PREGUNTA__', $esPreguntaJs)
 $soloEstosCode = $soloEstosCode.Replace('__DISPONIBILIDAD__', [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'disponibilidad_jk.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd() + "`n" + [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cuenta_hoy_jk.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd())
 $soloEstosCode = $soloEstosCode.Replace('__CUENTAS_AVISOS__', $(if ($CUENTAS_ACTIVO) { 'true' } else { 'false' }))
-$GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
+$GRUPOS_DEL_DETAL_JS = '[' + ((@($GRUPO_OPERACIONES, $GRUPO_AVISOS, $GRUPO_ORDENES) | ForEach-Object { "'" + $_ + "'" }) -join ',') + ']'
 $soloEstosCode = $soloEstosCode.Replace('__GRUPOS_DEL_DETAL__', $GRUPOS_DEL_DETAL_JS)
 # .Replace() literal, NO -replace: el codigo de arriba trae $ y llaves que -replace
 # interpretaria como grupos con nombre.

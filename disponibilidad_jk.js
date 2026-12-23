@@ -17,7 +17,14 @@ const MONEDAS_JK = [
   ['Uruguay', 'pesos uruguayos', 'uruguay|pesos uruguayos'],
   ['Paraguay', 'guaraníes', 'paraguay|guaranies'],
   ['México', 'pesos mexicanos', 'mexico|mxn|pesos mex(?:icanos)?'],
-  ['Europa', 'euros', 'europa|euros?|espana']
+  ['Europa', 'euros', 'europa|euros?|espana'],
+  ['Panamá', 'Panamá', 'panama'],
+  ['Cuba', 'pesos cubanos', 'cuba|pesos cubanos'],
+  ['Costa Rica', 'colones', 'costa rica|colones'],
+  ['Nicaragua', 'córdobas', 'nicaragua|cordobas'],
+  ['Honduras', 'lempiras', 'honduras|lempiras'],
+  ['Guatemala', 'quetzales', 'guatemala|quetzales'],
+  ['Dominicana', 'pesos dominicanos', 'republica dominicana|dominicana|pesos dominicanos']
 ];
 const nombreMonedaJK = id => (MONEDAS_JK.find(m => m[0] === id) || [id, id])[1];
 const llanoMonedaJK = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -71,6 +78,35 @@ function dichoDisponibilidad(texto){
   }
   if (duda) return { duda };
   return Object.keys(out).map(k => out[k]);
+}
+// Una LISTA de paises en el grupo de ordenes (Kelvin, 23/12: "aqui le voy a pasar que paises hay, y que saldo en cada pais"), un pais por
+// renglon o separados por comas: "Hay: / Colombia $2000 / Peru / Chile no". El renglon sin "hay" hereda el del titulo o el de arriba; sin
+// nada, vale solo si trae monto en $ o "si"/"no". { dicho, faltan } (faltan = los renglones que no se entendieron) o null si no es una lista.
+function listaMonedasJK(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo)) return null;
+  const partes = crudo.replace(/^([^\n:]{2,40}):\s*/, '$1\n').split(/\n+|,\s+/).map(x => x.trim()).filter(x => /[a-z]/i.test(x));
+  const out = {}, faltan = [];
+  let verbo = '';
+  partes.forEach((p, i) => {
+    const l = llanoMonedaJK(p).replace(/[^a-z0-9$]+/g, ' ').trim();
+    if (!monedasEnJK(p).length){
+      if (i === 0 && /^(?:(?:hola|bot|hoy|ahorita|si|no|hay|tenemos|saldos?|paises|monedas|disponibles?|que|de|del|por|en|cada|pais|dia|lista|los|las|estos|estas)(?:\s+|$))+$/.test(l)){ verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay '; return; }
+      faltan.push(p); return;
+    }
+    let d = dichoDisponibilidad(p);
+    if (!d && !/\b(?:si|no|hay|ya)\b/.test(l) && (verbo || /\$|\b(?:usd|dolares)\b/.test(l))) d = dichoDisponibilidad((verbo || 'hay ') + p);
+    if (!d || d.duda){ faltan.push(p); return; }
+    for (const x of d) out[x.id] = x;
+    if (/\bhay\b/.test(l)) verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay ';
+  });
+  const dicho = Object.keys(out).map(k => out[k]);
+  return partes.length >= 2 && dicho.length >= 2 && dicho.length >= faltan.length ? { dicho, faltan } : null;
+}
+// "hay bs 4000", sin decir si son $: true si con el $ se entenderia (se le pregunta en vez de callarse).
+function faltaDolarJK(texto){
+  if (dichoDisponibilidad(texto) || /\$/.test(String(texto || ''))) return false;
+  return !!dichoDisponibilidad(String(texto || '').replace(/(\d[\d.,]*\d|\d)/, '$1\$'));
 }
 // Lo que pregunta un cliente: { ids, monto } o null. Una charla con "hay" o "tienes" y otra cosa encima no es esto.
 function preguntaDisponibilidad(texto){
