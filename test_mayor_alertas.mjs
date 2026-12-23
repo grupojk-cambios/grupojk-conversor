@@ -180,6 +180,12 @@ console.log('=== 3) UN RST PEGADO A MANO EN EL GRUPO DE SU BANCO QUEDA ANOTADO =
   chk(g.length === 1 && /^COBROS 140\$/.test(g[0].resumen), '"23 de Julio / $140 / Gladis": cobro de 140$ (no 23)', '-> ' + JSON.stringify(g[0] && g[0].resumen));
   g = vigilar(COB, ['60', 'Ingreso kelvin'].join(SALTO));
   chk(g.length === 1 && /^COBROS 60\$/.test(g[0].resumen), '"60 / Ingreso kelvin": cobro de 60$ (como antes)');
+  // (Kelvin, 23/12) el monto SIN "$" que no va al principio: "Internacional / 500 / Dario" con ✅ no sumaba en el corte
+  for (const [txtS, espera] of [['Internacional\n\n500\nPrueba', 500], ['Internacional 500 Prueba', 500], ['RCT 1.250,50 Prueba', 1250.5], ['Prueba\n-20\nparqueo', -20], ['23 de julio 300 Prueba', 300], ['Pichincha\n1,200\nPrueba', 1200],
+    ['Internacional\n500\n300', null], ['Pichincha cuenta 1552 Prueba', null], ['Pichincha a las 5', null], ['Llego a las 5 con Prueba', null], ['Somos 3 aqui', null], ['Internacional Prueba', null], ['Pichincha 3 rst Prueba', null], ['Guayaquil 200 y 300', null]]){
+    g = vigilar(COB, txtS);
+    chk(espera === null ? !g.length : (g.length === 1 && g[0].resumen.startsWith('COBROS ' + espera + '$ (') && !g[0].cobro), JSON.stringify(txtS) + ' -> ' + (espera === null ? 'no se anota' : espera + '$, y espera su ✅'), '-> ' + JSON.stringify(g[0] && g[0].resumen));
+  }
   // (Kelvin, 17/12) COBROS ANOTADOS A MANO en el grupo de un BANCO, sin numero de RST: cuentan con ✅, como en COBROS
   const BOLE = { tipo: 'destino', nombre: 'BOLIVARES EFECTIVO', grupo_jid: '120363000000000991@g.us', operadora_whatsapp: '593990000003' };
   let m = vigilar(BOLE, ['Guayaquil', '', '$500', 'Persona Prueba'].join(SALTO));

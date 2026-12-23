@@ -4515,10 +4515,22 @@ if (!regs.length && /\bcobros\b/.test(gNomV)){
   // "11" y en la 2da linea "GASTO"). Despues del numero: nada, "$", "/", un salto de linea o la palabra "gasto" ("23 de Julio" no es un monto).
   const mIni = txtN.match(/^\s*[-–−]?\s*\$?\s*(\d[\d.,]*)(?=\s*(?:\$|\/|-|\n|$|gastos?\b))/i);
   const mSuelto = esEntrega ? txtN.match(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)(?![\d.,])/) : null;
+  // (Kelvin, 23/12) "Internacional / 500 / Dario" con su ✅ (un RCT): el monto SIN "$" y sin estar al principio no se anotaba y el corte dio 500$
+  // menos. Vale el numero que va solo en su renglon, o en la misma linea si el mensaje nombra un banco o dice RCT. Si hay dos, no se adivina.
+  const montoSinSigno = () => {
+    const NUM = '\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?';
+    const solos = txtN.split('\n').map(l => l.match(new RegExp('^\\s*[-–−]?\\s*(' + NUM + ')\\s*[✅✔☑👍💵❌✖\\uFE0F]*\\s*$', 'u'))).filter(Boolean);
+    if (solos.length) return solos.length === 1 ? solos[0][1] : '';
+    if (!/\b(rct|pichincha|guayaquil|produbanco|pacifico|jep|bolivariano|solidario|austro|internacional|machala|loja|mutualista|azuayo|23 de julio)\b/.test(tnN)) return '';
+    const en = tnN.replace(/\b23 de julio\b/g, ' ').replace(/\b(?:codigo|clave|cod|ref|referencia|cedula|ci|cuenta|cta|rst|a las?)\b[\s.:#]*\d[\d.,:]*/g, ' ').replace(/\d+[:\/]\d+/g, ' ').replace(/\b\d+\s*(?:rst|retiros?|cobros?|min\w*|horas?|dias?|am|pm)\b/g, ' ')
+      .match(new RegExp('(?<![\\d.,a-z])(?:' + NUM + ')(?![\\d.,]*[\\da-z%])', 'g')) || [];
+    return en.length === 1 ? en[0] : '';
+  };
   if (mK) mVal = parseFloat(mK[1].replace(',', '.')) * 1000;
   else if (mUsd) mVal = aNumCobro(mUsd[1] || mUsd[2]);
   else if (mIni) mVal = aNumCobro(mIni[1]);
   else if (mSuelto) mVal = aNumCobro(mSuelto[1]);
+  else mVal = aNumCobro(montoSinSigno());
   if (!(mVal > 0 && mVal <= 100000)) return [];      // mas de 100.000$ no es un monto (20/12)
   // GASTO (Kelvin, 03/12: "en gastos que reste los gastos"): "-11$ / Monedas carro y Parqueo" (con el signo menos) o que dice "gasto".
   // ENTREGA (Kelvin, 16/12: "Entrega a marcelo 11770"): tambien va en negativo para restar en COBROS, pero marcada como "COBROS ENTREGA"
