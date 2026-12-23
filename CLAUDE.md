@@ -91,6 +91,8 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   `build_avisos_cuentas` y `build_v12`). La aplica el bloque "CUENTAS con ROTACION DIARIA" de `build_ia_atencion.ps1`, que copian también
   `build_mayor` y `build_avisos_cuentas`: si cambia el bloque, se despliegan los tres. Va en la misma clave de Redis que las monedas
   (`monedasJK`). Prueba: `test_cuenta_hoy.mjs`.
+- **Cuenta de Ecuador de hoy a mano:** "Poner la cuenta de Ecuador de hoy" (`build_poner_cuenta_hoy.ps1`) copia el bloque
+  "CUENTAS con ROTACION DIARIA" de `build_ia_atencion.ps1`: si cambia, se construye y despliega también. Prueba: `test_poner_cuenta_hoy.mjs`.
 - **Alarma de saldo de OpenAI (Telegram, cuando queda $1):** la lógica vive SOLO en `saldo_openai.js` (la copia `build_saldo_openai`). El saldo
   es lo que Kelvin anota en el formulario menos lo gastado (OpenAI no deja consultarlo). La Admin key va solo en n8n. Prueba: `test_saldo_openai.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.
