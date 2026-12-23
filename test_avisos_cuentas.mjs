@@ -536,7 +536,21 @@ console.log('=== 8) GRUPO DE ORDENES (23/12) ===');
   await sigue('perdón, al detal', 'ecuador>colombia,detal,50,'); await sigue('mejor 200$ al mayor', 'ecuador>colombia,mayor,200,'); await sigue('y para que lleguen 200000?', 'ecuador>colombia,,200000,inv');
   for (const t of ['el mayor me escribió', '¿Cuánto vendió el mayor?', 'ganancia del mayor', 'gracias', 'ok']) await sigue(t, 'preguntaIA');
   await sigue('¿y al mayor?', 'preguntaIA', 'Ganancia del detal: 100$');
+  // (23/12) que cuenta va hoy: la da la hoja, nunca la IA
+  const cta = async (t, esp, previo = '', citado = '') => { const memoria = {}; if (previo) await correr(cE, { entrada: { texto: previo, msgId: 'M0', jid: ORD, ordenes: true }, ahora, memoria });
+    const j = ((await correr(cE, { entrada: { texto: t, citado, msgId: 'M1', jid: ORD, ordenes: true }, ahora: ahora + 60000, memoria }))[0] || {});
+    const v = j.pedido === 'cuenta' ? [j.paises.join('>'), j.modo, j.explica ? 'explica' : ''].join() : j.pedido; chk(v === esp, (previo ? 'tras "' + previo + '", ' : '') + '"' + t + '" -> ' + esp, JSON.stringify(j)); return j; };
+  await cta('Que cuenta se usará hoy en ecuador al mayor', 'ecuador,mayor,'); await cta('cual es la cuenta de hoy de Perú', 'peru,,'); await cta('que cuenta le paso a los clientes hoy en Ecuador', 'ecuador,,');
+  for (const t of ['¿cuánto hay en la cuenta de Ecuador?', 'saldo de la cuenta pichincha', 'la cuenta de Ecuador esta mala']) await cta(t, 'preguntaIA');
+  await cta('que cuenta va mañana en Ecuador', 'preguntar'); await cta('qué cuenta toca hoy?', 'preguntar');
+  const CTA = 'cuenta Ecuador mayor';
+  for (const t of ['Esa era ayer 22/12 no? Hoy toca otra', 'no es esa']){ await cta(t, 'ecuador,mayor,explica', CTA); await cta(t, 'ecuador,mayor,explica', CTA, '*CUENTA AUTORIZADA*'); }
+  await cta('pero al detal', 'ecuador,detal,', CTA); await cta('y la de Perú', 'peru,mayor,', CTA); await cta('100$ Ecuador a Colombia', 'cotizar', CTA); await cta('ganancia de ayer', 'preguntaIA', CTA);
+  await cta('hoy pasa la internacional de Prueba', 'cuenta_hoy', CTA, '*CUENTA AUTORIZADA*');
+  const ex = await correr(cA, { ahora, tablas: { 'Entender Pedido': [{ pedido: 'cuenta', paises: ['ecuador'], modo: 'mayor', explica: true, jid: ORD, msgId: 'M1' }], 'Consultar Tasas': [{ data: CSV_T }], 'Consultar Cuentas': [{ data: CSV_C }], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [] } });
+  chk(ex.length === 2 && /turno de la hoja/.test(ex[1].texto) && ex.every(x => x.jid === ORD), 'reclama la cuenta: la vuelve a dar y dice por que es esa', JSON.stringify(ex));
   const prompt = JSON.stringify(wf.nodes.map(x => x.parameters));
+  chk(/NUNCA son un dato ni una respuesta/.test(prompt) && !/hoy pasa la internacional de Dar[^"]*tasa Colombia mayor/.test(prompt), 'los ejemplos de la IA no traen un titular real');
   chk(/GRUPO DE ORDENES/.test(prompt) && /QUIEN ESCRIBE/.test(prompt), 'la IA sabe que es el grupo de ordenes y quien escribe');
 }
 
