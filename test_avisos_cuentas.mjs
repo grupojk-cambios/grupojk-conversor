@@ -527,6 +527,15 @@ console.log('=== 8) GRUPO DE ORDENES (23/12) ===');
   chk((await ent('100$ Ecuador a Colombia, Perú', O)).pedido !== 'moneda' && (await ent('Colombia\nPerú', O)).pedido !== 'moneda', 'dos paises sin decir que hay: no es una lista');
   const r = (await correr(cA, { ahora, tablas: { 'Entender Pedido': [await ent('Hay:\nColombia $2000\nBolivia $500\nPerú\nMarte $3', O)], 'Redis Leer Monedas': [{ monedas: null }], 'Pedidos de Moneda': [] } }))[0];
   chk(/Anotado ✅/.test(r.texto) && /hasta 2000\$, y voy restando lo que pasen a COLOMBIA/.test(r.texto) && /hasta 500\$; no le resto/.test(r.texto) && /no lo anoté:\n• Marte \$3/.test(r.texto) && r.jid === ORD, 'anota la lista, dice lo que no entendio y contesta en ordenes', r.texto);
+  // (23/12) corregir la cotizacion anterior sin repetirla, tambien citandola
+  const sigue = async (t, esp, citado = '') => { const memoria = {}; await correr(cE, { entrada: { texto: 'Cuanto de ecuador a Colombia $50', msgId: 'M0', jid: ORD, quien: 'kelvin', ordenes: true }, ahora, memoria });
+    const j = ((await correr(cE, { entrada: { texto: t, citado, msgId: 'M1', jid: ORD, quien: 'kelvin', ordenes: true }, ahora: ahora + 60000, memoria }))[0] || {});
+    const v = j.pedido === 'cotizar' ? [j.paises.join('>'), j.modo, j.monto, j.inversa ? 'inv' : ''].join() : j.pedido; chk(v === esp, 'tras cotizar, "' + t + '"' + (citado ? ' (citando)' : '') + ' -> ' + esp, JSON.stringify(j)); };
+  const COT = '💱 *Ecuador ➔ Colombia* (DETAL)';
+  for (const t of ['A pero es al mayor', 'no, es al mayor', '¿y al mayor?', 'y en mayor cuánto es?']){ await sigue(t, 'ecuador>colombia,mayor,50,'); await sigue(t, 'ecuador>colombia,mayor,50,', COT); }
+  await sigue('perdón, al detal', 'ecuador>colombia,detal,50,'); await sigue('mejor 200$ al mayor', 'ecuador>colombia,mayor,200,'); await sigue('y para que lleguen 200000?', 'ecuador>colombia,,200000,inv');
+  for (const t of ['el mayor me escribió', '¿Cuánto vendió el mayor?', 'ganancia del mayor', 'gracias', 'ok']) await sigue(t, 'preguntaIA');
+  await sigue('¿y al mayor?', 'preguntaIA', 'Ganancia del detal: 100$');
   const prompt = JSON.stringify(wf.nodes.map(x => x.parameters));
   chk(/GRUPO DE ORDENES/.test(prompt) && /QUIEN ESCRIBE/.test(prompt), 'la IA sabe que es el grupo de ordenes y quien escribe');
 }

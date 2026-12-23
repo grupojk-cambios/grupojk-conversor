@@ -270,7 +270,11 @@ if (hayPizarra){
 }
 
 // 3) SEGUIMIENTO DE CONTEXTO (ultimos 10 min)
-const esSoloSeguimiento = !!ctxPrev && sobra.length === 0 && !hayTasa && !hayIntencionCotizar && (paises.length > 0 || monto !== null || !!modo);
+// (23/12, Kelvin) "A pero es al mayor" despues de una cotizacion en detal: en el grupo de ordenes esas muletillas no estorban, y pedir otra
+// cuenta sin decir paises ("y para que lleguen 200000?") sigue con los de la anterior.
+const MULETILLAS = e.ordenes === true ? ['pero', 'ah', 'eh', 'no', 'perdon', 'digo', 'mejor', 'era', 'entonces', 'osea', 'sea', 'disculpa'] : [];
+const sigueCotizando = e.ordenes === true && !paises.length && !!ctxPrev && (ctxPrev.paises || []).length > 0;
+const esSoloSeguimiento = !!ctxPrev && sobra.every(w => MULETILLAS.indexOf(w) !== -1) && !hayTasa && (!hayIntencionCotizar || sigueCotizando) && (paises.length > 0 || monto !== null || !!modo);
 if (esSoloSeguimiento){
   if (ctxPrev.esperando === 'pizarra' && (modo === 'mayor' || modo === 'detal' || modo === 'ambos')){
     memoria.ctxAvisos = null;
@@ -358,6 +362,12 @@ if (!citadoP){
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
 }
 if (preguntaP && pideHorario(texto)) return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: respuestaHorario(texto, ahora) }) }];
+// ...y tambien si lo dicen CITANDO esa cotizacion (una pregunta que cita otra cosa va a la IA, como siempre)
+if (e.ordenes === true && ctxPrev && (!citadoP || /➔/.test(citadoP))){
+  const antesS = memoria.ctxAvisos, sig = pedidoDeDatos();
+  if (sig.length && (sig[0].json.pedido === 'cotizar' || sig[0].json.pedido === 'tasa_par')) return sig;
+  memoria.ctxAvisos = antesS;
+}
 const tP = palabrasP(texto), pideTasaP = /\b(?:tasas?|pizarra|cotiz\w*)\b/.test(tP);
 if (preguntaP && (citadoP || (esDelNegocio(texto) && !pideTasaP))) return alaIA();
 const ctxAntes = memoria.ctxAvisos;
