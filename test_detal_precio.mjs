@@ -18,14 +18,17 @@ for (const t of ['¿Desde dónde envías y cuánto? Así te cotizo exacto.', 'S�
   '🎄 Ahora está activa la Tasa Especial Navideña sin $1 de comisión 👍', 'La VIP es una tasa preferencial con una comisión fija de $1', 'Por ahora no estamos recibiendo desde Chile, solo enviamos hacia allá 🙏 ¿Desde qué otro país puede enviar?',
   'Te paso la cuenta de Ecuador 👇\n*CUENTA AUTORIZADA USD*\n_Válida solo hoy, miércoles 23 de diciembre_\n000-111\nrecibe 100$', '[SILENCIO]', '']) chk(rec(t) === false, '"' + t.slice(0, 60).replace(/\n/g, ' / ') + '"');
 chk(rec('Recibí 100$ y la cuenta que recibe 120$ no cuadra', [], '\n\n[ESTADO DE LA OPERACION: x]') === false, 'con la nota de la operacion, los montos son de esa nota');
-chk(correr('Revisar Precio', { output: 'Tasa: 0.87 USD' }).recalcular === false, 'si n8n no dice si se uso la calculadora, no se frena nada');
+// Asi llega de verdad desde n8n cuando la IA no uso la calculadora: sin intermediateSteps (24/12)
+chk(correr('Revisar Precio', { output: 'Para que lleguen 200 USD en efectivo a Caracas debes enviar 229.89 USD por Zelle. Tasa: 0.87 USD' }).recalcular === true, 'sin el dato de la calculadora: no calculo, se rehace');
+chk(correr('Revisar Precio', { output: '¿Cuánto vas a enviar?' }).recalcular === false, 'sin el dato y sin precio: sale igual');
 
 console.log('=== lo que le llega al cliente ===');
 const fin = j => correr('Respuesta Final', j);
 chk(JSON.stringify(fin({ output: 'Hola 👋', intermediateSteps: [], recalcular: false, sessionId: 'x' })) === '{"output":"Hola 👋","sessionId":"x"}', 'primera respuesta buena: pasa igual');
 chk(fin({ output: 'Recibe 178 USD. Tasa: 0.89 USD', intermediateSteps: PASO }).output === 'Recibe 178 USD. Tasa: 0.89 USD', 'la segunda si calculo: sale esa');
+chk(fin({ output: '¿Desde qué país envías?' }).output === '¿Desde qué país envías?', 'la segunda pregunta sin traer el dato: sale esa');
 chk(fin({ output: '¿Desde qué país envías?', intermediateSteps: [] }).output === '¿Desde qué país envías?', 'la segunda pregunta lo que falta: sale esa');
-for (const [t, j] of [['otra vez sin calcular', { output: 'Tasa: 0.87 USD', intermediateSteps: [] }], ['fallo la IA', { error: 'x' }]]){
+for (const [t, j] of [['otra vez sin calcular', { output: 'Tasa: 0.87 USD', intermediateSteps: [] }], ['otra vez sin calcular (sin el dato)', { output: 'Tasa: 0.87 USD' }], ['fallo la IA', { error: 'x' }]]){
   const o = fin(j).output; chk(/asesor/.test(o) && !/\d/.test(o), t + ': un asesor le confirma (sin numeros)', o);
 }
 console.log('=== efectivo Venezuela: lo que debe llegar, en multiplos de 10 ===');

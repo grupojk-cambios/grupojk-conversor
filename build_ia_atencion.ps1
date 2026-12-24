@@ -3691,7 +3691,8 @@ function traePrecio(out, conEstado){
   const MONTO = '(?:\\$\\s*\\d[\\d.,]*|\\d[\\d.,]*\\s*(?:\\$|usdt?|eur|euros?|d[oó]lares|bs\\b|bol[ií]vares|ves|cop|pesos|pen|soles|clp|brl|reales|ars|mxn|dop|uyu|pyg|bob))';
   return new RegExp('\\b(?:recib(?:e|es|en|ir[ií]as?|ir[aá]s?|ir[aá]n)|llegan?|llegar[ií]an?|llegar[aá]n?|deb(?:e|es|er[ií]as?) (?:enviar|pasar|depositar|transferir))\\b[^\\n]{0,60}?' + MONTO, 'i').test(t);
 }
-const calculo = j => !Array.isArray((j || {}).intermediateSteps) || j.intermediateSteps.length > 0;   // sin ese dato no se juzga
+// Cuando la IA no usa la calculadora, n8n no manda intermediateSteps (ni vacio): si falta, NO calculo (24/12: asi se escapo un precio inventado).
+const calculo = j => { const p = (j || {}).intermediateSteps; return Array.isArray(p) && p.length > 0; };
 '@
 $nodes += [ordered]@{
   parameters = [ordered]@{ jsCode = $precioJs + @'
