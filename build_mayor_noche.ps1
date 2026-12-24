@@ -15,6 +15,10 @@
 #    habia puesto ✅ alli (lo cobro de noche), se pasa IGUAL a su banco para que sume en el corte de hoy, pero el bot le pone ✅
 #    de una (para que el cobrador sepa) y lo anota cobrado a nombre de quien lo marco.
 #
+#  - (24/12, Kelvin) VERIFICANDO DEPOSITO: a los clientes que mandaron su comprobante fuera de horario (el mayor les dijo que se verificaba al
+#    abrir) se les manda, 5 minutos despues de abrir, el sticker "Verificando su depósito": uno por grupo, aunque mandaran varias fotos.
+#      Toca Abrir? -> Leer Comprobantes de Noche -> Leer Grupos de Clientes -> Armar Verificando -> Enviar Verificando
+#
 #  - Solo trabaja en modo 'real' ($MAYOR_MODO en mayor_comun.ps1): en ensayo no hay filas esperando.
 #  - Un RST de mas de 36 horas ya no se pasa (el codigo esta vencido): se avisa en el grupo de avisos.
 #  - El destino sale SIEMPRE de la tabla grupos_mayor (por nombre), nunca de un id escrito aqui.
@@ -195,6 +199,29 @@ for (let i = 0; i < entradas.length; i++){
 return out;
 '@
 
+# ===================== CODIGO: VERIFICANDO SU DEPOSITO (24/12) =====================
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
+$verificandoCode = @'
+// Los comprobantes que llegaron con el negocio cerrado y se empiezan a verificar AHORA: un sticker por grupo de cliente.
+__HORARIO_JK__
+const MODO = '__MODO__';
+const STICKER_VERIFICANDO = '__STICKER_BASE__sticker-verificando-su-deposito.webp';
+if (MODO !== 'real') return [];
+const ahora = Date.now();
+const leer = n => { try { return $(n).all().map(i => i.json).filter(r => r && r.grupo_jid && !r.error); } catch(e){ return []; } };
+const grupos = new Set(leer('Leer Grupos de Clientes').filter(g => g.activo !== false && g.publicar === true && g.tipo === 'cliente').map(g => g.grupo_jid));
+const jids = [];
+for (const f of leer('Leer Comprobantes de Noche')){
+  const h = horarioDe(Date.parse(f.fecha_mensaje || f.creado));
+  // llego cerrado, y la apertura que le tocaba es la de hace un momento (ejecutado a mano a otra hora no repite nada)
+  const desde = ahora - h.proximaApertura;
+  if (h.abierto || !(desde >= 0 && desde < 30 * 60000)) continue;
+  if (grupos.has(f.grupo_jid) && jids.indexOf(f.grupo_jid) === -1) jids.push(f.grupo_jid);
+}
+return jids.map(jid => ({ json: { jid, sticker: STICKER_VERIFICANDO } }));
+'@
+$verificandoCode = $verificandoCode.Replace('__HORARIO_JK__', $horarioJs).Replace('__MODO__', $MAYOR_MODO).Replace('__STICKER_BASE__', $STICKER_BASE)
+
 $nota = @'
 ## Mayor: pasar RST al abrir (FASE 2)
 Los RST que llegaron **fuera de horario** esperan en el grupo **COBRAR MAÑANA**.
@@ -205,6 +232,7 @@ Los RST que llegaron **fuera de horario** esperan en el grupo **COBRAR MAÑANA**
 - Un RST de mas de 36 horas ya no se pasa: se avisa en el grupo de avisos.
 - **En COBRAR MAÑANA** el bot responde citando cada RST que pasa: "➡️ Pasado a GUAYAQUIL".
 - **Si ya se cobro de noche** (el equipo le puso ✅ en COBRAR MAÑANA): se pasa igual a su banco, para que sume en el corte de hoy, pero el bot le pone ✅ alla de una y lo anota cobrado a nombre de quien lo marco.
+- **Comprobantes de la noche** (24/12): al cliente que mandó la foto de su pago fuera de horario se le manda, al abrir, el sticker "Verificando su depósito" (uno por grupo).
 - Cada RST de 24 horas que llega a su banco se anota para las **alertas de vencimiento** (tabla `vigilancia_rst_mayor`).
 
 Solo trabaja en **modo real**. Se crea INACTIVO: se activa a mano cuando el mayor pase a modo real. Se genera con `build_mayor_noche.ps1`.
@@ -310,12 +338,41 @@ $nodes = @(
     id = 'd2e3f4a5-0015-4c00-8c00-mayornoche15'; name = 'Enviar en Cobrar Mañana'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1584,660)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000
     credentials = $evoHeaderCred
+  },
+  # (24/12) "Verificando su depósito" al abrir, a quien mandó su comprobante de noche.
+  [ordered]@{
+    # Hasta 6 dias atras, por si estuvo cerrado varios dias seguidos (feriados).
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "estado=eq.a_captures&tipo=eq.captura&creado=gte." + new Date(Date.now() - 6 * 86400000).toISOString() + "&order=id.asc" }}' }
+    id = 'd2e3f4a5-0016-4c00-8c00-mayornoche16'; name = 'Leer Comprobantes de Noche'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(176,860)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'grupos_mayor'; returnAll = $true; filterType = 'string'; filterString = 'tipo=eq.cliente&publicar=eq.true' }
+    id = 'd2e3f4a5-0017-4c00-8c00-mayornoche17'; name = 'Leer Grupos de Clientes'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(352,860)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $verificandoCode }
+    id = 'd2e3f4a5-0018-4c00-8c00-mayornoche18'; name = 'Armar Verificando'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(528,860)
+  },
+  [ordered]@{
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendSticker/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ number: $json.jid, sticker: $json.sticker }) }}'
+                    options = @{ timeout = 60000; batching = @{ batch = @{ batchSize = 1; batchInterval = 1500 } } } }
+    id = 'd2e3f4a5-0019-4c00-8c00-mayornoche19'; name = 'Enviar Verificando'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(704,860)
+    onError = 'continueRegularOutput'; retryOnFail = $false
+    credentials = $evoHeaderCred
   }
 )
 
 $connections = [ordered]@{
   'Cada Mañana'         = @{ main = @( ,@( @{ node='Toca Abrir?'; type='main'; index=0 } ) ) }
-  'Toca Abrir?'         = @{ main = @( ,@( @{ node='Leer RST en Espera'; type='main'; index=0 } ) ) }
+  'Toca Abrir?'         = @{ main = @( ,@( @{ node='Leer RST en Espera'; type='main'; index=0 }, @{ node='Leer Comprobantes de Noche'; type='main'; index=0 } ) ) }
+  'Leer Comprobantes de Noche' = @{ main = @( ,@( @{ node='Leer Grupos de Clientes'; type='main'; index=0 } ) ) }
+  'Leer Grupos de Clientes' = @{ main = @( ,@( @{ node='Armar Verificando'; type='main'; index=0 } ) ) }
+  'Armar Verificando'   = @{ main = @( ,@( @{ node='Enviar Verificando'; type='main'; index=0 } ) ) }
   'Leer RST en Espera'  = @{ main = @( ,@( @{ node='Leer Grupos Destino'; type='main'; index=0 } ) ) }
   'Leer Grupos Destino' = @{ main = @( ,@( @{ node='Claves Cobrar Mañana'; type='main'; index=0 } ) ) }
   'Claves Cobrar Mañana' = @{ main = @( ,@( @{ node='Redis Leer Cobrar Mañana'; type='main'; index=0 } ) ) }

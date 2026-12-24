@@ -369,8 +369,8 @@ console.log('=== 6) LA MAÑANA: pide al cobrador de JEP que vaya al cajero y ano
   // un RST de 24 h con el largo mal no se pasa al banco (seccion 9)
   const GUAYAQUIL_MAL = { tipo: 'rst', banco: 'Guayaquil', monto_usd: 500, datos: { codigos: ['24031', '2790'], telefono: '0990000005' } };
   chk(armar([fila(8, [GUAYAQUIL_MAL], 12)]).every(e => e.jid === AVISOS), 'un RST de 24 h con el largo del codigo mal (si por error estaba esperando) no se pasa al banco: solo un aviso');
-  chk(noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name).sort().join() === 'Enviar al Banco,Enviar en Cobrar Mañana,Leer Cobrar Mañana',
-      'en la mañana: un nodo que envia al banco, uno que avisa en COBRAR MAÑANA y uno que solo LEE COBRAR MAÑANA');
+  chk(noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name).sort().join() === 'Enviar Verificando,Enviar al Banco,Enviar en Cobrar Mañana,Leer Cobrar Mañana',
+      'en la mañana: un nodo que envia al banco, uno que avisa en COBRAR MAÑANA, uno que solo LEE COBRAR MAÑANA y el del sticker de los comprobantes');
 }
 
 console.log('');

@@ -447,7 +447,7 @@ console.log('=== 11) EL WORKFLOW DE LA MAÑANA: pasa de COBRAR MAÑANA a su banc
   chk(/estado=eq\.en_cobrar_manana/.test(filtro), 'solo lee lo que esta "en_cobrar_manana"', '-> ' + filtro);
   const envia = noche.nodes.filter(n => /httpRequest/.test(n.type)).map(n => n.name);
   // (21/12) ademas del banco: 'Leer Cobrar Mañana' solo LEE y 'Enviar en Cobrar Mañana' responde alla ("➡️ Pasado a X"); ninguno con ids escritos
-  chk(JSON.stringify(envia.slice().sort()) === JSON.stringify(['Enviar al Banco', 'Enviar en Cobrar Mañana', 'Leer Cobrar Mañana']) && /\$json\.jid/.test(nodo(noche, 'Enviar al Banco').parameters.jsonBody) && envia.every(e => !/@g\.us/.test(JSON.stringify(nodo(noche, e).parameters))), 'envia al banco y responde en COBRAR MAÑANA; los destinos salen de los datos (sin ids escritos)');
+  chk(JSON.stringify(envia.slice().sort()) === JSON.stringify(['Enviar Verificando', 'Enviar al Banco', 'Enviar en Cobrar Mañana', 'Leer Cobrar Mañana']) && /\$json\.jid/.test(nodo(noche, 'Enviar al Banco').parameters.jsonBody) && envia.every(e => !/@g\.us/.test(JSON.stringify(nodo(noche, e).parameters))), 'envia al banco y responde en COBRAR MAÑANA; los destinos salen de los datos (sin ids escritos)');
   const tiposN = [...new Set(noche.nodes.map(n => n.type.replace('n8n-nodes-base.', '')))].sort();
   chk(tiposN.every(t => ['stickyNote', 'scheduleTrigger', 'code', 'redis', 'supabase', 'httpRequest'].includes(t)), 'y ningun otro tipo de nodo', '-> ' + tiposN);
   const delMayor = code('Decidir Publicacion'), delNoche = codN('Armar Envios');
@@ -2008,6 +2008,25 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
   p = correr('', CONC({ modo: 'real', foto: PAGO, hora: CERRADO }));
   chk(capt(p).length === 1 && sticker(p).length === 0 && p.envios.filter(e => e.etapa === 'cliente').length === 1 && p.envios.some(e => e.etapa === 'cliente' && e.jid === GRUPO.grupo_jid && e.citar === p.fila.mensaje_id && /^Comprobante recibido ✅.*verificaremos su depósito .*a partir de las \d/.test(e.texto)),
       'de NOCHE: la foto va a Captures y al cliente se le dice que se recibió y cuándo se verifica', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.texto])));
+  // al abrir (Kelvin, 24/12): el sticker "Verificando su depósito" a quien mando su foto con el negocio cerrado, uno por grupo
+  {
+    const noche = JSON.parse(readFileSync('workflow_mayor_noche.json', 'utf8').replace(/^\uFEFF/, ''));
+    const cod = _findNode(noche.nodes, 'Armar Verificando').parameters.jsCode;
+    const G = n => '12036300000000010' + n + '@g.us';
+    const grupos = [1, 2, 3, 4, 5].map(n => ({ grupo_jid: G(n), tipo: 'cliente', activo: n !== 5, publicar: n !== 4 }));
+    const foto = (n, ec) => ({ grupo_jid: G(n), tipo: 'captura', estado: 'a_captures', fecha_mensaje: new Date(ec + ':00-05:00').toISOString() });
+    const alAbrir = (ec, filas) => { const real = Date.now; Date.now = () => Date.parse(ec + ':00-05:00');
+      try { return new Function('$', cod)(n => ({ all: () => (n === 'Leer Grupos de Clientes' ? grupos : filas).map(json => ({ json })) })).map(i => i.json); } finally { Date.now = real; } };
+    const quien = x => x.map(e => e.jid.slice(-6, -5)).join();
+    let e = alAbrir('2026-12-24T09:05', [foto(1, '2026-12-23T20:30'), foto(1, '2026-12-23T21:00'), foto(2, '2026-12-24T07:15'), foto(3, '2026-12-23T15:00'), foto(3, '2026-12-22T21:00'), foto(3, '2026-12-24T09:02'), foto(4, '2026-12-23T21:00'), foto(5, '2026-12-23T21:00')]);
+    chk(quien(e) === '1,2' && e.every(x => /sticker-verificando-su-deposito\.webp$/.test(x.sticker)), 'al ABRIR (9:05): sticker a quien mandó su foto cerrado, uno por grupo; no a los de ayer de día, de otra noche, ya abierto, ni a grupos sin publicar', '-> ' + quien(e));
+    e = alAbrir('2026-12-26T09:05', [foto(1, '2026-12-24T18:00'), foto(2, '2026-12-25T11:00'), foto(3, '2026-12-24T12:00')]);
+    chk(quien(e) === '1,2', '...después de un día cerrado (25/12) les llega el 26 a los del 24 en la noche y los del 25', '-> ' + quien(e));
+    chk(quien(alAbrir('2026-12-27T10:05', [foto(1, '2026-12-26T22:00')])) === '1', '...domingo a las 10:05');
+    chk(!alAbrir('2026-12-24T12:00', [foto(1, '2026-12-23T20:30')]).length && !alAbrir('2026-12-24T09:05', [{}]).length, '...ejecutado a mano a otra hora no lo repite, y sin fotos no manda nada');
+    const lee = _findNode(noche.nodes, 'Leer Comprobantes de Noche').parameters.filterString;
+    chk(/estado=eq\.a_captures&tipo=eq\.captura/.test(lee) && noche.connections['Toca Abrir?'].main[0].map(c => c.node).join() === 'Leer RST en Espera,Leer Comprobantes de Noche', '...solo fotos pasadas a Captures (no los abonos en efectivo), al abrir');
+  }
   // USDT (Binance) y soles (Plin) tambien van a Captures, como hacia el equipo
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 222.81, moneda: 'USDT', banco: 'no visible' } }));
   chk(capt(p).length === 1, 'pago en USDT: va a Captures');
