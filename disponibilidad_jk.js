@@ -129,7 +129,8 @@ function preguntaDisponibilidad(texto){
   const pideAviso = /\b(?:avis\w+|dic(?:e|es|en)|dime|digan(?:me)?|escrib\w+|notific\w+|inform\w+)\b/.test(n) && !/\b(?:mi|mis|pedidos?)\b/.test(n)
     && new RegExp('\\b(?:cuando|apenas|si|al|en cuanto)\\s+(?:ya\\s+)?(?:hay|haya|tener|teng(?:a|as|an)|tienen?|tienes|saquen?|sacan|llegue|lleguen)' + PUENTE + '\\s+' + RX_MONEDA_JK + '\\b').test(n);
   if (/\b1\s*(?:[-xa]|por)\s*1\b|\buno a uno\b|\ba como\b/.test(s)) return null;      // un precio especial (1-1) lo da el equipo
-  if (/\b(?:cuant[oa]s?|cuentas?|cta|tasas?|precio|efectivo|cash|fisico|billetes?|problemas?|fall\w*|error|refleja\w*|comision\w*|devol\w*|demora\w*|pendientes?|debes?|debo|pagar(?:me|le)?|mand\w+|envi(?:o|e|aste|aron|ado)|pas(?:o|e|aste|aron|ado)|comprobante|captur\w*|cupo|avis\w+)\b/.test(s.replace(/para (?:pasar\w*|enviar\w*)/g, ' ').replace(/\bavis(?:a|as|an|ar|ame|anme|arme|e|en|eme|enme)\b/g, m => pideAviso ? ' ' : m))) return null;
+  // (24/12) "tienes envío para Colombia" SI pregunta si hay: ese "envio" no es el de "ya te envío el pago" ni "ya se envió".
+  if (/\b(?:cuant[oa]s?|cuentas?|cta|tasas?|precio|efectivo|cash|fisico|billetes?|problemas?|fall\w*|error|refleja\w*|comision\w*|devol\w*|demora\w*|pendientes?|debes?|debo|pagar(?:me|le)?|mand\w+|(?!(?<=\b(?:hay|tienen?|tienes)\s+)envio\s+(?:para|a|hacia)\b)envi(?:o|e|aste|aron|ado)|pas(?:o|e|aste|aron|ado)|comprobante|captur\w*|cupo|avis\w+)\b/.test(s.replace(/para (?:pasar\w*|enviar\w*)/g, ' ').replace(/\bavis(?:a|as|an|ar|ame|anme|arme|e|en|eme|enme)\b/g, m => pideAviso ? ' ' : m))) return null;
   const HAY = '(?:hay|tienen?|tienes|tendras?|tendran|queda|quedan|quedo|quedaron|llego|llegaron|disponibles?|nada de|nada)';
   // ("¿a que hora llegan los bs?" o "van a sacar los bs de mi pedido" es de un pago suyo: no entra)
   const FUTURO = '(?:van?\\s+a\\s+(?:sacar|tener|haber|trabajar|vender)|sacan|sacaran|habra|tendras?|tendran)';

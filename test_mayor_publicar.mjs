@@ -3234,6 +3234,13 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   calla('hay usdt?', {}, 'nadie lo ha dicho hoy: se calla');
   calla('hay usdt?', M({ BINANCE: { e: 'si' } }, '2026-11-23'), 'lo de AYER no vale: se calla');
   calla('hay bs?', M({ BINANCE: { e: 'si' } }), 'le dijeron de USDT, no de bs: se calla');
+  // (24/12) "tienes envío para Colombia": envío (sustantivo) no es "envió" / "te envío el pago"
+  for (const t of ['Tienes envío para Colombia', 'tienes envio para colombia?', 'Hay envío a Colombia?', 'Buenas, tienen envíos para Colombia?'])
+    va(t, /Sí hay pesos colombianos[\s\S]*Tasa Mayor — Colombia/, '"' + t + '" pregunta si hay', M({ Colombia: { e: 'si' } }));
+  va('Tienes envío para Colombia', /De momento no tenemos pesos colombianos/, '   ...y si no hay, lo dice', M({ Colombia: { e: 'no' } }));
+  calla('Tienes envío para Colombia', {}, '   ...y si nadie lo ha dicho hoy, se calla');
+  for (const t of ['Ya se envió lo de Colombia?', 'Ya te envío el pago de Colombia', 'Tienes envío pendiente de Colombia?', 'Tienes mi envío de Colombia?', 'Tienes el envío para Colombia pendiente?'])
+    calla(t, M({ Colombia: { e: 'si' } }), '"' + t + '" es de un pago suyo: se calla');
   calla('hay bs en efectivo?', M({ Venezuela: { e: 'si' } }), 'el efectivo lo contesta el equipo');
   calla('Tienes Zelle 1-1', M({ ZELLE: { e: 'si' } }), 'un precio especial (1-1) lo contesta el equipo');
   va('tasa para usdt?', /Tasa Mayor — USDT[\s\S]*Ahorita no hay USDT/, 'pregunta la tasa y hoy no hay: no le pide el monto', M({ BINANCE: { e: 'no' } }));
