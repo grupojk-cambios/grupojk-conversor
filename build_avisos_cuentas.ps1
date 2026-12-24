@@ -377,7 +377,13 @@ if (!citadoP || e.ordenes === true){      // en ordenes tambien vale respondiend
   const tM = palabrasP(texto);
   if (new RegExp('^\\s*cuant[oa]s?\\s+(?:nos\\s+|me\\s+)?(?:quedan?|hay|tenemos)\\s+(?:de\\s+|en\\s+)?' + RX_MONEDA_JK + '(?:\\s+(?:hoy|ahorita|ahora))?\\s*$').test(tM))
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
-  if (/\b(?:que|cuales?)\s+monedas?\s+(?:hay|tenemos)\b/.test(tM) || (tM.trim().split(' ').length <= 7 && preguntaDisponibilidad(texto)))
+  // "Que monedas están activas ahorita? O que pais?" (Kelvin, 24/12): lo contesta la hoja, nunca la IA. Si sobra una palabra (tasas, cuentas, ventas...), no es esto.
+  const estadoP = '(?:hay|tenemos|(?:in|des)?activ[oa]s?|(?:des)?activad[oa]s?|apagad[oa]s?|encendid[oa]s?|prendid[oa]s?|disponibles?|cerrad[oa]s?|abiert[oa]s?|trabajando|trabajamos)';
+  const verActivos = tM.trim().split(' ').length <= 14 && new RegExp('\\b' + estadoP + '\\b').test(tM)
+    && !tM.replace(new RegExp('\\b(?:' + estadoP + '|' + RX_MONEDA_JK + '|monedas?|pais(?:es)?|que|cual(?:es)?|lista|dime|dame|muestra(?:me)?|pasame|esta|estan|sigue|siguen|son|es|hoy|ahorita|ahora|si|no|de|del|en|la|las|los|el|y|o|con|para|por|favor|porfa|hola|bot|todos|todas|todavia|aun|momento|este|hoja)\\b', 'g'), ' ').trim()
+    && (/\b(?:que|cual(?:es)?|lista|dime|dame|muestra\w*)\b.*\b(?:monedas?|pais(?:es)?)\b/.test(tM) || /^\s*(?:los |las )?(?:monedas?|pais(?:es)?) (?:in|des)?(?:activ|apagad|encendid|disponib)\w*\s*$/.test(tM)
+      || (/[?¿]/.test(texto) && monedasEnJK(texto).length > 0 && /\b(?:esta|estan|sigue|siguen)\b/.test(tM)));
+  if (verActivos || (tM.trim().split(' ').length <= 7 && preguntaDisponibilidad(texto)))
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda_ver' }) }];
 }
 if (preguntaP && pideHorario(texto)) return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: respuestaHorario(texto, ahora) }) }];
@@ -544,10 +550,18 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
       + (g.sinMonto ? ' ⚠️ y ' + g.sinMonto + ' sin monto claro, que no resté' : '');
   };
   const lista = Object.keys(m).map(id => '• ' + nombreMonedaJK(id) + ': ' + (m[id].e === 'si' ? '*sí hay*' + (m[id].solo === 'envio' ? ', *solo para enviar* (no recibimos desde allá)' : m[id].solo === 'recibo' ? ', *solo para recibir* (no enviamos hacia allá)' : '') + (m[id].max ? restaDe(id) : '') : m[id].e === 'agotado' ? '*ya no hay* por hoy' : '*no hay*, esperando'));
-  // (23/12) la columna "País activo" de la hoja: se recuerda
-  const enHoja = Object.keys(actM).some(id => actM[id]) ? '\n\n📄 En la hoja (País activo):\n' + Object.keys(actM).filter(id => actM[id]).map(id => '• ' + lugarMonedaJK(id) + ': *' + VALOR_HOJA[actM[id]] + '*').join('\n') : '';
-  if (p.pedido === 'moneda_ver') return [salida(oido + (lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
-    : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.') + enHoja)];
+  // La columna "País activo" de la hoja, completa (24/12): tambien los que estan en Si. El efectivo va por ciudad.
+  if (p.pedido === 'moneda_ver'){
+    const con = a => Object.keys(actM).filter(id => actM[id] === a).map(lugarMonedaJK).join(', ');
+    const efM = filasM.filas.filter(f => /efectivo/i.test(f.nombre)), efNo = efM.filter(f => f.activo).map(f => f.nombre.replace(/[\s-]*efectivo venezuela[\s-]*/i, '')).filter((x, i, l) => x && l.indexOf(x) === i);
+    const hayEf = efM.some(f => !f.activo) ? 'Efectivo Venezuela' + (efNo.length ? ' (menos ' + efNo.join(', ') + ')' : '') : '';
+    const activosM = [con(''), hayEf].filter(Boolean).join(', '), noM = [con('no'), efM.length && !hayEf ? 'Efectivo Venezuela' : ''].filter(Boolean).join(', ');
+    const hojaV = !filasM.filas.length ? (csvM && /^[^\n]*pais/i.test(llanoMonedaJK(csvM)) ? '' : '⚠️ No pude leer la hoja ahorita (Google no contestó). Pregúntame en un minuto.')
+      : '📄 *Países en la hoja:*' + [['🟢 *Activos:* ', activosM], ['🔵 *Solo envío:* ', con('envio')], ['🟣 *Solo recibir:* ', con('recibo')], ['🔴 *Apagados:* ', noM]].filter(x => x[1]).map(x => '\n' + x[0] + x[1]).join('');
+    const dichoV = lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
+      : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.';
+    return [salida(oido + [hojaV, dichoV].filter(Boolean).join('\n\n'))];
+  }
   const notas = (sinFila.length ? '\n\n⚠️ En la hoja de tasas no hay fila de ' + sinFila.join(', ') + (p.soloHoja ? '.' : ': lo anoté solo hasta el cierre.') : '')
     + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : '');
   const cuerpo = (p.soloHoja ? 'Ya estamos cerrados: si hay algún monto, dímelo el próximo día.'
@@ -826,7 +840,7 @@ $nota = @'
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
-- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" dice lo anotado. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuánto queda de bs?" lo dice.
+- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" o "¿qué países están activos?" dice lo anotado y cómo está cada país en la hoja. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuánto queda de bs?" lo dice.
 - **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
 - **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. El detal no cambia.
 - **A qué tasa se vendió un día:** "a qué tasa vendí el 12 de diciembre", "tasa de Colombia ayer", y después "¿y el 11?" o "¿y al mayor?". Sale de la tabla historial_tasas, que llena "Historial de tasas" (cada 2 horas) y el bot de tasas de Telegram. Empieza el 10/12/2026.

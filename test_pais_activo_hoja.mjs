@@ -57,8 +57,19 @@ for (const [t, pais, esp] of [['Si hay Argentina', 'Argentina', 'Si'], ['no hay 
 { const m = mundo(), r = await di(m, 'Si hay Chile $500');
   chk(en(m, 'Chile') === 'Solo Envio' && /solo para enviar/.test(r.texto), '"hay Chile $500" habla del saldo: si estaba en Solo Envio, se queda', r); }
 for (const t of ['ya no hay bs por hoy', 'usdt listo por hoy']){ const m = mundo(), a = JSON.stringify(m.hoja), r = await di(m, t); chk(!r.escritos.length && JSON.stringify(m.hoja) === a && /ya no hay/.test(r.texto), '"' + t + '": no toca la hoja', r); }
-for (const t of ['hay argentina?', 'que moneda hay?']){ const m = mundo(), r = await di(m, t); chk(!r.escritos.length && /Argentina: \*No\*/.test(r.texto), '"' + t + '": solo mira', r); }
+for (const t of ['hay argentina?', 'que moneda hay?']){ const m = mundo(), r = await di(m, t); chk(!r.escritos.length && /Apagados:\* Argentina/.test(r.texto), '"' + t + '": solo mira', r); }
 { const m = mundo(), r = await di(m, 'si hay Panamá'); chk(!r.escritos.length && /no hay fila de Panamá/.test(r.texto), 'un pais que no esta en la hoja: lo dice', r); }
+
+console.log('=== 1b) "¿Qué países están activos?" (24/12): lo contesta la hoja, a cualquier hora ===');
+{ const MADRUGADA = Date.parse('2026-12-24T02:12:00-05:00');
+  for (const t of ['Que monedas están activas ahorita? O que pais?', 'Que país está activo ahorita? De "si hay"', '¿qué países están activos?', 'cuales paises estan apagados', 'que paises hay', 'países activos', 'dime los países disponibles', 'Argentina está activo?']){
+    const m = mundo(), r = await di(m, t, MADRUGADA);
+    chk(r && !r.escritos.length && /Activos:\* Colombia, Perú, Venezuela, Zelle, USDT, Efectivo Venezuela\n🔵 \*Solo envío:\* Chile\n🔴 \*Apagados:\* Argentina, República Dominicana, Cuba/.test(r.texto), '"' + t + '"', r); }
+  const m = mundo(); m.hoja.find(f => /Merida/.test(f.Pais))[COL] = 'No'; m.publicada = csv(m.hoja);
+  chk(/Apagados:\* .*Efectivo Venezuela/.test((await di(m, 'que paises estan activos', MADRUGADA)).texto), 'el efectivo apagado en todas las ciudades sale apagado');
+  m.publicada = '<html>x</html>'; chk(/No pude leer la hoja/.test((await di(m, 'que paises estan activos', MADRUGADA)).texto), 'si Google falla, lo dice y no inventa');
+  for (const t of ['que cuentas estan activas', 'que pais vendio mas ayer', 'cuantos clientes activos hay', 'que tasas hay hoy de cada pais', 'en que pais tenemos mas deudas?', 'la cuenta de Peru esta activa?']){
+    const q = await correr(wf, 'Entender Pedido', [{ texto: t, msgId: 'M', jid: ORD, ordenes: true }], {}, MADRUGADA); chk(!q[0] || q[0].pedido !== 'moneda_ver', '"' + t + '": no es esto', q); } }
 
 console.log('=== 2) Si algo falla, no dice que quedo ===');
 { const m = mundo(), r = await di(m, 'si hay Argentina', DIA, { falla: true });

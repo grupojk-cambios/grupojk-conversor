@@ -217,7 +217,7 @@ const resp = (pedido, opc = {}) => correr(armar, Object.assign({ tablas: {
   const choca = await monA({ pedido: 'moneda', dicho: [{ id: 'Chile', e: 'si', max: null }] });
   chk(choca.length === 1 && JSON.stringify(choca[0].cambios) === JSON.stringify([{ id: 'Chile', pais: 'Chile', columna: 'País activo', activo: '', valor: 'Si' }]), '"hay Chile" con Chile en No en la hoja: la cambia a Si', JSON.stringify(choca));
   const veA = await monA({ pedido: 'moneda_ver' });
-  chk(/En la hoja \(País activo\):\n• Colombia: \*Solo Envio\*\n• Chile: \*No\*/.test(veA[0].texto), '"¿qué moneda hay?": recuerda lo fijo de la hoja', JSON.stringify(veA));
+  chk(/Activos:\* .*Perú[\s\S]*Solo envío:\* Colombia\n🔴 \*Apagados:\* Chile/.test(veA[0].texto), '"¿qué moneda hay?": recuerda lo fijo de la hoja', JSON.stringify(veA));
   const piA = await resp({ pedido: 'pizarra', paises: [], modo: 'detal' }, { ahora: MIE, csvT: csvA });
   chk(!/Chile/.test(piA[0].texto) && /Colombia.*📥 \*N\/A\*/.test(piA[0].texto) && /Perú/.test(piA[0].texto), 'la pizarra: Chile no sale y Colombia sale sin recibo', JSON.stringify(piA));
   const coA = await resp({ pedido: 'cotizar', paises: ['ecuador', 'chile'], monto: 100, modo: 'detal' }, { ahora: MIE, csvT: csvA });
