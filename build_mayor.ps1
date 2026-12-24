@@ -2901,9 +2901,12 @@ else if (grupo.tipo === 'cliente'){
           const aviso = '⚠️ No pude bajar la foto del pago de ' + nombre + ' (' + det + ') para pasarla a Captures USDT: pásala tú.';
           envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
         } else {
-          // (de noche no: nadie lo esta verificando, igual que en el detal)
+          // De noche nadie lo esta verificando: en vez del sticker se le dice que llego y cuando se revisa (Kelvin, 24/12: "lo deja en blanco").
           if (abierto) envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_VERIFICANDO, vista: '➡️ al cliente: sticker "Verificando su depósito"' });
-          else envios.push({ etapa: 'nota', soloEnsayo: true, tipo: 'texto', jid: GRUPO_AVISOS, texto: '', vista: '🌙 Fuera de horario: no se le manda el sticker "Verificando su depósito".' });
+          else {
+            const textoNoche = 'Comprobante recibido ✅ Ya estamos fuera de horario, así que verificaremos su depósito ' + horarioDe(Date.now()).cuandoAbre + ' 🙏';
+            envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoNoche, citar: fila.mensaje_id, vista: '➡️ al cliente: "' + textoNoche + '"' });
+          }
           envios.push({ etapa: 'captures', tipo: 'imagen', jid: CAPTURES.jid, base64: FOTO_B64.data, mimetype: FOTO_B64.mimetype, caption: NOMBRE,
                         texto: NOMBRE + '\n(No pude pasar la foto del pago: búsquenla en el grupo del cliente)',
                         vista: '➡️ en Captures USDT: esta foto del pago (' + det + ') con el nombre "' + NOMBRE + '"', captures: { nombre: NOMBRE, monto, moneda: mon } });
@@ -4693,7 +4696,7 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Saldo del cliente** (Parte B, 27/11, en ensayo): cada pago (un RST completo apenas llega, o la FOTO de su pago leída con IA en "Leer Pago") y cada pedido en $ se anotan en `movimientos_mayor` ("Armar Movimientos" → "Guardar Movimientos"); "Saldo del Cliente" lee la vista `saldo_mayor` (saldo corrido + movimientos de hoy). Con el saldo del DÍA se ve si cada pedido ya está pagado o espera su pago (sticker "esperando su pago para procesar"), y cuando llega un pago, qué pedidos ya pasarían. Los saldos de antes los anota Kelvin a mano como "ajuste" (ver `sql/mayor_saldos.sql`).
 
-**Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en "Leer Pago") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker "Verificando su depósito" (de noche no). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.
+**Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en "Leer Pago") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker "Verificando su depósito" (fuera de horario, un texto: recibido, y cuándo se verifica). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.
 
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 

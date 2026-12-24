@@ -2004,9 +2004,10 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
       && /➡️ en Captures USDT: esta foto del pago \(352\.33\$ · Banco Guayaquil\) con el nombre "CLIENTE PRUEBA"/.test(p.envios[0].caption)
       && /➡️ al cliente: sticker "Verificando su depósito"/.test(p.envios[0].caption) && p.envios[0].texto === p.envios[0].caption,
       'ENSAYO: una sola vista previa en avisos, CON la foto, diciendo que iría a Captures y el sticker', '-> ' + JSON.stringify(p.envios.map(e => [e.tipo, e.jid, e.caption])));
-  // de noche: se pasa a Captures, pero sin sticker (nadie lo esta verificando)
+  // de noche: se pasa a Captures y, en vez del sticker, un texto citando su foto: recibido y cuando se verifica (Kelvin, 24/12)
   p = correr('', CONC({ modo: 'real', foto: PAGO, hora: CERRADO }));
-  chk(capt(p).length === 1 && sticker(p).length === 0 && p.envios.some(e => /Fuera de horario: no se le manda el sticker/.test(e.texto || '')), 'de NOCHE: la foto igual va a Captures, pero sin el sticker');
+  chk(capt(p).length === 1 && sticker(p).length === 0 && p.envios.filter(e => e.etapa === 'cliente').length === 1 && p.envios.some(e => e.etapa === 'cliente' && e.jid === GRUPO.grupo_jid && e.citar === p.fila.mensaje_id && /^Comprobante recibido ✅.*verificaremos su depósito .*a partir de las \d/.test(e.texto)),
+      'de NOCHE: la foto va a Captures y al cliente se le dice que se recibió y cuándo se verifica', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.texto])));
   // USDT (Binance) y soles (Plin) tambien van a Captures, como hacia el equipo
   p = correr('', CONC({ modo: 'real', foto: { tipo: 'comprobante', monto: 222.81, moneda: 'USDT', banco: 'no visible' } }));
   chk(capt(p).length === 1, 'pago en USDT: va a Captures');
