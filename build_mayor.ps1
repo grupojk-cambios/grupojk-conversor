@@ -213,7 +213,8 @@ function extraerMontos(b){
     const antes = b.slice(Math.max(0, t.ini - 4), t.ini), despues = b.slice(t.fin, t.fin + 14);
     // El "$" nunca salta de linea: "monto 500$" + (otra linea) "1 2403" -> el $ es del 500, no del 1 (25/11).
     if (/\$[ \t]*$/.test(antes) && !(toks[i - 1] && toks[i - 1].tomoSigno)) { t.marca = 'usd'; continue; }
-    if (/^\s*(usdt|usd|dolares|dls|\$)/.test(despues)){
+    // (23/12) "500.dolares", "500, usd": un punto, una coma o un guion entre el numero y los dolares no cambia nada.
+    if (/^\s*(usdt|usd|dolares|dls|\$)/.test(despues) || /^[ \t]*[.,\-]{1,2}[ \t]*(?:(?:usdt|usd|dolares|dls)\b|\$(?![ \t]*\d))/.test(despues)){
       const sig = toks[i + 1];
       const entreDos = /^\s*\$/.test(despues) && sig && !sig.ruido && sig.marca !== 'local' && /^\s*\$[ \t]*$/.test(b.slice(t.fin, sig.ini));
       // (23/12) Un "$" ENTRE dos numeros es del que lo tiene pegado: "500$ 2489" son 500$ y el codigo 2489 (antes se publicaba el

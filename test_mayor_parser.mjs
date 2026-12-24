@@ -419,6 +419,9 @@ console.log('=== El "$" entre el monto y el código: "500$ 2489" son 500$ y el c
       '-> ' + JSON.stringify([r.tipo, visto, cods]));
   };
   const linea = (medio, monto, codigos, banco) => prueba((banco || 'Pichincha') + ' ' + medio + ' ' + TEL, monto, codigos);
+  // (23/12) un cliente escribió "500.dolares" y el bot le pidió el monto
+  for (const m of ['500.dolares', '500.dólares', '500. dolares', '500,dolares', '500.usd', '500.$', '500 dólares']) prueba(['Produbanco', TEL, 'Clave 248913', m].join(SALTO), 500, '248913');
+  prueba(['Pichincha', TEL, 'Clave 2489.', '$500'].join(SALTO), 500, '2489');
   linea('500$ 2489.', 500, '2489');
   linea('500$ 2489', 500, '2489');
   linea('500$2489', 500, '2489');
