@@ -15,8 +15,19 @@ El usuario es **principiante** en n8n. Por eso Claude debe:
 - Anticipar errores comunes y advertir sobre ellos.
 - Enseñar mientras construye, no solo entregar el resultado.
 
-## Modo de trabajo: autónomo pero cuidadoso
-Claude trabaja de forma **autónoma** en el diseño y la construcción:
+## Reglas compartidas con Google Antigravity
+Las reglas viven SOLO en `.agents` y las usan Antigravity y Claude. No copiarlas aquí: si una cambia, se cambia allá.
+
+@.agents/rules/ejecutor.md
+@.agents/rules/orden_workflows.md
+@.agents/workflows/reglagithub.md
+
+Cómo las aplica Claude:
+- Antes de "EJECUTAR": leer, investigar, responder y explicar el plan. No cambiar archivos, ni n8n, ni GitHub, ni la web.
+- "EJECUTAR" lo tiene que escribir Kelvin, y vale para el plan o pedido que se está conversando, no para los siguientes.
+
+## Modo de trabajo: espera "EJECUTAR" y luego autónomo pero cuidadoso
+Después de "EJECUTAR", Claude trabaja de forma **autónoma** en el diseño y la construcción:
 - Consulta los nodos, los diseña, los configura y los valida por su cuenta.
 - No necesita pedir aprobación en cada micro-paso del diseño.
 
@@ -27,8 +38,9 @@ Pero por ser el usuario principiante, Claude debe ser **muy correcto**:
 - Nunca dar por terminado un workflow sin verificar que funciona.
 
 ## Regla de activación (IMPORTANTE)
-- Claude **NUNCA activa** workflows automáticamente.
-- Claude crea/actualiza los workflows en estado **inactivo (borrador)**.
+- Los bots que ya están activos se actualizan en n8n con "EJECUTAR" y siguen activos.
+- Claude **NUNCA activa** por su cuenta un workflow nuevo o apagado.
+- Claude crea los workflows nuevos en estado **inactivo (borrador)**.
 - El usuario los revisa y los **activa manualmente** desde la interfaz de n8n.
 - Claude debe recordarle al usuario que el workflow quedó inactivo y cómo activarlo.
 
@@ -53,9 +65,10 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 1. **Entender** la solicitud. Si algo es ambiguo, hacer preguntas antes de empezar.
 2. **Investigar** los nodos disponibles vía MCP antes de diseñar.
 3. **Diseñar** el workflow: nodos, conexiones y lógica, explicándolo en español sencillo.
-4. **Validar** la configuración con las herramientas MCP.
-5. **Crear** el workflow en la instancia en estado INACTIVO.
-6. **Explicar** al usuario qué hace, cómo probarlo y cómo activarlo manualmente.
+4. **Esperar** a que Kelvin escriba "EJECUTAR".
+5. **Validar** la configuración con las herramientas MCP.
+6. **Crear** el workflow en la instancia en estado INACTIVO (si ya existe y está activo, actualizarlo).
+7. **Explicar** al usuario qué hace, cómo probarlo y cómo activarlo manualmente.
 
 ## Principios
 - Preferir soluciones simples y fáciles de entender (el usuario es principiante).
