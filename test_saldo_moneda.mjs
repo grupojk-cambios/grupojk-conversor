@@ -98,6 +98,23 @@ const r6 = await entra(4000, r5.guardar, f39);
 chk(/quedan \*8100\$\* de 12000\$/.test(r6.texto), 'y lo siguiente se vuelve a sumar: 12000 en el dia', r6.texto);
 const r7 = await entra(500, HOY, f39);
 chk(/le sumé 500\$ · según mi cuenta \*ya se agotó\*/.test(r7.texto), 'si aun asi no alcanza, lo dice', r7.texto);
+console.log('=== 6) "Cuantos bs queda?" (24/12) ===');
+{
+const memQ = {}, ent = async (texto, memo = {}, o = {}) => { const D = class extends Date { constructor(...x){ x.length ? super(...x) : super(T0 + 3.6e6); } static now(){ return T0 + 3.6e6; } };
+  return ((await new AF('$input', '$', '$getWorkflowStaticData', 'Date', nodo(avi, 'Entender Pedido').parameters.jsCode)({ first: () => ({ json: Object.assign({ texto, msgId: 'M', jid: '120363415347753453@g.us', ordenes: true }, o) }) }, () => { throw new Error('x'); }, () => memo, D))[0] || { json: {} }).json; };
+for (const t of ['Cuantos bs queda?', 'cuánto queda de bs', 'bs cuánto queda', 'que queda de bs', '¿cuánto nos queda en bolívares?', 'cuantos bolivares hay', 'queda bs?', 'cuantos dolares quedan de bs hoy']){
+  const p6 = await ent(t), r = p6.pedido === 'moneda_ver' ? await arma(p6, HOY, f3.slice(0, 3)) : p6;
+  chk(r.texto === '*Bolívares:* quedan *1000$* de 3000$ (3 pedidos)' && !r.guardar, '"' + t + '" dice solo esa moneda', r); }
+await ent('Cuantos bs queda?', memQ);
+const p7 = await ent('No de los que tu llevas la cuenta en "sí hay hasta"', memQ);
+chk(p7.pedido === 'moneda_ver' && String(p7.queda) === 'Venezuela', '"los que tú llevas la cuenta en sí hay hasta" sigue con los bs', p7);
+const q8 = await arma(await ent('cuanto queda de usdt'), HOY, []), q9 = await arma(await ent('cuánto queda?'), HOY, f3.slice(0, 3)), q10 = await arma(await ent('cuánto queda?'), null, []);
+chk(/^\*USDT:\* hoy no me han dicho hasta cuánto hay.*hay usdt hasta 1000\$/.test(q8.texto), 'sin límite anotado: lo dice claro', q8.texto);
+chk(/Bolívares:\* quedan \*1000\$\*/.test(q9.texto) && /Hoy no me han dicho/.test(q10.texto), 'sin nombrar moneda: todas las que tienen límite, o que no hay ninguna', [q9.texto, q10.texto]);
+for (const t of ['saldo en bs', 'cuantos bs queda en el sistema contable?', 'cuánto queda por pagar en bs?', 'cuánto hay en bolívares por cobrar?', 'cuánto queda de saldo en zelle?', 'cuantos clientes hay hoy?']){ const p = await ent(t); chk(p.pedido !== 'moneda_ver' && p.pedido !== 'moneda', '"' + t + '" sigue yendo a contabilidad', p); }
+const p11 = await ent('hay bs hasta 3000$'), p12 = await ent('quedan 5000$ en bs');
+chk(p11.pedido === 'moneda' && p12.pedido === 'moneda' && p12.dicho[0].max === 5000, 'anotar el límite sigue igual', [p11, p12]);
+}
 const r8 = await entra(4000, null, []);
 chk(/hasta 4000\$/.test(r8.texto) && JSON.parse(r8.guardar).m.Venezuela.t === T0 + 3.6e6, 'sin nada anotado antes: empieza ahi', r8.texto);
 
