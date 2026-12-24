@@ -134,6 +134,53 @@ export function agruparEfectivoVenezuela(paises) {
   return Object.values(grupos);
 }
 
+// La capital de un estado encuentra al estado aunque la hoja no la nombre, y al revés ("Aragua" -> Maracay).
+const CAPITALES_VE = [
+  ['Carabobo', 'Valencia'], ['Lara', 'Barquisimeto'], ['Zulia', 'Maracaibo'], ['Aragua', 'Maracay'], ['Falcon', 'Coro'],
+  ['Portuguesa', 'Guanare'], ['Tachira', 'San Cristobal'], ['Anzoategui', 'Barcelona'], ['Bolivar', 'Ciudad Bolivar'],
+  ['Monagas', 'Maturin'], ['Sucre', 'Cumana'], ['Nueva Esparta', 'La Asuncion'], ['Miranda', 'Los Teques'],
+  ['La Guaira', 'Vargas'], ['Guarico', 'San Juan de los Morros'], ['Yaracuy', 'San Felipe'], ['Cojedes', 'San Carlos'],
+  ['Apure', 'San Fernando'], ['Trujillo', 'Valera'], ['Distrito Capital', 'Caracas']
+];
+
+/**
+ * Busca directo por estado o ciudad en Efectivo Venezuela ("merida", "valencia" -> Carabobo), sin tener que escribir "efectivo".
+ * grupos = lo que devuelve agruparEfectivoVenezuela. Se compara con el comienzo de cada palabra, sin tildes ni mayúsculas.
+ * Retorna: [{ clave, estado, detalle, grupo, pais }]; con pais se elige de una vez, sin pais hay que elegir la ciudad.
+ */
+export function buscarEfectivoVenezuela(grupos, texto) {
+  const limpiar = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const busca = limpiar(texto).replace(/\b(efectivo|venezuela)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (busca.length < 2) return [];
+  const coincide = nombre => (' ' + limpiar(nombre)).includes(' ' + busca);
+  const pares = CAPITALES_VE.map(par => par.map(limpiar));
+
+  const filas = [];
+  (grupos || []).forEach(grupo => {
+    const unica = grupo.entries.length === 1 ? grupo.entries[0] : null;
+    const filaEstado = {
+      clave: 'ev-' + grupo.estado,
+      estado: grupo.estado,
+      detalle: unica ? (unica.ciudad || grupo.ciudadesTexto || '') : `${grupo.entries.length} ciudades`,
+      grupo,
+      pais: unica ? unica.pais : null
+    };
+    if (coincide(grupo.estado)) { filas.push(filaEstado); return; }
+
+    const porCiudad = grupo.entries.filter(e => coincide(e.ciudad) || coincide(e.pais.ciudades));
+    if (porCiudad.length && !unica) {
+      porCiudad.forEach((e, i) => filas.push({
+        clave: `ev-${grupo.estado}-${i}`, estado: grupo.estado, detalle: e.ciudad || e.pais.ciudades, grupo, pais: e.pais
+      }));
+      return;
+    }
+    const nombre = limpiar(grupo.estado);
+    const porCapital = pares.some(([a, b]) => (a === nombre && coincide(b)) || (b === nombre && coincide(a)));
+    if (porCiudad.length || porCapital) filas.push(filaEstado);
+  });
+  return filas;
+}
+
 /**
  * Retorna los países filtrados para el selector (oculta sub-entradas de EV).
  */

@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
-import { cargarPaises, calcularTasaPublica, calcularConversion, calcularConversionInversa, calcularConversionVIP, calcularConversionInversaVIP, tieneTasaVIP, obtenerComisionVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, isCajaDolar, formatearMonto, calcularTasaEnvio, calcularTasaRecibo, seEnvia, seRecibe, getFlagUrl, isCustomFlag, isEfectivoVenSubEntry, agruparEfectivoVenezuela, getPaisesParaSelector, parsearMonto, formatearMontoInput, obtenerTasasProcesadas } from './constants'
+import { cargarPaises, calcularTasaPublica, calcularConversion, calcularConversionInversa, calcularConversionVIP, calcularConversionInversaVIP, tieneTasaVIP, obtenerComisionVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, isCajaDolar, formatearMonto, calcularTasaEnvio, calcularTasaRecibo, seEnvia, seRecibe, getFlagUrl, isCustomFlag, isEfectivoVenSubEntry, agruparEfectivoVenezuela, buscarEfectivoVenezuela, getPaisesParaSelector, parsearMonto, formatearMontoInput, obtenerTasasProcesadas } from './constants'
 import { supabase } from './lib/supabase'
 
 // Componente interno para selector de países con buscador responsivo
-function PaisSelector({ label, paises, selected, onSelect, noBottomRadius = false, hideLabel = false }) {
+function PaisSelector({ label, paises, selected, onSelect, evGrupos = [], onSelectEV, noBottomRadius = false, hideLabel = false }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 600)
@@ -46,6 +46,8 @@ function PaisSelector({ label, paises, selected, onSelect, noBottomRadius = fals
     (p.iso2 || '').toLowerCase().includes(search.toLowerCase()) ||
     normalize(p.moneda || '').includes(searchNorm)
   )
+  // Efectivo Venezuela directo por estado o ciudad ("merida", "valencia"), sin escribir antes "efectivo"
+  const filasEV = onSelectEV ? buscarEfectivoVenezuela(evGrupos, search) : []
 
   const renderList = () => (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.4rem' }} className="custom-scroll">
@@ -82,7 +84,33 @@ function PaisSelector({ label, paises, selected, onSelect, noBottomRadius = fals
           </span>
         </div>
       ))}
-      {filtered.length === 0 && (
+      {filasEV.map(f => (
+        <div 
+          key={f.clave}
+          onClick={() => { onSelectEV(f); setOpen(false); setSearch(''); }}
+          style={{
+            padding: '1rem', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: '0.8rem',
+            borderRadius: '0.7rem',
+            background: f.pais && selected?.id === f.pais.id ? 'rgba(16,185,129,0.15)' : 'transparent',
+            transition: 'all 0.2s',
+            marginBottom: '4px'
+          }}
+          className="selector-item"
+        >
+          <span style={{ width: '2.5rem', textAlign: 'center', fontSize: '1.4rem' }}>📍</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '1rem', fontWeight: 600, color: 'white' }}>{f.estado}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-low)' }}>
+              Efectivo Venezuela{f.detalle ? ` · ${f.detalle}` : ''}
+            </div>
+          </div>
+          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary-color)', background: 'rgba(16,185,129,0.1)', padding: '0.2rem 0.6rem', borderRadius: '0.4rem' }}>
+            {f.pais ? 'USD' : 'USD →'}
+          </span>
+        </div>
+      ))}
+      {filtered.length === 0 && filasEV.length === 0 && (
         <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-low)', fontSize: '0.9rem' }}>
           No encontramos "{search}" 🔍
         </div>
@@ -154,7 +182,7 @@ function PaisSelector({ label, paises, selected, onSelect, noBottomRadius = fals
                 <input 
                   autoFocus
                   type="text"
-                  placeholder="Escribe el nombre o código..."
+                  placeholder={evGrupos.length ? "País, estado o ciudad..." : "Escribe el nombre o código..."}
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   onClick={e => e.stopPropagation()}
@@ -449,8 +477,8 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
   }
 
   // Handler para selección final de Efectivo Venezuela
-  const handleEVSelect = (paisEV) => {
-    if (evSelectTarget === 'origen') {
+  const handleEVSelect = (paisEV, lado = evSelectTarget) => {
+    if (lado === 'origen') {
       setOrigen(paisEV)
       guardarSeleccionOrigen(paisEV)
     } else {
@@ -460,6 +488,14 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
     setShowEVMenu(false)
     setEvEstadoSeleccionado(null)
     setErrorDismissed(false)
+  }
+
+  // Eligió un estado o ciudad desde el buscador: si falta la ciudad, se abre el sub-menú ya en ese estado
+  const handleEVBuscado = (fila, lado) => {
+    if (fila.pais) { handleEVSelect(fila.pais, lado); return }
+    setEvSelectTarget(lado)
+    setEvEstadoSeleccionado(fila.grupo)
+    setShowEVMenu(true)
   }
 
   const intercambiar = () => {
@@ -675,6 +711,8 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
               paises={paisesSelector}
               selected={origen}
               onSelect={handleOrigen}
+              evGrupos={evGrupos}
+              onSelectEV={f => handleEVBuscado(f, 'origen')}
             />
             <div style={{ 
               display: 'flex', 
@@ -785,6 +823,8 @@ export default function Cotizador({ modo = 'detal', profile, onSwitchMode }) {
               paises={paisesSelector}
               selected={destino}
               onSelect={handleDestino}
+              evGrupos={evGrupos}
+              onSelectEV={f => handleEVBuscado(f, 'destino')}
             />
             <div style={{ 
               display: 'flex', 
