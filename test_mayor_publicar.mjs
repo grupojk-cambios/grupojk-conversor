@@ -3189,6 +3189,9 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va(VAN, /^Buenos días 👋 Estamos confirmando si hoy tendremos bolívares\. Apenas tengamos, publicamos la tasa 🙏$/, 'van a sacar, y nadie ha dicho nada: estamos confirmando', {});
   va('van a sacar bolivares hoy?', /^Sí hay bolívares 👍/, 'van a sacar, y ya hay', M({ Venezuela: { e: 'si' } }));
   va('van a sacar bolivares hoy?', /Por hoy ya no hay bolívares/, 'van a sacar, y se agotó', M({ Venezuela: { e: 'agotado' } }));
+  // "si hay bs solo al detal" (26/12): al cliente del mayor se le dice que no hay
+  va('hay bs?', /De momento no tenemos bolívares, pero sí tendremos/, 'solo al detal: el mayor dice que no hay', M({ Venezuela: { e: 'si', max: 500, lado: { detal: 'si', mayor: 'no' } } }));
+  va('hay bs?', /Sí hay bolívares/, '   ...y solo al mayor: que sí', M({ Venezuela: { e: 'si', lado: { detal: 'no', mayor: 'si' } } }));
   for (const t of ['van a tener bs hoy?', 'hoy sacan bolivares?', 'cuando sacan bolivares?', 'a que hora sacan bs?', 'habrá bolívares hoy?', 'bolivares van a tener hoy?', 'van a trabajar bs hoy?']) va(t, /De momento no tenemos bolívares/, '', M({ Venezuela: { e: 'no' } }));
   for (const t of ['van a sacar los bs de mi pedido?', 'a que hora llegan los bs?', 'cuanto me sacan en bs?', 'van a abrir hoy?', 'ya van a enviar los bs?']) calla(t, M({ Venezuela: { e: 'no' } }));
   // (23/12, Kelvin) solo la moneda ("Tal vez USDT??") y "cuando tengan bs me avisan"

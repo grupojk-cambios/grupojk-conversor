@@ -11,7 +11,9 @@ const fmtMil = v => {
 // (22/12) lo que QUEDA: al limite anotado se le restan los pedidos que van en los grupos de ese pais (saldo_moneda.js).
 // (23/12) + la columna "País activo" de la hoja. Cuando piden la cuenta, "Leer Tasas" baja la de CUENTAS: ahi viene de "Leer Paises Activos".
 const ACTIVOS_HOJA = (() => { const de = n => { try { return activosDeHojaJK($(n).first().json.data); } catch(e){ return []; } }; const a = de('Leer Paises Activos'); return a.length ? a : de('Leer Tasas'); })();
-const MONEDAS_DICHAS = conHojaJK((() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return {}; } })(), ACTIVOS_HOJA);
+// (26/12) "si hay bs solo al detal": aqui vale lo del MAYOR. MONEDAS_AMBOS (lo de los dos lados) es solo para avisar que se agoto.
+const leerDichas = lado => conHojaJK((() => { try { return monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now(), lado); } catch(e){ return {}; } })(), ACTIVOS_HOJA);
+const MONEDAS_DICHAS = leerDichas('mayor'), MONEDAS_AMBOS = leerDichas();
 const FILAS_MONEDA = (() => { try { return $('Pedidos de Moneda').all().map(i => i.json); } catch(e){ return []; } })();
 const CSV_MONEDA = (() => { try { return String($('Leer Tasas').first().json.data || ''); } catch(e){ return ''; } })();
 const MONEDAS_HOY = (() => { try { return monedasConSaldoJK(MONEDAS_DICHAS, FILAS_MONEDA, CSV_MONEDA); } catch(e){ return MONEDAS_DICHAS; } })();

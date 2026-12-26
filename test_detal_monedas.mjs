@@ -27,6 +27,11 @@ console.log('=== sin nada anotado, todo como siempre ===');
 for (const [t, x] of [['nadie ha dicho nada', correr(null)], ['lo de AYER no vale', correr(SOLO, { dia: '2026-01-01' })], ['Redis fallo', correr(null, { redis: { error: 'x' } })], ['"si hay" normal', correr({ Chile: { e: 'si' }, Venezuela: { e: 'si', max: 500 } })]])
   chk(x.r.monedasHoyTexto === '' && paisesIA(x) === 'Chile,Colombia,Ecuador' && x.calc('Chile', 'Colombia').ok && x.calc('Ecuador', 'Republica Dominicana').ok && !x.calc('Ecuador', 'Venezuela').aviso, t, JSON.stringify(x.r));
 
+console.log('=== solo al detal / solo al mayor (26/12) ===');
+{ const d = correr({ Venezuela: { e: 'si', lado: { detal: 'si', mayor: 'no' } } }), y = correr({ Venezuela: { e: 'si', lado: { detal: 'no', mayor: 'si' } } });
+  chk(d.r.monedasHoyTexto === '' && !d.calc('Ecuador', 'Venezuela').aviso, '"solo al detal": el detal vende normal', d.r.monedasHoyTexto);
+  chk(/De momento no tenemos bolívares/.test(y.r.monedasHoyTexto), '"solo al mayor": el detal dice que de momento no hay', y.r.monedasHoyTexto); }
+
 console.log('=== solo envio / solo recibir ===');
 const s = correr(SOLO), de = s.calc('Chile', 'Colombia'), a = s.calc('Ecuador', 'Republica Dominicana');
 chk(!de.ok && /NO RECIBIMOS dinero desde Chile/.test(de.error) && !/\d/.test(de.error), 'pagar DESDE Chile: la calculadora no da tasa', JSON.stringify(de));

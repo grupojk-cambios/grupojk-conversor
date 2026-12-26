@@ -544,7 +544,7 @@ try {
 // nada, todo sigue como siempre. La cuenta de un pais del que hoy NO se recibe no se le pasa a la IA (cuentasIA).
 __DISPONIBILIDAD__
 let monedasHoy = {};
-try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){}
+try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Date.now(), 'detal'); } catch(e){}
 // + la columna "País activo" de la hoja (23/12): lo fijo, hasta que Kelvin lo cambie. Un "No" ahi manda sobre lo dicho en el grupo.
 monedasHoy = conHojaJK(monedasHoy, paises);
 const noSeRecibe = pais => ['envio', 'cerrado'].indexOf(estadoPaisJK(monedasHoy, pais)) !== -1;

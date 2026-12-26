@@ -36,23 +36,32 @@ function monedasEnJK(t){
   return MONEDAS_JK.filter(m => new RegExp('\\b(?:' + m[2] + ')\\b').test(s)).map(m => m[0]);
 }
 // Lo que dice el equipo. Cada parte ("hay usdt, no hay bs") tiene que entenderse ENTERA; si sobra una palabra, no era esto (null).
-// [{ id, e, max }] o { duda: 'BINANCE' } con "usdt listo" (¿listo porque llegó o porque se acabó?).
+// [{ id, e, max, lado }] o { duda: 'BINANCE' } con "usdt listo" (¿listo porque llegó o porque se acabó?).
+// "Si hay bs (solo al detal)", "no hay usdt al mayor" (Kelvin, 26/12): lado = { detal: 'si', mayor: 'no' }, solo con lo que se dijo. "solo" en un lado
+// quiere decir que en el otro no. Sin nombrar lado, vale para los dos. "al mayor no hay", sin moneda, es la misma de antes.
+const RX_LADO_JK = '(?:(?:al|a|en|para|por|del?)\\s+)?(?:(?:el|los|clientes)\\s+)*(?:(?:al|del?)\\s+)?(?:detal|detalle|mayor|mayoristas?)';
 function dichoDisponibilidad(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 140 || /[?¿]/.test(crudo)) return null;
   const s = llanoMonedaJK(crudo).replace(/(\d)[.,](\d{3})\b/g, '$1$2').replace(/[^a-z0-9$,;.\n]+/g, ' ')
     .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
-  const partes = s.split(/[,;.\n]+|\bpero\b|\by\s+(?=(?:ya\s+|si\s+|aun\s+|todavia\s+)*(?:no|hay|tenemos|llego|llegaron|esperando)\b)/).map(x => x.trim()).filter(Boolean);
+  const conLados = s.replace(/\bpero\s+(?=(?:(?:solo|solamente|unicamente)\s+)?(?:al|para el)\s+(?:detal|mayor)\b(?!\s+(?:si|no|ya|hay)\b))/g, '').replace(new RegExp('\\b((?:y\\s+|pero\\s+)?(?:(?:ya\\s+)?(?:si|no)\\s+(?:hay\\s+)?(?:al|en el|para el)\\s+(?:detal|mayor)|(?:al|en el|para el)\\s+(?:detal|mayor)\\s+(?:si|no|ya no)))\\b', 'g'), (x, p1, i) => i ? '; ' + p1.replace(/^(?:y|pero)\s+/, '') : x);
+  const partes = conLados.split(/[,;.\n]+|\bpero\b|\by\s+(?=(?:ya\s+|si\s+|aun\s+|todavia\s+)*(?:no|hay|tenemos|llego|llegaron|esperando)\b)/).map(x => x.trim()).filter(Boolean);
   if (!partes.length) return null;
   const out = {};
-  let duda = '';
+  let duda = '', idsAntes = [];
   for (const p of partes){
-    const ids = monedasEnJK(p);
+    const lados = [];
+    let r = ' ' + p.replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), x => { lados.push(/detal/.test(x) ? 'detal' : 'mayor'); return ' '; }) + ' ';
+    const ids = monedasEnJK(p).length ? monedasEnJK(p) : lados.length ? idsAntes : [];
     if (!ids.length) return null;
-    let r = ' ' + p.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ') + ' ';
+    idsAntes = ids;
+    r = r.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ');
     let solo = '';
     r = r.replace(/\b(?:solo|solamente|unicamente)\s+(?:(?:para|de|por|en|hacemos|hago)\s+)*(?:recib(?:os?|e|en|ir|imos))\b(?:\s+(?:de|desde)\b)?/, () => { solo = 'recibo'; return ' '; });
     r = r.replace(/\b(?:solo|solamente|unicamente)\s+(?:(?:para|de|por|en|hacemos|hago)\s+)*(?:envi(?:os?|a|ar|amos))\b(?:\s+(?:a|para|hacia)\b)?/, () => { solo = solo ? 'los dos' : 'envio'; return ' '; });
+    let soloLado = false;
+    if (lados.length) r = r.replace(/\b(?:solo|solamente|unicamente|nada mas)\b/g, () => { soloLado = true; return ' '; });
     let max = null;
     r = r.replace(/\bhasta\s+\$?\s*(\d+)\s*(?:\$|usd|dolares)?/, (x, n) => { max = Number(n); return ' '; });
     // (22/12, Kelvin: "Si hay bolivares $5000") el monto sin "hasta": con $ siempre; sin $ solo en USDT y Zelle ("hay 500 usdt"), porque
@@ -79,13 +88,24 @@ function dichoDisponibilidad(texto){
     else if (no) e = (acabo || porHoy) ? 'agotado' : 'no';
     else if (si) e = 'si';
     if (solo === 'los dos') return null;
-    if (solo && !e) e = 'si';                                    // "Chile solo envío"
+    if ((solo || soloLado) && !e) e = 'si';                      // "Chile solo envío", "bs solo al detal"
     if (solo && e !== 'si') return null;
     if (!e || (suelto && e !== 'si')) return null;
-    for (const id of ids) out[id] = Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {});
+    const uno = lados.length && lados.every(x => x === lados[0]) ? lados[0] : '', otro = uno === 'detal' ? 'mayor' : 'detal';
+    const lado = uno ? Object.assign({ [uno]: e }, soloLado && e === 'si' ? { [otro]: 'no' } : {}) : null;
+    for (const id of ids) juntaDichoJK(out, Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {}, lado ? { lado } : {}));
   }
   if (duda) return { duda };
   return Object.keys(out).map(k => out[k]);
+}
+// Lo de un lado se suma a lo ya dicho de esa moneda en el mismo mensaje ("hay bs al detal, al mayor no"); lo demas reemplaza, como siempre.
+function juntaDichoJK(out, d){
+  const a = out[d.id];
+  if (!d.lado || !a){ out[d.id] = d; return; }
+  const base = a.lado || { detal: a.e, mayor: a.e }, lado = Object.assign({}, base, d.lado), si = lado.detal === 'si' || lado.mayor === 'si';
+  const j = Object.assign({}, a, d.e === 'si' ? d : {}, { e: si ? 'si' : d.e, max: si ? (d.max || a.max || null) : null });
+  if (lado.detal && lado.detal === lado.mayor) delete j.lado; else j.lado = lado;
+  out[d.id] = j;
 }
 // Una LISTA de paises en el grupo de ordenes (Kelvin, 23/12: "aqui le voy a pasar que paises hay, y que saldo en cada pais"), un pais por
 // renglon o separados por comas: "Hay: / Colombia $2000 / Peru / Chile no". El renglon sin "hay" hereda el del titulo o el de arriba; sin
@@ -95,17 +115,19 @@ function listaMonedasJK(texto){
   if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo)) return null;
   const partes = crudo.replace(/^([^\n:]{2,40}):\s*/, '$1\n').split(/\n+|,\s+/).map(x => x.trim()).filter(x => /[a-z]/i.test(x));
   const out = {}, faltan = [];
-  let verbo = '';
-  partes.forEach((p, i) => {
+  let verbo = '', ladoT = '';      // "Hay al detal:" vale para los renglones que no digan otro lado
+  partes.forEach((p0, i) => {
+    let p = p0;
     const l = llanoMonedaJK(p).replace(/[^a-z0-9$]+/g, ' ').trim();
     if (!monedasEnJK(p).length){
-      if (i === 0 && /^(?:(?:hola|bot|hoy|ahorita|si|no|hay|tenemos|saldos?|paises|monedas|disponibles?|que|de|del|por|en|cada|pais|dia|lista|los|las|estos|estas)(?:\s+|$))+$/.test(l)){ verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay '; return; }
+      if (i === 0 && /^(?:(?:hola|bot|hoy|ahorita|si|no|hay|tenemos|saldos?|paises|monedas|disponibles?|que|de|del|por|en|cada|pais|dia|lista|los|las|estos|estas|al|detal|mayor|solo)(?:\s+|$))+$/.test(l)){ ladoT = (l.match(/(?:solo )?(?:al )?\b(?:detal|mayor)\b/) || [''])[0]; verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay '; return; }
       faltan.push(p); return;
     }
+    if (ladoT && !/\b(?:detal\w*|mayor\w*)\b/.test(l)) p += ' ' + ladoT;
     let d = dichoDisponibilidad(p);
     if (!d && !/\b(?:si|no|hay|ya)\b/.test(l) && (verbo || /\$|\b(?:usd|dolares)\b/.test(l))) d = dichoDisponibilidad((verbo || 'hay ') + p);
     if (!d || d.duda){ faltan.push(p); return; }
-    for (const x of d) out[x.id] = x;
+    for (const x of d) juntaDichoJK(out, x);
     if (/\bhay\b/.test(l)) verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay ';
   });
   const dicho = Object.keys(out).map(k => out[k]);
@@ -148,12 +170,29 @@ function preguntaDisponibilidad(texto){
   const m = n.match(/\$\s*(\d+)|(\d+)\s*(?:\$|usd|dolares)/) || n.match(/\b(\d{2,6})\b/);
   return { ids, monto: m ? Number(m[1] || m[2]) : null, futuro, aviso: pideAviso };
 }
-// Lo guardado en Redis, solo si es de HOY (hora de Ecuador).
-function monedasDeHoy(crudo, ahora){
+// Lo guardado en Redis, solo si es de HOY (hora de Ecuador). lado = 'detal' o 'mayor': como esta para ESE bot (26/12). Sin lado, tal cual se guardo:
+// e = 'si' si en alguno de los dos hay, y lado = { detal, mayor } solo cuando no son iguales ('' = de ese no han dicho nada).
+function monedasDeHoy(crudo, ahora, lado){
   let v = crudo;
   try { if (typeof v === 'string') v = JSON.parse(v); } catch(e){ v = null; }
   const hoy = new Date(ahora - 5 * 3600000).toISOString().slice(0, 10);
-  return (v && v.dia === hoy && v.m) ? v.m : {};
+  const m = (v && v.dia === hoy && v.m) ? v.m : {};
+  if (!lado) return m;
+  const out = {};
+  for (const id of Object.keys(m)){
+    const st = m[id], e = st.lado ? st.lado[lado] : st.e;
+    if (e) out[id] = st.lado ? Object.assign({}, st, { e, max: e === 'si' ? st.max : null }) : st;
+  }
+  return out;
+}
+// Aplica "hay / no hay ... al detal (o al mayor)" a lo que ya estaba anotado de esa moneda. apagada = en la hoja estaba en No: el otro lado sigue sin haber.
+function anotaLadoJK(a, d, ahora, apagada){
+  const prev = a ? (a.lado || { detal: a.e, mayor: a.e }) : { detal: apagada ? 'no' : '', mayor: apagada ? 'no' : '' };
+  const lado = Object.assign({}, prev, d.lado), si = lado.detal === 'si' || lado.mayor === 'si', nuevo = d.e === 'si' && d.max;
+  const st = Object.assign({}, a || {}, { e: si ? 'si' : (lado.detal || lado.mayor), max: !si ? null : nuevo ? d.max : (a && a.e === 'si' && a.max) || null, lado }, d.solo ? { solo: d.solo } : {});
+  if (nuevo || !a || a.e !== 'si') st.t = ahora;
+  if (lado.detal === lado.mayor) delete st.lado;
+  return st;
 }
 // Como está hoy un país de la hoja: '' (nada dicho, o normal), 'envio', 'recibo', 'no', 'agotado' o 'cerrado' (apagado en la hoja). El efectivo de Venezuela no entra.
 function estadoPaisJK(m, pais){
@@ -193,7 +232,7 @@ function conHojaJK(m, paises, ahora){
   for (const id of Object.keys(out)){
     const st = out[id];
     if (!st.tHoja || (act[id] || '') === (st.hoja || '')) continue;      // cambiaron la hoja a mano despues de decirlo: vale la hoja
-    if (st.e === 'no') delete out[id];
+    if (st.e === 'no'){ if (!st.lado) delete out[id]; }                    // "no hay al mayor" no se dijo de la hoja
     else if (st.solo){ out[id] = Object.assign({}, st); delete out[id].solo; }
   }
   for (const id of Object.keys(act)){
@@ -201,7 +240,7 @@ function conHojaJK(m, paises, ahora){
     if (!a) continue;
     if (a === 'envio' && hay && !(st && st.solo === 'recibo')) out[id] = Object.assign({ sinDecir: !st }, st || { e: 'si' }, { solo: 'envio' });
     else if (a === 'recibo' && !(st && st.e === 'si' && st.solo === 'envio')) out[id] = { e: 'si', solo: 'recibo' };
-    else out[id] = Object.assign({ e: 'cerrado' }, a === 'no' && st && st.e === 'no' ? { pronto: true } : {});
+    else out[id] = Object.assign({ e: 'cerrado' }, st && st.e === 'no' && (a === 'no' || st.lado) ? { pronto: true } : {});
   }
   return out;
 }

@@ -101,6 +101,8 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   `build_v12`, `build_mayor` y `build_ia_atencion` (detal): si cambia, se despliegan los cuatro. "Solo envío" = se manda a ese país pero no se
   recibe desde allá; "solo recibir" = al revés. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
   día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs`, `test_mayor_publicar.mjs` y `test_detal_monedas.mjs`.
+- **Detal y mayor por separado ("si hay bs solo al detal", "no hay usdt al mayor"):** lo entiende `dichoDisponibilidad` y lo anota `anotaLadoJK` (`disponibilidad_jk.js`, `lado` en Redis);
+  cada bot lee lo suyo con `monedasDeHoy(..., 'detal' o 'mayor')`. Vale por el día; "no hay ... al mayor" no toca la hoja. Si cambia, se despliegan los mismos de arriba y "Recordar países apagados". Prueba: `test_pais_activo_hoja.mjs`.
 - **Lo que queda de cada moneda ("hay bs hasta 3000" va bajando):** vive SOLO en `saldo_moneda.js` (suma los pedidos que van en los grupos de
   ese país; no guarda contador; "hay ... hasta" reemplaza el límite, "entraron 4000$ de bs" lo suma); lo copian `build_avisos_cuentas` y `build_mayor`: si cambia, se despliegan los dos. Prueba: `test_saldo_moneda.mjs`.
 - **La cuenta de hoy dicha en avisos ("hoy pasa la internacional de Darío"):** cómo se entiende vive SOLO en `cuenta_hoy_jk.js` (lo copian

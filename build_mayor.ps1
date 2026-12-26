@@ -2505,7 +2505,7 @@ else if (motivoHF === 'rst_sin_monto'){
 else if (motivoHF === 'pedido_moneda'){
   // ---------- ¿SE AGOTO LA MONEDA? (Kelvin, 22/12) ---------- solo avisa el pedido que cruza el limite que anotaron en avisos.
   real = MODO === 'real';
-  const avisoG = avisoAgotadaJK(MONEDAS_DICHAS, FILAS_MONEDA, CSV_MONEDA, Object.assign({}, fila, { id: filaId }));
+  const avisoG = avisoAgotadaJK(MONEDAS_AMBOS, FILAS_MONEDA, CSV_MONEDA, Object.assign({}, fila, { id: filaId }));
   if (avisoG) envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: avisoG, estado_fila: 'visto', vista: avisoG });
 }
 else if (esLiberarTasa(grupo, fila)){

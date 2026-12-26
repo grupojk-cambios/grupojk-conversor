@@ -101,6 +101,34 @@ console.log('=== 5) Los nodos de Google ===');
   chk(l.parameters.operation === 'read' && l.executeOnce === true && l.parameters.documentId.value === p.documentId.value, 'despues la vuelve a leer, una sola vez');
   const m = mundo(), r = await di(m, 'si hay Argentina'); chk(Object.keys(r.escritos[0]).join() === 'Pais,' + COL, 'solo manda el pais y "País activo": ninguna tasa', r.escritos); }
 
+console.log('=== 5b) Solo al detal o solo al mayor (26/12) ===');
+const deLado = (m, ahora, id, lado) => lib.conHojaJK(lib.monedasDeHoy(m.redis, ahora, lado), lib.filasPaisActivoJK(m.publicada).filas, ahora)[id];
+const lados = (m, id, ahora = DIA + MIN) => ['detal', 'mayor'].map(l => (deLado(m, ahora, id, l) || { e: '-' }).e).join();
+for (const [t, id, esp] of [['Si hay bs (solo al detal)', 'Venezuela', 'si,no'], ['si hay bs pero al detal, al mayor no hay', 'Venezuela', 'si,no'], ['si hay bs pero solo al detal', 'Venezuela', 'si,no'], ['Si hay usdt solo al mayor', 'BINANCE', 'no,si'],
+  ['no hay zelle al mayor', 'ZELLE', '-,no'], ['no hay Colombia al detal', 'Colombia', 'no,-'], ['si hay Perú al detal', 'Perú', 'si,-'], ['ya no hay usdt al mayor por hoy', 'BINANCE', '-,agotado'], ['hay Colombia al detal y no al mayor', 'Colombia', 'si,no'], ['hay bs al detal y al mayor', 'Venezuela', 'si,si']]){
+  const m = mundo(), a = JSON.stringify(m.hoja), r = await di(m, t);
+  chk(lados(m, id) === esp && (/^si/i.test(t) || /^hay/.test(t) || (!r.escritos.length && JSON.stringify(m.hoja) === a)), '"' + t + '" -> detal,mayor = ' + esp, [lados(m, id), r]); }
+for (const [pais, id] of [['bs', 'Venezuela'], ['usdt', 'BINANCE'], ['zelle', 'ZELLE'], ['Colombia', 'Colombia'], ['Perú', 'Perú'], ['Chile', 'Chile'], ['Argentina', 'Argentina'], ['Brasil', 'Brasil'], ['Bolivia', 'Bolivia'], ['Uruguay', 'Uruguay'], ['Paraguay', 'Paraguay'], ['México', 'México'], ['Europa', 'Europa'],
+  ['Panamá', 'Panamá'], ['Cuba', 'Cuba'], ['Costa Rica', 'Costa Rica'], ['Nicaragua', 'Nicaragua'], ['Honduras', 'Honduras'], ['Guatemala', 'Guatemala'], ['República Dominicana', 'Dominicana']]){
+  const m = mundo(), r = await di(m, 'Si hay ' + pais + ' (solo al detal)'), g = r && JSON.parse(m.redis).m[id];
+  chk(g && g.e === 'si' && g.lado.detal === 'si' && g.lado.mayor === 'no', pais + ': solo al detal', r); }
+{ const m = mundo(), r = await di(m, 'Si hay bs (solo al detal)');
+  chk(en(m, 'Venezuela') === 'Si' && /bolívares: al \*detal\* \*sí hay\*, al \*mayor\* \*no hay\*/.test(r.texto) && !/Perú/.test(r.texto), 'lo confirma claro, y no nombra otro pais', r.texto);
+  chk(lib.textoMonedasIA(lib.monedasDeHoy(m.redis, DIA + MIN, 'detal')) === '', 'el detal vende normal');
+  await di(m, 'hay bs hasta 500$ al detal', DIA + 2 * MIN); let g = JSON.parse(m.redis).m.Venezuela; chk(g.max === 500 && g.lado.mayor === 'no', 'el limite al detal no le abre los bs al mayor', g);
+  await di(m, 'entraron 300$ de bs', DIA + 3 * MIN); g = JSON.parse(m.redis).m.Venezuela; chk(g.max === 800 && g.lado.mayor === 'no', '"entraron" suma y tampoco', g);
+  await di(m, 'si hay bs al mayor', DIA + 4 * MIN); chk(lados(m, 'Venezuela', DIA + 5 * MIN) === 'si,si' && !JSON.parse(m.redis).m.Venezuela.lado, 'despues llega al mayor: los dos'); 
+  await di(m, 'no hay bs', DIA + 6 * MIN); chk(lados(m, 'Venezuela', DIA + 7 * MIN) === 'cerrado,cerrado' && en(m, 'Venezuela') === 'No', '"no hay bs" apaga los dos');
+  await di(m, 'si hay bs al detal', DIA + 8 * MIN); chk(lados(m, 'Venezuela', DIA + 9 * MIN) === 'si,no' && en(m, 'Venezuela') === 'Si', 'y encenderlo solo al detal no abre el mayor');
+  m.publicada = csv(m.hoja); chk(lados(m, 'Venezuela', DIA + 90 * MIN) === 'si,no', 'sigue igual cuando Google ya publico la hoja');
+  m.hoja.find(f => f.Pais === 'Venezuela')[COL] = 'No'; m.publicada = csv(m.hoja); chk(lados(m, 'Venezuela', DIA + 95 * MIN) === 'cerrado,cerrado', 'un No a mano en la hoja manda sobre los dos'); }
+{ const m = mundo(); await di(m, 'si hay Argentina al detal'); chk(lados(m, 'Argentina') === 'si,no' && en(m, 'Argentina') === 'Si', 'estaba apagada en la hoja: al mayor sigue sin haber'); }
+{ const m = mundo(), r = await di(m, 'si hay Chile solo al detal'); chk(en(m, 'Chile') === 'Solo Envio' && deLado(m, DIA + MIN, 'Chile', 'detal').solo === 'envio' && deLado(m, DIA + MIN, 'Chile', 'mayor').e !== 'si', 'Chile estaba en Solo Envio: se queda asi', r); }
+{ const m = mundo(), a = JSON.stringify(m.hoja), r = await di(m, 'si hay bs solo al detal', Date.parse('2026-11-24T21:00:00-05:00')); chk(/cerrados/.test(r.texto) && JSON.stringify(m.hoja) === a, 'de noche: no lo anota y lo dice', r); }
+{ const ia = async (texto, text) => (await correr(wf, 'Armar Respuesta IA', [{ text }], { 'Entender Pedido': [{ texto, ordenes: true, msgId: 'M', jid: ORD }] }, DIA))[0].texto;
+  chk(/No entendí esa orden y no anoté nada/.test(await ia('Si hay bs (solo al detal)', '*No hay Perú*')), 'la IA ya no contesta con un ejemplo');
+  chk(await ia('¿hay cierre de ayer?', 'No hay cierre de ayer') === 'No hay cierre de ayer', '   ...una pregunta de verdad sale igual'); }
+
 console.log('=== 6) El recordatorio de cada mañana ===');
 { const arma = async h => (await correr(rec, 'Armar Recordatorio', [{ data: csv(h) }], {}, DIA))[0];
   const r = await arma(hojaNueva());
