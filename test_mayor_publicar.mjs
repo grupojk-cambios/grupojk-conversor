@@ -3331,5 +3331,34 @@ console.log('=== 21/12 (revision): RST con puntos, varios RST + correo, ¿cajero
   chk(/iría a BINANCE/.test(txt(r)) && txt(r).indexOf('123456789' + SALTO) !== -1 && /250/.test(txt(r)) && !/A qué país/.test(txt(r)), '"123456789 ID / Usuario Fulanito / 250$" va a BINANCE con el ID', '-> ' + txt(r).slice(0, 200));
 }
 
+console.log('');
+console.log('=== FOTO EN HD: llega dos veces (la normal y su copia) y cuenta UNA (26/12) ===');
+{
+  const PIE = ['Guayaquil', 'Código 1111', 'Codigo 2222', 'Teléfono 0990000001', 'Monto 400'].join(SALTO);
+  const CAPT = { grupo_jid: '120363000000000099@g.us', nombre: 'Captures USDT', tipo: 'destino', activo: true };
+  const foto = pie => ({ imageMessage: { caption: pie } });
+  const copia = (pie, padre, tipo) => ({ messageContextInfo: { messageAssociation: { associationType: tipo || 10, parentMessageKey: padre ? { id: padre } : undefined } },
+                                         associatedChildMessage: { message: foto(pie) } });
+  const vecina = (id, min) => ({ id: 5, mensaje_id: id, tipo: 'captura', estado: 'visto', autor_rol: 'cliente', fecha_mensaje: new Date(new Date(ABIERTO).getTime() - (min || 0) * 60000).toISOString(), datos: entender('', { mensaje: foto(PIE) }).datos });
+  const va = (mensaje, id, recientes, mas) => correr('', Object.assign({ modo: 'real', extra: { mensaje, id }, recientes }, mas || {}));
+  const alBanco = l => l.flatMap(p => p.envios).filter(e => DEST_DE(e.jid) === 'GUAYAQUIL').length;
+  const repes = l => l.flatMap(p => p.envios).filter(e => /MISMO código/.test(e.texto || '')).length;
+  // la copia ya no se guarda, asi que la normal no la encuentra en "Retiros Recientes"
+  const hija = va(copia(PIE, 'HD1'), 'HD1B', [vecina('HD1')]);
+  const hd = [va(foto(PIE), 'HD1', hija.fila ? [vecina('HD1B')] : []), hija];
+  chk(alBanco(hd) === 1 && repes(hd) === 0, 'foto HD con el RST en el pie: UN solo RST al banco y ningún aviso de repetido', '-> ' + alBanco(hd) + ' / ' + repes(hd));
+  chk(!hija.fila && !va(copia(PIE, 'HD1', 'HD_IMAGE_DUAL_UPLOAD'), 'HD1C', []).fila, 'la copia HD no se registra (con el tipo en número o en texto)');
+  const normal = [va(foto(PIE), 'N1', [])];
+  chk(alBanco(normal) === 1 && repes(normal) === 0, 'foto normal con el RST en el pie: se publica igual que siempre');
+  const PAGO = { tipo: 'comprobante', monto: 50, moneda: 'USD', banco: 'Banco Guayaquil' };
+  const pago = [va(foto(''), 'P1', [], { foto: PAGO, destinos: DESTINOS.concat([CAPT]) }), va(copia('', 'P1'), 'P1B', [], { foto: PAGO, destinos: DESTINOS.concat([CAPT]) })];
+  chk(pago.flatMap(p => p.envios).filter(e => e.jid === CAPT.grupo_jid).length === 1, 'foto HD de un pago: va UNA sola vez a Captures USDT', '-> ' + JSON.stringify(pago.map(p => p.envios.map(e => e.etapa))));
+  const album = ['A1', 'A2', 'A3'].map(id => entender('', { id, mensaje: Object.assign({ messageContextInfo: { messageAssociation: { associationType: 1, parentMessageKey: { id: 'ALBUM' } } } }, foto('')) }));
+  chk(album.every(f => f && f.tipo === 'captura'), 'las 3 fotos de un álbum siguen entrando');
+  chk(!!entender('', { mensaje: copia(PIE, null) }), 'una copia que no dice cuál es su foto normal sigue entrando (no se pierde)');
+  const otra = [va(foto(PIE), 'N2', [vecina('N1', 2)])];
+  chk(alBanco(otra) === 0 && repes(otra) === 1, 'un RST repetido de verdad (otro mensaje, mismo código) sigue avisando');
+}
+console.log('');
 console.log(fallos ? ('FALLARON ' + fallos) : 'TODO OK');
 process.exit(fallos ? 1 : 0);

@@ -47,6 +47,11 @@ const grupo = entrada.grupo || {};
 const ev = entrada.data || {};
 const llave = ev.key || {};
 if (!llave.id) return [];
+// (26/12) Una foto en HD llega como DOS mensajes: la normal y su copia HD (associatedChildMessage, tipo 10), con el mismo pie.
+// Corrian a la vez, cada una tomaba a la otra por un RST repetido y no se publicaba ninguna: la copia se ignora. Solo si dice cual es
+// su foto normal; las fotos de un album (tipo 1) y las copias sin esa referencia siguen entrando.
+const asociada = ((ev.message || {}).messageContextInfo || {}).messageAssociation || {};
+if ((ev.message || {}).associatedChildMessage && [10, 'HD_IMAGE_DUAL_UPLOAD'].indexOf(asociada.associationType) !== -1 && (asociada.parentMessageKey || {}).id) return [];
 // Lo que escribe el propio bot (id "3EB0...", fromMe) no se registra: desde la Fase 2 el bot publica en los
 // grupos, y sin esto cada publicacion suya volveria a entrar como un RST nuevo.
 if (llave.fromMe === true && /^3EB0/.test(String(llave.id))) return [];
