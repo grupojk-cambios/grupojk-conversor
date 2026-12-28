@@ -129,4 +129,6 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   despliegan los dos. Si cambia `src/motor.js` o cómo lee la hoja la app, también `build_historial_tasas`. Tabla `historial_tasas` (`sql/`). Prueba: `test_historial_tasas.mjs`.
 - **Varios depósitos en un pedido del detal (28/12):** pasan TODAS las fotos al grupo; las saca el nodo "Separar Fotos" de `build_operacion_publicar` (de día) y
   de `build_liberar_noche` (de noche). El monto no se suma si son monedas distintas (`moneda` en cada captura, `build_ia_atencion`). Prueba: `test_varios_depositos.mjs`.
+- **Espera y "Listo, recibido!" (detal, 28/12):** si el cliente SOLO saluda se esperan 60 s (`soloSaludo` en `build_debounce_admin`); lo demás, 30 o 100. Si manda el depósito y además pregunta la
+  tasa ("taza") o cuándo llega, se le contesta antes de confirmar, y "Listo, recibido!" solo sale con el pedido completo ("Revisar Operacion" y "Respuesta Final" de `build_ia_atencion`). Prueba: `test_espera_y_preguntas.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

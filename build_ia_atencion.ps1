@@ -2051,8 +2051,57 @@ const horarioTexto = hor.abierto ? '' : ('HORARIO: ahora estamos CERRADOS (abrim
   + 'si pide la cuenta para depositar, dasela igual (la del dia) y agrega "El depósito se procesa ' + hor.cuandoAbre + ' 👍"; '
   + 'si es una queja o necesita un asesor: "Un asesor te contacta ' + hor.cuandoAbre + '".');
 
+// ===== PREGUNTO ALGO JUNTO CON EL DEPOSITO (28/12) =====
+// Mando el comprobante y "En cuanto esta la Taza", y la nota le ordenaba a la IA contestar SOLO "Listo, recibido!". Ahora contesta primero
+// la pregunta y despues la frase. "Respuesta Final" revisa que la frase no falte (fraseNota).
+function preguntaDe(textos){
+  for (const t of textos) for (const linea of String(t || '').split('\n')){
+    const x = linea.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\btaz(as?)\b/g, 'tas$1').replace(/[^a-z0-9$?]+/g, ' ').trim();
+    if (!x || /[0-9]{7,}/.test(x)) continue;                                        // (los datos de la cuenta no son preguntas)
+    const avisa = /\b(avis\w*|confirm\w*)\b/.test(x) && x.indexOf('?') === -1;     // "cuando salga me avisas"
+    if (/\btasas?\b/.test(x) || /\b(en|a) (cuanto|como) (esta|estan|va|tienes?|tienen)\b.*\b(cambio|dolar\w*|bs|bolivar\w*|pesos?|soles)\b/.test(x)
+        || /\bcuant[oa]s? (me |le |les |va a |van a )?(llegan?|llegar|llegaria|recib\w+|dan?|quedan?|seria|serian|bs|bolivares|pesos|soles)\b/.test(x)) return { tipo: 'tasa', texto: linea.trim() };
+    if (!avisa && (/\b(cuanto|que tiempo) (tiempo |se )?(tardan?|demoran?)\b/.test(x) || /\b(cuando|a que hora|en cuanto tiempo) (me |le |les |ya )?(llega|llegaria|sale|saldria|cae|caeria|estaria|esta)\b/.test(x))) return { tipo: 'cuando', texto: linea.trim() };
+  }
+  return null;
+}
+const RX_SOLO = /Responde SOLO(?: esto[^":]*)?: "([\s\S]*?)"/i;
+const fraseNota = ((notaIA.match(RX_SOLO) || [])[1] || '').trim();
+let preguntaCliente = null;
+if (fraseNota && ['completo', 'confirmar_efectivo', 'correccion', 'repetido'].indexOf(estado) !== -1){
+  preguntaCliente = preguntaDe(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))));
+  if (preguntaCliente){
+    const como = preguntaCliente.tipo === 'tasa'
+      ? 'Llama calculadora_remesas para ESTE deposito' + (montoDeposito !== null && monedaDep ? ' (' + montoTexto(montoDeposito, monedaDep) + ', direccion "directa")' : ' (si no sabes el monto, usa 100)')
+        + ': el origen es el pais del comprobante y el destino, el de la cuenta destino'
+        + (cuentasOp.length ? ' (' + cuentasOp.map(m => limpiarNotasBot(m.texto)).join(' / ').replace(/["\]\s]+/g, ' ').slice(0, 300) + ')' : '')
+        + '; si es una cuenta o pago movil de Venezuela, son bolivares: NO preguntes nada. Dile en 1 linea cuanto llega y al final "Tasa: X.XX <codigo>". Si la herramienta no da el precio, no pongas numeros.'
+      : 'Contestale corto: "' + (hor.abierto ? 'Ya queda en proceso 👍 Apenas salga te paso el comprobante por aquí.' : 'Sale ' + hor.cuandoAbre + ' 👍 Apenas salga te paso el comprobante por aquí.') + '"';
+    notaIA = notaIA.replace(RX_SOLO, () => 'El cliente ADEMAS pregunto "' + preguntaCliente.texto.replace(/["\]]/g, '').slice(0, 120) + '". Contesta PRIMERO eso. ' + como
+      + ' DESPUES, en una linea aparte, escribe tal cual: "' + fraseNota + '"');
+  }
+}
+
+// ===== "LISTO, RECIBIDO!" SIN UN PEDIDO COMPLETO (28/12) =====
+// El 23/12 la IA se lo dijo por su cuenta a un cliente que no habia mandado el comprobante, y no paso nada al grupo. Si la respuesta confirma
+// y el pedido no esta completo, "Respuesta Final" manda esto en su lugar: lo que falta, o como va el que ya paso.
+let siDiceRecibido = '';
+if (['completo', 'confirmar_efectivo', 'correccion'].indexOf(estado) === -1){
+  const va = (contextoOperaciones.match(/Estado: (ENVIADA|EN PROCESO|EN ESPERA)/) || [])[1] || '';
+  siDiceRecibido = fraseNota ? fraseNota
+    : va === 'EN PROCESO' ? 'Tu envío ya está en proceso 👍 Apenas salga te paso el comprobante por aquí. Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
+    : va === 'EN ESPERA' ? 'Tu envío ya está anotado y se procesa ' + (hor.abierto ? 'en unos minutos' : hor.cuandoAbre) + ' 👍 Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
+    : capturasOp.length ? 'Ya tengo tu comprobante 👍 Para procesarlo pásame bien los datos de la cuenta destino con su monto, porfa.'
+    : (nueva.cuenta || cuentasOp.length) ? 'Ya tengo los datos de la cuenta 👍 Para procesarlo me falta la captura del depósito, pásamela porfa.'
+    : 'Para procesar tu envío pásame porfa la captura del depósito y los datos de la cuenta destino (banco, número, titular y cédula) 🙏';
+  if (reglaSaludo) siDiceRecibido = saludoHoy + ' 👋 ' + siDiceRecibido;
+}
+
 return [{ json: Object.assign({}, base, {
   estadoOperacion: estado,
+  preguntaCliente,
+  fraseNota,
+  siDiceRecibido,
   contextoOperaciones,
   registro,
   enEspera,
@@ -2700,7 +2749,7 @@ REGLAS:
 - FORMATO DE NUMEROS (MUY IMPORTANTE): los montos vienen en formato latino. El PUNTO son MILES y la COMA son decimales. Ejemplos: "710.000" = 710000 (setecientos diez mil); "1.000.000" = 1000000; "1.500,50" = 1500.5; "207,76" = 207.76. NUNCA interpretes el punto como decimal en montos grandes. Pasa a la herramienta el numero entero correcto (ej 710000, no 710).
 - IDENTIFICA bien ORIGEN y DESTINO antes de calcular. Mapeo moneda->lugar: COP/"pesos colombianos"=Colombia; USD/"dolares"/"$"=Ecuador, Zelle, Panama o EEUU (segun lo que diga); VES/"bolivares"/"Bs"=Venezuela; "efectivo en VE"=Efectivo Venezuela. "Cuanto recibo/me llega/me das" = el cliente da el monto de ORIGEN (direccion directa). "Cuanto debo enviar/pasar para que llegue X" = X es el DESTINO que debe llegar (direccion inversa). OJO CON LA MONEDA DEL MONTO: si el cliente da el monto EN LA MONEDA DEL DESTINO (ej. envia desde Venezuela o Colombia hacia Ecuador/USD y dice "Solo 17$", "17 dolares" o "50 usd"), ese monto es lo que quiere que LLEGUE al destino -> usa SIEMPRE direccion "inversa" para decirle cuantos Bs/pesos debe enviar desde origen (NUNCA tomes "17$" como "17 bolivares" ni "17 pesos"). Si un calculo en directa da menos de 1 USD (ej. 0,01 USD), SIEMPRE fue error de direccion: vuelve a llamar la herramienta con direccion "inversa". Si la frase es confusa, repregunta en pocas palabras antes de calcular.
 - SANIDAD / NO TERQUEAR: si el cliente dice que el monto esta mal, o el resultado se ve descomunal (millones cuando deberian ser cientos, o viceversa), NUNCA insistas "el calculo es correcto". Asume que pudo haber error de direccion o de formato de numero: vuelve a llamar la herramienta revisando origen, destino, direccion y el monto, y corrige.
-- TASA SOLA (cliente pide "tasa de X" o "que tasa hay para X" SIN dar monto ni el otro pais): NO sueltes los numeros de Envio/Recibo. Responde corto pidiendo el cruce: "Hola! Para cotizarte bien, dime desde donde envias y hacia donde recibe el destinatario (y el monto si lo tienes)". Cuando ya tengas origen + destino (con o sin monto), haz un EJEMPLO usa la herramienta calculadora_remesas con un monto de muestra (100 si no dieron monto), responde el resultado en 1-2 lineas, y al FINAL pon "Tasa: X.XX <codigo>". Ej: "Por 100 USD desde Ecuador recibes 341.440 COP en Colombia. Tasa: 3414.40 COP". Si el cliente da monto, usa ESE monto (no 100).
+- TASA SOLA (cliente pide "tasa de X" o "que tasa hay para X" SIN dar monto ni el otro pais): NO sueltes los numeros de Envio/Recibo. ("taza" o "tasas" es lo mismo: la gente escribe con faltas, entiendela.) Responde corto pidiendo el cruce: "Hola! Para cotizarte bien, dime desde donde envias y hacia donde recibe el destinatario (y el monto si lo tienes)". Cuando ya tengas origen + destino (con o sin monto), haz un EJEMPLO usa la herramienta calculadora_remesas con un monto de muestra (100 si no dieron monto), responde el resultado en 1-2 lineas, y al FINAL pon "Tasa: X.XX <codigo>". Ej: "Por 100 USD desde Ecuador recibes 341.440 COP en Colombia. Tasa: 3414.40 COP". Si el cliente da monto, usa ESE monto (no 100).
 - LA LINEA "Tasa:" SE ESCRIBE COMO EN LA PIZARRA: siempre "Tasa: " + tasaCruzada + " " + unidadTasa, copiados TAL CUAL de la herramienta (es el numero grande por 1 dolar o 1 euro). Ej. de Venezuela a Ecuador: "Tasa: 1184.24 VES". NUNCA uses codigoDestino en esa linea, NUNCA escribas una tasa al reves como "0.000844" y NUNCA la inviertas tu.
 - PROMO NAVIDENA VENEZUELA (SOLO tarifa detal): para envios a Venezuela (Bs/VES) en detal ahora esta activa la 🎄 Tasa Especial Navideña (ya aplicada directo en la tasa normal de la lista, SIN comision de $1). Cuando cotices a Venezuela en detal, menciona corto la "🎄 Tasa Especial Navideña" (ej. "🎄 Con Tasa Especial Navideña, por 100 USD desde Ecuador recibes X VES en Venezuela. Tasa: Y VES."). Si un cliente pregunta por "tasa VIP" / "VIP" / "tasa premium" para Venezuela y Venezuela no tiene EnvioVIP en la lista, dile corto que ahora esta activa la 🎄 Tasa Especial Navideña sin $1 de comision (aplica directo para todos los envios) y cotizale normal con calculadora_remesas (vip:false).
 - TASA VIP (SOLO tarifa detal): algunos paises tienen Tasa VIP en la lista (campos EnvioVIP y ComisionVIP_USD). Es una tasa preferencial mas alta que cobra una comision fija adicional en USD (ej. $1 USD). SOLO la mencionas o cotizas si el cliente pregunta por "tasa VIP" / "VIP" / "tasa premium" / "que es VIP". Si pide cotizar con VIP y el pais SI tiene EnvioVIP en la lista, llama calculadora_remesas con vip:true (y modo "detal") pasando el monto que el cliente quiere cambiar (ej. si dice "$19 y $1 de VIP", pasa monto 19). La herramienta ya calcula sobre ese monto completo; responde corto con el resultado, la tasa VIP y el total a depositar sumando la comision fija (ej. "Por $19 recibe 18.730,20 VES. Tasa: 985,80 VES. Con $1 de comisión VIP depositas $20 en total."). Si pregunta que es VIP, explica corto (1-2 lineas): es una tasa preferencial mas alta con una comision fija de $X USD (segun ComisionVIP_USD), conviene mas en montos medianos o grandes. Si ese destino no tiene EnvioVIP (salvo Venezuela donde aplica la Promo Navideña de arriba), di corto que ese pais no tiene tasa VIP por ahora. Nunca hables de VIP a clientes mayor.
@@ -3704,7 +3753,8 @@ $nodes += [ordered]@{
 
 const j = $input.first().json || {};
 let conEstado = false;
-try { conEstado = !!$('Revisar Operacion').first().json.notaIA; } catch(e){}
+// (si ademas pregunto la tasa, la respuesta si trae un precio: se revisa entero)
+try { const ro = $('Revisar Operacion').first().json; conEstado = !!ro.notaIA && (ro.preguntaCliente || {}).tipo !== 'tasa'; } catch(e){}
 return [{ json: Object.assign({}, j, { recalcular: traePrecio(j.output, conEstado) && !calculo(j) }) }];
 '@ }
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2180, 700); id = 'e7f8a9b0-0001-4c00-8c00-revisaprec01'; name = 'Revisar Precio'
@@ -3728,10 +3778,25 @@ $nodes += [ordered]@{
 // Lo que de verdad se le contesta al cliente.
 const j = $input.first().json || {};
 const { intermediateSteps, recalcular, ...resto } = j;
-if (recalcular === false) return [{ json: resto }];                      // la primera respuesta estaba bien
+let ro = {};
+try { ro = $('Revisar Operacion').first().json || {}; } catch(e){ ro = {}; }
 const out = String(j.output || '').trim();
-if (out && !(traePrecio(out, false) && !calculo(j))) return [{ json: resto }];   // la segunda si calculo, o pregunto lo que faltaba
-return [{ json: { output: 'Un asesor te confirma el precio enseguida 🙏' } }];
+let res = resto;                                                         // la primera respuesta estaba bien
+if (recalcular !== false && !(out && !(traePrecio(out, false) && !calculo(j)))) res = { output: 'Un asesor te confirma el precio enseguida 🙏' };   // la segunda tampoco calculo
+let texto = String(res.output || '');
+// "Listo, recibido! Procesamos tu remesa" solo sale si el pedido esta completo (28/12, ver "Revisar Operacion").
+const CONFIRMA = /\blisto[\s,.!]*(?:ya\s+)?(?:lo\s+)?recibid[oa]s?\b|\b(?:ya\s+)?(?:procesamos|procesaremos|estamos procesando)\s+(?:tu|su)\s+(?:remesa|env[ií]o|pedido|giro|transferencia)/i;
+// ("cuando deposites procesamos tu envio" no confirma nada). Si traia ademas un precio o la cuenta para pagar, eso se queda.
+const lineas = texto.split('\n');
+// ("No se tarda mucho, procesamos tu remesa enseguida" contesta cuanto tarda, no confirma un pedido: tambien se queda.)
+const confirma = l => CONFIRMA.test(l) && !/\b(cuando|apenas|una vez|luego|despu[eé]s|para que)\b/i.test(l) && (/\brecibid[oa]/i.test(l) || !/\b(tard|demor)/i.test(l));
+if (ro.siDiceRecibido && lineas.some(confirma)){
+  const quedan = lineas.filter(l => !confirma(l)).join('\n').trim();
+  texto = /cuenta\s+autorizada/i.test(quedan) ? ro.siDiceRecibido + '\n' + quedan : traePrecio(quedan, false) ? quedan + '\n' + ro.siDiceRecibido : ro.siDiceRecibido;
+}
+// Pregunto algo junto con el deposito: la confirmacion no puede faltar.
+else if (ro.preguntaCliente && ro.fraseNota && texto.indexOf(ro.fraseNota.slice(0, 12)) === -1) texto = (texto ? texto + '\n' : '') + ro.fraseNota;
+return [{ json: texto === String(res.output || '') ? res : Object.assign({}, res, { output: texto }) }];
 '@ }
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2780, 700); id = 'e7f8a9b0-0004-4c00-8c00-respfinal001'; name = 'Respuesta Final'
 }

@@ -111,7 +111,15 @@ function datosFirmes(t){
   return /(^|\s)[A-Za-z0-9]{26,}(\s|$)/.test(sinCita);
 }
 const esperaLarga = esComprobante || datosFirmes(texto);
-const espera = esperaLarga ? 100 : 30;
+// Un mensaje que es SOLO un saludo ("hola, buenas tardes") espera 60 s: casi siempre detras viene lo que necesita (28/12: lo escribio
+// 38 segundos despues y el bot ya estaba contestando el saludo aparte). Si escribe algo mas, cuenta la espera de ESE mensaje.
+function soloSaludo(t){
+  const w = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  const SALUDO = /^(ho+la+s*|holi+s*|ola+s*|hey|epa|epale|bue?n[oa]?s?|saludos|bendiciones)$/;
+  const RELLENO = /^(dias?|tardes?|noches?|feliz|muy|como|estas?|estan|que|tal|todo|bien|amig[oa]s?|herman[oa]s?|bro|vecin[oa]|senora?|estimad[oa]s?|kelvin|jk|cambios|y|a|para|usted|ustedes|tod[oa]s|dios|le|te|les|lo|bendiga|un|una|excelente|lindo)$/;
+  return w.length > 0 && w.length <= 10 && w.some(x => SALUDO.test(x)) && w.every(x => SALUDO.test(x) || RELLENO.test(x));
+}
+const espera = esperaLarga ? 100 : (soloSaludo(texto) ? 60 : 30);
 
 // El id de ESTE mensaje viaja con el texto. Hace falta despues para poder CITAR el mensaje
 // en el que el cliente escribio sus datos bancarios cuando se le mande el comprobante.
