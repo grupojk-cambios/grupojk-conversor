@@ -729,7 +729,14 @@ console.log('=== 6) COMO QUEDA CABLEADO ===');
   const txt = nodo('AI Agent').parameters.text;
   chk(/notaIA/.test(txt) && /Huella/.test(txt), 'el agente recibe la nota y no ve la huella');
   chk(/ESTADO DE LA OPERACION/.test(nodo('AI Agent').parameters.options.systemMessage), 'el prompt explica la nota');
-  chk(/idImagen/.test(nodo('Re-descargar Imagen').parameters.jsonBody), 'se baja la foto de la captura, no la ultima imagen');
+  chk(/idFoto/.test(nodo('Re-descargar Imagen').parameters.jsonBody) && /\[ap\.idImagen\]/.test(code('Separar Fotos')), 'se baja la foto de la captura, no la ultima imagen');
+  // Varios depositos (28/12): cada comprobante lleva su moneda, y los de monedas distintas no se suman (datos inventados)
+  const enBs = t => t.replace(/Monto: \$([0-9.]+)/, 'Monto: Bs $1');
+  const dos = revisar([{ id: 'F1', texto: captura('40.00', '88880001', 'a1a1') }, { id: 'F2', texto: captura('20.00', '88880002', 'b2b2') }, { id: 'C', texto: CUENTA_VE }], null);
+  chk(dos.estadoOperacion === 'completo' && dos.registro.capturas.map(c => c.id + c.moneda).join() === 'F1USD,F2USD', 'dos depositos que suman la cuenta: COMPLETO, con los dos comprobantes', '-> ' + dos.estadoOperacion);
+  const mixto = m => revisar([{ id: 'F1', texto: captura('40.00', '88880003', 'c3c3') }, { id: 'F2', texto: enBs(captura('15000.00', '88880004', 'd4d4')) }, { id: 'C', texto: m }], null);
+  chk(mixto(CUENTA_VE).estadoOperacion === 'completo', 'dolares y bolivares, y la cuenta dice cuanto: pasa', '-> ' + mixto(CUENTA_VE).estadoOperacion);
+  chk(mixto(CUENTA_VE.replace(SALTO + '$60', '')).estadoOperacion === 'falta_monto', 'y si la cuenta no dice cuanto: se le pregunta (no se inventa una suma)', '-> ' + mixto(CUENTA_VE.replace(SALTO + '$60', '')).estadoOperacion);
   chk(nodo('Redis Guardar Operacion').parameters.ttl === 432000, 'lo pendiente vive en Redis 5 dias (aguanta un cierre largo, como fin de año)', '-> ' + nodo('Redis Guardar Operacion').parameters.ttl);
 }
 

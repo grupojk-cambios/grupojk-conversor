@@ -125,4 +125,6 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **Historial de tasas ("¿a qué tasa vendí el 12 de diciembre?"):** vive SOLO en `historial_tasas.js` (qué se guarda, cómo se entiende la pregunta y qué se
   contesta); lo copian `build_historial_tasas` (cada 2 horas guarda lo que cambió en la hoja; a las 11 pm, todo) y `build_avisos_cuentas`: si cambia, se
   despliegan los dos. Si cambia `src/motor.js` o cómo lee la hoja la app, también `build_historial_tasas`. Tabla `historial_tasas` (`sql/`). Prueba: `test_historial_tasas.mjs`.
+- **Varios depósitos en un pedido del detal (28/12):** pasan TODAS las fotos al grupo; las saca el nodo "Separar Fotos" de `build_operacion_publicar` (de día) y
+  de `build_liberar_noche` (de noche). El monto no se suma si son monedas distintas (`moneda` en cada captura, `build_ia_atencion`). Prueba: `test_varios_depositos.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

@@ -88,7 +88,7 @@ console.log('=== 1) Operacion completa -> lo que se guarda en Supabase ===');
       if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return { first: () => ({ json: payload }), item: { json: payload } };
       if (n === 'Separar Cuentas' || _strip(n) === 'Separar Cuentas') return { all: () => separadas.map(json => ({ json })) };
       if (n === 'Enviar Cuenta Grupo' || _strip(n) === 'Enviar Cuenta Grupo') return { all: () => idsGrupo.map(id => ({ json: { key: { id } } })) };
-      if (n === 'Enviar Imagen Grupo' || _strip(n) === 'Enviar Imagen Grupo') return { first: () => ({ json: { key: { id: idFoto } } }) };
+      if (n === 'Enviar Imagen Grupo' || _strip(n) === 'Enviar Imagen Grupo') return { all: () => [{ json: { key: { id: idFoto } } }] };
       throw new Error('nodo inesperado: ' + n);
     };
     return new Function('$', code('Armar Fila Supabase'))($).map(i => i.json);

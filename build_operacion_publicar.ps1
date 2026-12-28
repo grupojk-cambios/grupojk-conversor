@@ -186,8 +186,14 @@ let cuentas = [];
 try { cuentas = $('Separar Cuentas').all().map(i => i.json); } catch(e){}
 if (cuentas.length < 2) return [];                       // con una sola cuenta no hay nada que sumar
 
-let total = null;
+// Con varios depositos se compara con la SUMA de todos (28/12); si alguno no se leyo o son de monedas distintas, se calla.
+let total = null, capturas = [];
 try { total = $('Cuando lo Llama el Bot').first().json.montoComprobante; } catch(e){}
+try { capturas = ($('Cuando lo Llama el Bot').first().json.registro || {}).capturas || []; } catch(e){}
+if (capturas.length > 1){
+  if (capturas.some(c => typeof c.monto !== 'number' || isNaN(c.monto)) || new Set(capturas.map(c => c.moneda).filter(Boolean)).size > 1) return [];
+  total = capturas.reduce((a, c) => a + c.monto, 0);
+}
 if (total === null || total === undefined) return [];    // no se leyo el monto del comprobante
 
 if (cuentas.some(c => c.monto === null || c.monto === undefined)) return [];  // falta algun monto
@@ -412,7 +418,7 @@ return [{ json: {
       }
       sendBody = $true
       sendHeaders = $true
-      jsonBody = '={ "message": { "key": { "id": "{{ $("Cuando lo Llama el Bot").first().json.idImagen || $json.imgKeyId }}" } }, "convertToMp4": false }'
+      jsonBody = '={ "message": { "key": { "id": "{{ $json.idFoto }}" } }, "convertToMp4": false }'
       genericAuthType = 'httpHeaderAuth'
       authentication = 'genericCredentialType'
     }
@@ -438,8 +444,9 @@ return [{ json: {
   },
   [ordered]@{
     parameters = [ordered]@{
-      url = 'http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin'
-      options = @{}
+      # Si una foto no se pudo bajar va un texto avisando, para que no falte un deposito sin que nadie lo note. De a una: salen en orden.
+      url = '={{ $json.base64 ? "http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin" : "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin" }}'
+      options = @{ batching = @{ batch = @{ batchSize = 1; batchInterval = 1000 } } }
       specifyBody = 'json'
       method = 'POST'
       headerParameters = [ordered]@{
@@ -452,7 +459,7 @@ return [{ json: {
       }
       sendBody = $true
       sendHeaders = $true
-      jsonBody = '={{ JSON.stringify({ number: "593961230380-1601657528@g.us", mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ("Cliente: " + $("Cuando lo Llama el Bot").first().json.nombreMostrar) }) }}'
+      jsonBody = '={{ JSON.stringify($json.base64 ? { number: "593961230380-1601657528@g.us", mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: $("Separar Fotos").item.json.texto } : { number: "593961230380-1601657528@g.us", text: ($("Separar Fotos").item.json.texto + "\n(No se pudo bajar la foto de la captura: revisala en el chat del cliente)") }) }}'
       genericAuthType = 'httpHeaderAuth'
       authentication = 'genericCredentialType'
     }
@@ -677,6 +684,7 @@ function cuentasDelMensaje(t){
 // respaldo, o nada). Sirve para la cabecera cuando el cliente mando UNA sola cuenta sin monto.
 function montoDelDeposito(ro, respaldo){
   const cs = ((ro && ro.registro) || {}).capturas || [];
+  if (new Set(cs.map(c => c.moneda).filter(Boolean)).size > 1) return null;   // monedas distintas: no se suman (28/12)
   if (cs.length && cs.every(c => typeof c.monto === 'number' && !isNaN(c.monto))) return Math.round(cs.reduce((a, c) => a + c.monto, 0) * 100) / 100;
   return (typeof respaldo === 'number' && !isNaN(respaldo)) ? respaldo : null;
 }
@@ -921,8 +929,9 @@ return [{ json: { Fecha:fecha, Cliente:cliente, Numero:numero, CuentaDestino:cue
 function filaBase(reg, numeroOJid, nombre, idImagen){
   reg = reg || {};
   const capturas = Array.isArray(reg.capturas) ? reg.capturas : [];
-  const montos = capturas.map(c => c.monto).filter(m => typeof m === 'number' && !isNaN(m));
   const unicos = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  // Depositos en monedas distintas (dolares y bolivares) no se suman: el monto queda vacio y cada uno esta en 'capturas' (28/12).
+  const montos = unicos(capturas.map(c => c.moneda)).length > 1 ? [] : capturas.map(c => c.monto).filter(m => typeof m === 'number' && !isNaN(m));
   return {
     whatsapp: String(numeroOJid || '').split('@')[0].replace(/\D/g, ''),
     nombre_cliente: nombre || null,
@@ -937,18 +946,18 @@ function filaBase(reg, numeroOJid, nombre, idImagen){
 const ap = $('Cuando lo Llama el Bot').first().json || {};
 const reg = ap.registro || {};
 const idDe = j => String((j && j.key && j.key.id) || (j && j.data && j.data.key && j.data.key.id) || '');
-let separadas = [], enviadas = [], idFoto = '';
+let separadas = [], enviadas = [], idFotos = [];
 try { separadas = $('Separar Cuentas').all().map(i => i.json); } catch(e){}
 try { enviadas = $('Enviar Cuenta Grupo').all().map(i => i.json); } catch(e){}
-try { idFoto = idDe($('Enviar Imagen Grupo').first().json); } catch(e){}
+try { idFotos = $('Enviar Imagen Grupo').all().map(i => idDe(i.json)).filter(Boolean); } catch(e){}
 const base = filaBase(reg, ap.numero || ap.jid, ap.nombreMostrar || ap.nombre, ap.idImagen);
 const ahoraIso = new Date().toISOString();
 return separadas.map((c, i) => ({ json: Object.assign({}, base, {
   estado: 'en_proceso',
   cuentas: [Object.assign({ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) },
                           c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre } : (c.pais ? { pais: c.pais } : {}))],
-  // La foto de la captura va con la primera cuenta: si la operadora responde a la foto, es esa.
-  id_msgs_grupo: [idDe(enviadas[i]), i === 0 ? idFoto : ''].filter(Boolean),
+  // Las fotos de los depositos van con la primera cuenta: si la operadora responde a cualquiera de ellas, es esa.
+  id_msgs_grupo: [idDe(enviadas[i])].concat(i === 0 ? idFotos : []).filter(Boolean),
   fuera_de_horario: false,
   publicado_en: ahoraIso,
   notas: separadas.length > 1 ? ('Cuenta ' + (i + 1) + ' de ' + separadas.length + ' del mismo deposito') : null
@@ -1281,6 +1290,17 @@ $connections = [ordered]@{
     main = @(
       ,@(
         ,[ordered]@{
+          node = 'Separar Fotos'
+          type = 'main'
+          index = 0
+        }
+      )
+    )
+  }
+  'Separar Fotos' = [ordered]@{
+    main = @(
+      ,@(
+        ,[ordered]@{
           node = 'Re-descargar Imagen'
           type = 'main'
           index = 0
@@ -1412,9 +1432,26 @@ $k = 0
 foreach($c in $conImg){ if($c.node -eq 'Separar Cuentas'){ $c.node = 'Leer Grupos de Pais'; $k++ } }
 if($k -ne 1){ throw 'No encontre Enviar Imagen Grupo -> Separar Cuentas' }
 $connections['Leer Grupos de Pais'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Separar Cuentas'; type = 'main'; index = 0 } ) ) }
+# Nodo nuevo (28/12): una foto por cada deposito. Redis Leer ID Imagen -> Separar Fotos -> Re-descargar Imagen
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = @'
+// Una foto por cada deposito del cliente (28/12: mando $70 y $60 para una cuenta de $130 y al grupo solo paso la primera).
+// "Revisar Operacion" ya saco las repetidas y las otras pantallas del mismo pago.
+// Si no vienen los depositos, va la ultima imagen del chat, como siempre.
+const ap = $('Cuando lo Llama el Bot').first().json || {};
+const ids = [ap.idImagen].concat(((ap.registro || {}).capturas || []).map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i);
+if (!ids.length) ids.push(($input.first().json || {}).imgKeyId || '');
+return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + ap.nombreMostrar + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') }, pairedItem: { item: 0 } }));
+'@ }
+  id = 'pub22000-0050-4a00-9a00-pubsepfotos1'
+  name = 'Separar Fotos'
+  type = 'n8n-nodes-base.code'
+  typeVersion = 2
+  position = @(2560, 380)
+}
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
-$nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir."
+$nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos)."
 
 $wf = [ordered]@{
   name = 'Bot JK - Publicar y Registrar Operacion'

@@ -1223,6 +1223,7 @@ function cuentasDelMensaje(t){
 // respaldo, o nada). Sirve para la cabecera cuando el cliente mando UNA sola cuenta sin monto.
 function montoDelDeposito(ro, respaldo){
   const cs = ((ro && ro.registro) || {}).capturas || [];
+  if (new Set(cs.map(c => c.moneda).filter(Boolean)).size > 1) return null;   // monedas distintas: no se suman (28/12)
   if (cs.length && cs.every(c => typeof c.monto === 'number' && !isNaN(c.monto))) return Math.round(cs.reduce((a, c) => a + c.monto, 0) * 100) / 100;
   return (typeof respaldo === 'number' && !isNaN(respaldo)) ? respaldo : null;
 }
@@ -1494,9 +1495,11 @@ const capturasOp = capturasGuardadas.concat(nuevas);
 const vipGuardado = !!(op.vip && vigente(op.vip));
 const mencionoVip = /\bvip\b/i.test(textoAhora) || cuentasAhora.some(m => /\bvip\b/i.test(String(m.texto || '')));
 const montosCap = capturasOp.map(c => c.monto);
-const montoDeposito = (capturasOp.length && montosCap.every(m => typeof m === 'number' && !isNaN(m))) ? montosCap.reduce((a, b) => a + b, 0) : null;
-// La moneda del deposito: la de TODAS sus capturas (si son de monedas distintas o no se sabe, '').
+// Depositos en monedas distintas (dolares y bolivares) no se suman: no hay UN monto del deposito (28/12).
 const monedasCap = capturasOp.map(c => monedaDeCaptura(c.texto));
+const monedasDistintas = new Set(monedasCap.filter(Boolean)).size > 1;
+const montoDeposito = (!monedasDistintas && capturasOp.length && montosCap.every(m => typeof m === 'number' && !isNaN(m))) ? montosCap.reduce((a, b) => a + b, 0) : null;
+// La moneda del deposito: la de TODAS sus capturas (si son de monedas distintas o no se sabe, '').
 const monedaDep = (monedasCap.length && monedasCap.every(m => m && m === monedasCap[0])) ? monedasCap[0] : '';
 
 // ---------- ¿el deposito cuadra con las cuentas? (pedido de Kelvin, 23/11) ----------
@@ -1792,7 +1795,7 @@ if (estado === 'completo' || estado === 'confirmar_efectivo'){
   idImagen = (estado === 'confirmar_efectivo') ? '' : ((capturasOp[0] && capturasOp[0].id) || '');
   // Lo que se guarda en Supabase (ver "Armar Fila Supabase").
   registro = {
-    capturas: capturasOp.map(c => ({ id: c.id || '', monto: (c.monto === undefined ? null : c.monto), ref: c.ref || '', banco: c.banco || '',
+    capturas: capturasOp.map(c => ({ id: c.id || '', monto: (c.monto === undefined ? null : c.monto), moneda: monedaDeCaptura(c.texto), ref: c.ref || '', banco: c.banco || '',
                                      destino: c.destino || '', huella: c.huella || '', texto: String(c.texto || '') })),
     cuentas: cuentasOp.map(m => ({ id: m.id || '', texto: m.texto }))
   };
@@ -2223,6 +2226,7 @@ function cuentasDelMensaje(t){
 // respaldo, o nada). Sirve para la cabecera cuando el cliente mando UNA sola cuenta sin monto.
 function montoDelDeposito(ro, respaldo){
   const cs = ((ro && ro.registro) || {}).capturas || [];
+  if (new Set(cs.map(c => c.moneda).filter(Boolean)).size > 1) return null;   // monedas distintas: no se suman (28/12)
   if (cs.length && cs.every(c => typeof c.monto === 'number' && !isNaN(c.monto))) return Math.round(cs.reduce((a, c) => a + c.monto, 0) * 100) / 100;
   return (typeof respaldo === 'number' && !isNaN(respaldo)) ? respaldo : null;
 }
@@ -2343,8 +2347,9 @@ function bloquesDeCuentas(lista, nombre, todoSiNada, idTodo, montoDeposito, opts
 function filaBase(reg, numeroOJid, nombre, idImagen){
   reg = reg || {};
   const capturas = Array.isArray(reg.capturas) ? reg.capturas : [];
-  const montos = capturas.map(c => c.monto).filter(m => typeof m === 'number' && !isNaN(m));
   const unicos = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  // Depositos en monedas distintas (dolares y bolivares) no se suman: el monto queda vacio y cada uno esta en 'capturas' (28/12).
+  const montos = unicos(capturas.map(c => c.moneda)).length > 1 ? [] : capturas.map(c => c.monto).filter(m => typeof m === 'number' && !isNaN(m));
   return {
     whatsapp: String(numeroOJid || '').split('@')[0].replace(/\D/g, ''),
     nombre_cliente: nombre || null,

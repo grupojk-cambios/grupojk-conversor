@@ -8,7 +8,7 @@
 #  cuenta) NO las pasa a transferir: las deja en Supabase (transacciones_detal_por_whatsapp)
 #  con estado 'en_espera', una fila por cuenta destino. Este workflow las toma al
 #  abrir y, una operacion por vez:
-#    1. publica la captura y cada cuenta en el grupo de transferir, igual que de dia
+#    1. publica la captura (todas, si mandó varios depósitos) y cada cuenta en el grupo de transferir, igual que de dia
 #       (17/12: la cuenta de otro pais -Colombia, Peru, Chile...- va al grupo de su pais, con el
 #       texto que armo el bot de noche; el grupo sale de grupos_mayor, nodo "Leer Grupos de Pais")
 #    2. guarda en Redis (grupoMsg:<id>) de quien es cada publicacion, para que la foto
@@ -83,7 +83,9 @@ for (const r of filas){
     const w = String(r.whatsapp || '');
     donde[clave] = ops.length;
     ops.push({ jid: w.indexOf('@') !== -1 ? w : w + '@s.whatsapp.net', nombre: r.nombre_cliente || 'Cliente',
-               idImagen: r.id_msg_captura || '', filas: [] });
+               idImagen: r.id_msg_captura || '', filas: [],
+               // Todas las fotos de sus depositos (28/12), la de id_msg_captura primero
+               fotos: [r.id_msg_captura].concat(listaDe(r.capturas).map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i) });
   }
   const op = ops[donde[clave]];
   const c = listaDe(r.cuentas)[0] || {};
@@ -98,15 +100,24 @@ return ops.map(o => ({ json: o }));
 '@
 $agruparCode = $agruparCode.Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
 
+# ===================== CODIGO: SEPARAR FOTOS =====================
+$separarFotosCode = @'
+// Una foto por cada deposito del cliente (28/12: mando $70 y $60 para una cuenta de $130 y al grupo solo paso la primera).
+// El bot ya saco las repetidas y las otras pantallas del mismo pago.
+const op = $('Una por Una').first().json;
+const ids = (op.fotos && op.fotos.length) ? op.fotos : [op.idImagen || ''];
+return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + op.nombre + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') }, pairedItem: { item: 0 } }));
+'@
+
 # ===================== CODIGO: SEPARAR CUENTAS DE LA OPERACION =====================
 $separarCode = @'
-// Una publicacion por cuenta de ESTA operacion. La foto de la captura va con la primera cuenta:
-// si la operadora responde a la foto en vez de a la cuenta, se marca esa.
+// Una publicacion por cuenta de ESTA operacion. Las fotos de los depositos van con la primera cuenta:
+// si la operadora responde a una foto en vez de a la cuenta, se marca esa.
 const op = $('Una por Una').first().json;
 const idDe = j => String((j && j.key && j.key.id) || (j && j.data && j.data.key && j.data.key.id) || '');
-let idFoto = '';
-try { idFoto = idDe($('Publicar Captura').first().json); } catch(e){}
-return (op.filas || []).map((f, i) => ({ json: Object.assign({}, f, { idFoto: i === 0 ? idFoto : '' }) }));
+let idFotos = [];
+try { idFotos = $('Publicar Captura').all().map(i => idDe(i.json)).filter(Boolean); } catch(e){}
+return (op.filas || []).map((f, i) => ({ json: Object.assign({}, f, { idFotos: i === 0 ? idFotos : [] }), pairedItem: { item: 0 } }));
 '@
 
 # ===================== CODIGO: ARMAR ACTUALIZACION =====================
@@ -118,7 +129,7 @@ const enviadas = $('Publicar Cuenta').all().map(i => i.json);
 const idDe = j => String((j && j.key && j.key.id) || (j && j.data && j.data.key && j.data.key.id) || '');
 const ahora = new Date().toISOString();
 return separadas.map((f, i) => ({ json: { filaId: f.filaId, estado: 'en_proceso', publicado_en: ahora,
-                                          id_msgs_grupo: [idDe(enviadas[i]), f.idFoto].filter(Boolean) } }));
+                                          id_msgs_grupo: [idDe(enviadas[i])].concat(f.idFotos || []).filter(Boolean) } }));
 '@
 
 $nota = @'
@@ -126,7 +137,7 @@ $nota = @'
 **5 minutos después de abrir** (normal: lunes a sábado 9:05 y domingo 10:05, hora de Ecuador). El reloj corre cada media hora y "Toca Abrir?" mira el horario del día, también el eventual: un día cerrado no se publica nada.
 
 De noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:
-1. publica la captura y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)
+1. publica la captura (todas, si mandó varios depósitos) y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)
 2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente
 3. le manda al cliente el sticker **PEDIDO APROBADO**
 4. pasa las filas a **en_proceso**
@@ -174,14 +185,18 @@ $nodes = @(
     id = 'b1c2d3e4-0004-4a00-8a00-liberar00004'; name = 'Una por Una'; type = 'n8n-nodes-base.splitInBatches'; typeVersion = 3; position = @(528,300)
   },
   [ordered]@{
-    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={ "message": { "key": { "id": "{{ $json.idImagen }}" } }, "convertToMp4": false }'; options = @{} }
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={ "message": { "key": { "id": "{{ $json.idFoto }}" } }, "convertToMp4": false }'; options = @{} }
     id = 'b1c2d3e4-0005-4a00-8a00-liberar00005'; name = 'Bajar Captura'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(704,300)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
   },
   [ordered]@{
+    parameters = @{ jsCode = $separarFotosCode }
+    id = 'b1c2d3e4-0016-4a00-8a00-liberar00016'; name = 'Separar Fotos'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(616,480)
+  },
+  [ordered]@{
     # La foto de la captura con "Cliente: <nombre>". Si no se pudo bajar, va un texto avisando,
     # para que la operadora no se quede sin saber de quien son las cuentas que siguen.
-    parameters = @{ method = 'POST'; url = '={{ $json.base64 ? "http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin" : "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin" }}'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify($json.base64 ? { number: "' + $grupo + '", mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: ("Cliente: " + $("Una por Una").first().json.nombre) } : { number: "' + $grupo + '", text: ("Cliente: " + $("Una por Una").first().json.nombre + "\n(No se pudo bajar la foto de la captura: revisala en el chat del cliente)") }) }}'; options = @{} }
+    parameters = @{ method = 'POST'; url = '={{ $json.base64 ? "http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin" : "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin" }}'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify($json.base64 ? { number: "' + $grupo + '", mediatype: "image", mimetype: ($json.mimetype || "image/jpeg"), media: $json.base64, caption: $("Separar Fotos").item.json.texto } : { number: "' + $grupo + '", text: ($("Separar Fotos").item.json.texto + "\n(No se pudo bajar la foto de la captura: revisala en el chat del cliente)") }) }}'; options = @{ batching = @{ batch = @{ batchSize = 1; batchInterval = 1000 } } } }
     id = 'b1c2d3e4-0006-4a00-8a00-liberar00006'; name = 'Publicar Captura'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(880,300)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
   },
@@ -192,7 +207,7 @@ $nodes = @(
   },
   [ordered]@{
     parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendSticker/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={ "number": "{{ $("Una por Una").first().json.jid }}", "sticker": "https://grupojk-cambios.github.io/grupojk-conversor/logos/sticker-pedido-aprobado.webp" }'; options = @{} }
-    id = 'b1c2d3e4-0008-4a00-8a00-liberar00008'; name = 'Sticker Pedido Aprobado'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1232,300)
+    id = 'b1c2d3e4-0008-4a00-8a00-liberar00008'; name = 'Sticker Pedido Aprobado'; executeOnce = $true; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1232,300)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
   },
   [ordered]@{
@@ -228,7 +243,8 @@ $connections = [ordered]@{
   'Leer Operaciones en Espera'      = @{ main = @( ,@( @{ node='Agrupar Operaciones'; type='main'; index=0 } ) ) }
   'Agrupar Operaciones'             = @{ main = @( ,@( @{ node='Una por Una'; type='main'; index=0 } ) ) }
   # Salida 0 = "listo" (ya no quedan): no hace nada. Salida 1 = la operacion de esta vuelta.
-  'Una por Una'                     = @{ main = (@( ,@() ) + @( ,@( @{ node='Bajar Captura'; type='main'; index=0 } ) )) }
+  'Una por Una'                     = @{ main = (@( ,@() ) + @( ,@( @{ node='Separar Fotos'; type='main'; index=0 } ) )) }
+  'Separar Fotos'                   = @{ main = @( ,@( @{ node='Bajar Captura'; type='main'; index=0 } ) ) }
   'Bajar Captura'                   = @{ main = @( ,@( @{ node='Publicar Captura'; type='main'; index=0 } ) ) }
   'Publicar Captura'                = @{ main = @( ,@( @{ node='Marcar Publicacion Captura'; type='main'; index=0 } ) ) }
   'Marcar Publicacion Captura'      = @{ main = @( ,@( @{ node='Sticker Pedido Aprobado'; type='main'; index=0 } ) ) }
