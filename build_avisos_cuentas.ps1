@@ -541,6 +541,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   const VALOR_HOJA = { '': 'Si', no: 'No', envio: 'Solo Envio', recibo: 'Solo Recibo' };
   const filasM = filasPaisActivoJK(csvM), actM = activosAlDiaJK(m, filasM.filas, ahoraM);
   const cambios = [], sinFila = [];
+  let notaEc = '';
   // "si hay todas" / "no hay ninguna" (28/12): todas las filas de la hoja menos Ecuador (de ahi se paga) y el efectivo (va aparte). Las que estaban en solo
   // envio o solo recibir se quedan asi, aunque en el medio se hayan apagado desde aqui: soloAntesJK lo recuerda.
   const recuerda = (() => { try { const g = $getWorkflowStaticData('global'); return g.soloAntesJK || (g.soloAntesJK = {}); } catch(e){ return {}; } })();
@@ -548,6 +549,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   if (p.pedido === 'moneda' && p.dicho.some(d => d.id === '*')){
     const t = p.dicho.find(d => d.id === '*'), dichas = p.dicho.filter(d => d.id !== '*'), ids = filasM.filas.filter(x => !/efectivo|^\s*ecuador\s*$/i.test(x.nombre)).map(idFila);
     if (!ids.length) return [salida(oido + '⚠️ No pude leer la hoja ahorita (Google no contestó), así que no cambié nada. Escríbelo otra vez en un minuto.')];
+    if (t.ecuador) notaEc = '\n\n⚠️ Ecuador no lo toqué: de ahí pagan los clientes. Si de verdad lo quieres cambiar, hazlo a mano en la hoja.';
     p.dicho = ids.filter((id, i) => ids.indexOf(id) === i && !dichas.some(d => d.id === id)).map(id => {
       const era = /^(?:envio|recibo)$/.test(actM[id] || '') ? actM[id] : actM[id] === 'no' ? recuerda[id] : '';
       return Object.assign({}, t, { id, todas: true }, t.lado ? { lado: Object.assign({}, t.lado) } : {}, t.e === 'si' && era ? { solo: era } : {});
@@ -637,7 +639,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
       : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.';
     return [salida(oido + [hojaV, dichoV].filter(Boolean).join('\n\n'))];
   }
-  const notas = (sinFila.length ? '\n\n⚠️ En la hoja de tasas no hay fila de ' + sinFila.join(', ') + (p.soloHoja ? '.' : ': lo anoté solo hasta el cierre.') : '')
+  const notas = notaEc + (sinFila.length ? '\n\n⚠️ En la hoja de tasas no hay fila de ' + sinFila.join(', ') + (p.soloHoja ? '.' : ': lo anoté solo hasta el cierre.') : '')
     + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : '');
   const soloEfe = (p.efectivo || []).length && !p.dicho.length;
   const notaE = (p.efectivo || []).length ? (ciudadSin.length ? '\n\n⚠️ En la hoja no hay fila de efectivo en ' + ciudadSin.join(', ') + '.' : '') + (cambios.some(c => !c.id) ? '\n_El efectivo es solo del detal, y queda así en la hoja hasta que lo cambien._' : '') : '';

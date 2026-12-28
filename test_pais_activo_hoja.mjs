@@ -147,6 +147,11 @@ const memG = {}, diM = (m, t, ahora, o) => { memoriaN = memG; return di(m, t, ah
   m.publicada = csvC(m.hoja); await diM(m, 'hay todas', DIA + 26 * 60 * MIN);
   chk(foto(m) === 'Si,Solo Envio,Solo Recibo,Si,Si,Si,Si,Si,Si,Si,Si,' + EFE, '   ...y al encenderlas al otro dia, Chile y Brasil vuelven como estaban', foto(m)); }
 { const m = grande(); await di(m, 'si hay todas menos bs'); chk(foto(m).startsWith('Si,Solo Envio,Solo Recibo,Si,Si,No,Si') && lados(m, 'Venezuela') === 'cerrado,cerrado', '"todas menos bs"', foto(m)); }
+for (const t of ['si hay todas las monedas, menos bolívares, menos Colombia, menos Ecuador', 'Si hay todas menos bolívares, Colombia y Ecuador', 'si hay todas\nmenos bs\nmenos Colombia y menos Ecuador']){
+  const m = grande(), r = await di(m, t); chk(foto(m) === 'Si,Solo Envio,Solo Recibo,No,Si,No,Si,Si,Si,Si,Si,' + EFE && /Ecuador no lo toqué/.test(r.texto), JSON.stringify(t) + ': apaga las dos y avisa que Ecuador no', [foto(m), r.texto]); }
+{ const m = grande(), r = await di(m, 'si hay todas, menos bs, menos usdt'); chk(en(m, 'USDT') === 'No' && en(m, 'Venezuela') === 'No' && en(m, 'Colombia') === 'Si' && !/Ecuador/.test(r.texto), '"menos" repetido, sin Ecuador', r.texto); }
+{ const m = grande(); await di(m, 'si hay todas, menos bs, menos efectivo, menos Colombia'); chk(foto(m) === 'Si,Solo Envio,Solo Recibo,No,Si,No,Si,Si,Si,Si,Si,No,No,No,No,No', '   ...y con el efectivo en el medio', foto(m)); }
+{ const m = grande(); await di(m, 'hay todas menos bs, Colombia y efectivo'); chk(foto(m) === 'Si,Solo Envio,Solo Recibo,No,Si,No,Si,Si,Si,Si,Si,No,No,No,No,No', '   ...o de ultimo en una lista', foto(m)); }
 { const m = grande(), a = foto(m); await di(m, 'no hay ninguna al mayor'); chk(foto(m) === a && lados(m, 'Colombia') === '-,no', '"no hay ninguna al mayor": la hoja no cambia', [foto(m), lados(m, 'Colombia')]); }
 { const m = grande(); await di(m, 'hay zelle hasta 500$'); await di(m, 'si hay todas', DIA + MIN); chk(JSON.parse(m.redis).m.ZELLE.max === 500, 'el limite que ya tenia una moneda sigue'); }
 { const m = grande(), a = foto(m); m.publicada = '<html>x</html>'; const r = await di(m, 'si hay todas'); chk(foto(m) === a && /no cambié nada/.test(r.texto), 'si Google falla: no toca nada y lo dice', r); }

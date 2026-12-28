@@ -49,9 +49,11 @@ function dichoDisponibilidad(texto){
   const s = llanoMonedaJK(crudo).replace(/(\d)[.,](\d{3})\b/g, '$1$2').replace(/[^a-z0-9$,;.\n]+/g, ' ')
     .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
   const menos = [];
-  const sinMenos = !new RegExp('\\b' + RX_TODAS_JK + '\\b').test(s) ? s : s.replace(/\b(?:menos|excepto|salvo)\s+([^;.\n]+)/, (x, l) => {
-    const resto = l.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:y|ni|en|de|el|la|los|las)\b|[,\s]+/g, '');
+  let ecuador = false;      // "menos Ecuador": no se apaga desde aqui (de ahi pagan los clientes), pero se avisa
+  const sinMenos = !new RegExp('\\b' + RX_TODAS_JK + '\\b').test(s) ? s : s.replace(/\b(?:menos|excepto|salvo)\s+([^;.\n]+)/g, (x, l) => {
+    const resto = l.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:y|ni|en|de|el|la|los|las|menos|excepto|salvo|ecuador)\b|[,\s]+/g, '');
     if (resto) return x;
+    if (/\becuador\b/.test(l)) ecuador = true;
     menos.push(...monedasEnJK(l)); return ' ';
   });
   const conLados = sinMenos.replace(/\bpero\s+(?=(?:(?:solo|solamente|unicamente)\s+)?(?:al|para el)\s+(?:detal|mayor)\b(?!\s+(?:si|no|ya|hay)\b))/g, '').replace(new RegExp('\\b((?:y\\s+|pero\\s+)?(?:(?:ya\\s+)?(?:si|no)\\s+(?:hay\\s+)?(?:al|en el|para el)\\s+(?:detal|mayor)|(?:al|en el|para el)\\s+(?:detal|mayor)\\s+(?:si|no|ya no)))\\b', 'g'), (x, p1, i) => i ? '; ' + p1.replace(/^(?:y|pero)\s+/, '') : x);
@@ -107,7 +109,7 @@ function dichoDisponibilidad(texto){
     if (todas && (max !== null || solo || (todas === 'todas') !== (e === 'si'))) return null;
     const uno = lados.length && lados.every(x => x === lados[0]) ? lados[0] : '', otro = uno === 'detal' ? 'mayor' : 'detal';
     const lado = uno ? Object.assign({ [uno]: e }, soloLado && e === 'si' ? { [otro]: 'no' } : {}) : null;
-    for (const id of ids) juntaDichoJK(out, Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {}, lado ? { lado } : {}));
+    for (const id of ids) juntaDichoJK(out, Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {}, lado ? { lado } : {}, todas && ecuador ? { ecuador } : {}));
     if (todas) for (const id of menos) juntaDichoJK(out, Object.assign({ id, e: e === 'si' ? 'no' : 'si', max: null }, uno ? { lado: { [uno]: e === 'si' ? 'no' : 'si' } } : {}));
   }
   if (duda) return { duda };
@@ -162,7 +164,7 @@ function separaEfectivoJK(texto){
     const quitaCiudades = s => s.replace(new RegExp('\\b' + RX_CIUDAD_JK + '\\b', 'g'), x => { ciudades.push(x); return ' '; });
     const es = /\befectivo\b/.test(l), sobra = s => quitaCiudades(s).replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), ' ')
       .replace(/\b(?:si|no|ya|hay|tenemos|sin|efectivo|dolares|usd|venezuela|vzla|ciudad(?:es)?|estados?|tod[oa]s?|ningun[oa]?|solo|solamente|nada mas|por hoy|hoy|ahorita|ahora|en|de|del|el|la|las|los|para|tambien|y|e)\b/g, ' ').trim();
-    if (!es && !(antes && !sobra(l) && ciudades.length)){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
+    if (!es && !(antes && !sobra(l) && ciudades.length)){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l) || (menos && !suyo); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
     ciudades.length = 0;
     if (sobra(l)) return null;
     if (es){
