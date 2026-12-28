@@ -40,12 +40,21 @@ function monedasEnJK(t){
 // "Si hay bs (solo al detal)", "no hay usdt al mayor" (Kelvin, 26/12): lado = { detal: 'si', mayor: 'no' }, solo con lo que se dijo. "solo" en un lado
 // quiere decir que en el otro no. Sin nombrar lado, vale para los dos. "al mayor no hay", sin moneda, es la misma de antes.
 const RX_LADO_JK = '(?:(?:al|a|en|para|por|del?)\\s+)?(?:(?:el|los|clientes)\\s+)*(?:(?:al|del?)\\s+)?(?:detal|detalle|mayor|mayoristas?)';
+// "Si hay todas", "no hay ninguna", "hay todas menos bs" (Kelvin, 28/12): id '*' = todas las de la hoja (se abre en "Armar Respuesta"); lo que va despues de
+// "menos" es lo contrario. "hay moneda para todos" o "no hay todas" no es claro: null.
+const RX_TODAS_JK = '(?:tod[oa]s?(?:\\s+(?:las|los|mis|nuestras))?(?:\\s+(?:monedas?|pais(?:es)?))?|ningun[oa]?(?:\\s+(?:monedas?|pais(?:es)?))?)(?:\\s+activ[oa]s?)?';
 function dichoDisponibilidad(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 140 || /[?¿]/.test(crudo)) return null;
   const s = llanoMonedaJK(crudo).replace(/(\d)[.,](\d{3})\b/g, '$1$2').replace(/[^a-z0-9$,;.\n]+/g, ' ')
     .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
-  const conLados = s.replace(/\bpero\s+(?=(?:(?:solo|solamente|unicamente)\s+)?(?:al|para el)\s+(?:detal|mayor)\b(?!\s+(?:si|no|ya|hay)\b))/g, '').replace(new RegExp('\\b((?:y\\s+|pero\\s+)?(?:(?:ya\\s+)?(?:si|no)\\s+(?:hay\\s+)?(?:al|en el|para el)\\s+(?:detal|mayor)|(?:al|en el|para el)\\s+(?:detal|mayor)\\s+(?:si|no|ya no)))\\b', 'g'), (x, p1, i) => i ? '; ' + p1.replace(/^(?:y|pero)\s+/, '') : x);
+  const menos = [];
+  const sinMenos = !new RegExp('\\b' + RX_TODAS_JK + '\\b').test(s) ? s : s.replace(/\b(?:menos|excepto|salvo)\s+([^;.\n]+)/, (x, l) => {
+    const resto = l.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:y|ni|en|de|el|la|los|las)\b|[,\s]+/g, '');
+    if (resto) return x;
+    menos.push(...monedasEnJK(l)); return ' ';
+  });
+  const conLados = sinMenos.replace(/\bpero\s+(?=(?:(?:solo|solamente|unicamente)\s+)?(?:al|para el)\s+(?:detal|mayor)\b(?!\s+(?:si|no|ya|hay)\b))/g, '').replace(new RegExp('\\b((?:y\\s+|pero\\s+)?(?:(?:ya\\s+)?(?:si|no)\\s+(?:hay\\s+)?(?:al|en el|para el)\\s+(?:detal|mayor)|(?:al|en el|para el)\\s+(?:detal|mayor)\\s+(?:si|no|ya no)))\\b', 'g'), (x, p1, i) => i ? '; ' + p1.replace(/^(?:y|pero)\s+/, '') : x);
   const partes = conLados.split(/[,;.\n]+|\bpero\b|\by\s+(?=(?:ya\s+|si\s+|aun\s+|todavia\s+)*(?:no|hay|tenemos|llego|llegaron|esperando)\b)/).map(x => x.trim()).filter(Boolean);
   if (!partes.length) return null;
   const out = {};
@@ -53,7 +62,10 @@ function dichoDisponibilidad(texto){
   for (const p of partes){
     const lados = [];
     let r = ' ' + p.replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), x => { lados.push(/detal/.test(x) ? 'detal' : 'mayor'); return ' '; }) + ' ';
-    const ids = monedasEnJK(p).length ? monedasEnJK(p) : lados.length ? idsAntes : [];
+    let todas = '';
+    r = r.replace(new RegExp('(\\bpara\\s+)?\\b' + RX_TODAS_JK + '\\b'), (x, para) => { if (para) return x; todas = /ningun/.test(x) ? 'ninguna' : 'todas'; return ' '; });
+    if (todas && monedasEnJK(p).length) return null;
+    const ids = todas ? ['*'] : monedasEnJK(p).length ? monedasEnJK(p) : lados.length ? idsAntes : [];
     if (!ids.length) return null;
     idsAntes = ids;
     r = r.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ');
@@ -84,6 +96,7 @@ function dichoDisponibilidad(texto){
     r = r.replace(/\b(?:disponibles?|llego|llegaron|mas|ya|y|o|ni|de|en|el|la|los|las|moneda|hoy|ahora|ahorita|aun|todavia|nada|por|para|envios?|enviar|bastante|bueno|bien|momento|los momentos)\b/g, ' ').replace(/[$\s]+/g, '');
     if (r) return null;
     let e = '';
+    if (listo && todas) return null;                             // "todo listo" es charla
     if (listo && !no && !si){ if (porHoy) e = 'agotado'; else { duda = duda || ids[0]; continue; } }
     else if (no) e = (acabo || porHoy) ? 'agotado' : 'no';
     else if (si) e = 'si';
@@ -91,9 +104,11 @@ function dichoDisponibilidad(texto){
     if ((solo || soloLado) && !e) e = 'si';                      // "Chile solo envío", "bs solo al detal"
     if (solo && e !== 'si') return null;
     if (!e || (suelto && e !== 'si')) return null;
+    if (todas && (max !== null || solo || (todas === 'todas') !== (e === 'si'))) return null;
     const uno = lados.length && lados.every(x => x === lados[0]) ? lados[0] : '', otro = uno === 'detal' ? 'mayor' : 'detal';
     const lado = uno ? Object.assign({ [uno]: e }, soloLado && e === 'si' ? { [otro]: 'no' } : {}) : null;
     for (const id of ids) juntaDichoJK(out, Object.assign({ id, e, max: e === 'si' ? max : null }, suma ? { suma: true } : {}, solo ? { solo } : {}, lado ? { lado } : {}));
+    if (todas) for (const id of menos) juntaDichoJK(out, Object.assign({ id, e: e === 'si' ? 'no' : 'si', max: null }, uno ? { lado: { [uno]: e === 'si' ? 'no' : 'si' } } : {}));
   }
   if (duda) return { duda };
   return Object.keys(out).map(k => out[k]);
@@ -112,7 +127,7 @@ function juntaDichoJK(out, d){
 // nada, vale solo si trae monto en $ o "si"/"no". { dicho, faltan } (faltan = los renglones que no se entendieron) o null si no es una lista.
 function listaMonedasJK(texto){
   const crudo = String(texto || '').trim();
-  if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo)) return null;
+  if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || new RegExp('\\b' + RX_TODAS_JK + '\\b').test(llanoMonedaJK(crudo))) return null;
   const partes = crudo.replace(/^([^\n:]{2,40}):\s*/, '$1\n').split(/\n+|,\s+/).map(x => x.trim()).filter(x => /[a-z]/i.test(x));
   const out = {}, faltan = [];
   let verbo = '', ladoT = '';      // "Hay al detal:" vale para los renglones que no digan otro lado
@@ -132,6 +147,36 @@ function listaMonedasJK(texto){
   });
   const dicho = Object.keys(out).map(k => out[k]);
   return partes.length >= 2 && dicho.length >= 2 && dicho.length >= faltan.length ? { dicho, faltan } : null;
+}
+// El EFECTIVO en Venezuela (Kelvin, 28/12): "si hay efectivo Venezuela", "no hay efectivo Mérida", solo o junto a lo demas ("hay todas y efectivo solo al detal").
+// Va por ciudad en la hoja y es solo del detal. { resto, efectivo: [{ e, ciudades }] } (sin ciudades = todas), { duda: true } si no dice que es en Venezuela, o null.
+const RX_CIUDAD_JK = '(?:merida|(?:el\\s+)?vigia|ejido|tovar|carabobo|valencia|puerto cabello|portuguesa|guanare|acarigua|caracas|maracay|aragua|lara|barquisimeto|falcon|coro|punto fijo|trujillo|valera|zulia|maracaibo|cabimas|ciudad ojeda|anzoategui|puerto la cruz|barcelona|lecheria|el\\s?tigre|nueva esparta|margarita|porlamar|apure|san fernando|tachira|san cristobal|barinas|yaracuy|san felipe|cojedes|san carlos|guarico|miranda|la guaira|vargas|sucre|cumana|monagas|maturin|puerto ordaz|ciudad bolivar|delta amacuro|tucupita|amazonas)';
+function separaEfectivoJK(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || !/\befectivo\b/.test(llanoMonedaJK(crudo))) return null;
+  const trozos = crudo.replace(/\s(?:menos|excepto|salvo)\s+(?:el\s+)?(efectivo)/i, ', no hay $1 Venezuela').split(/([,;.\n]+|\s+(?:y|e|pero|tambi[eé]n)\s+)/i), resto = [], efectivo = [];
+  let verbo = '', antes = false, duda = false, menos = false;      // "todas menos bs y efectivo": el efectivo tampoco
+  for (let i = 0; i < trozos.length; i += 2){
+    let l = ' ' + llanoMonedaJK(trozos[i]).replace(/[^a-z0-9$]+/g, ' ').trim() + ' ';
+    const suyo = /\b(?:no|sin)\b/.test(l) ? 'no' : /\b(?:si|hay|tenemos)\b/.test(l) ? 'si' : '', ciudades = [];
+    const quitaCiudades = s => s.replace(new RegExp('\\b' + RX_CIUDAD_JK + '\\b', 'g'), x => { ciudades.push(x); return ' '; });
+    const es = /\befectivo\b/.test(l), sobra = s => quitaCiudades(s).replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), ' ')
+      .replace(/\b(?:si|no|ya|hay|tenemos|sin|efectivo|dolares|usd|venezuela|vzla|ciudad(?:es)?|estados?|tod[oa]s?|ningun[oa]?|solo|solamente|nada mas|por hoy|hoy|ahorita|ahora|en|de|del|el|la|las|los|para|tambien|y|e)\b/g, ' ').trim();
+    if (!es && !(antes && !sobra(l) && ciudades.length)){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
+    ciudades.length = 0;
+    if (sobra(l)) return null;
+    if (es){
+      const mayor = /\bmayor/.test(l), detal = /\bdetal/.test(l), e = suyo || (menos && !detal ? (verbo === 'no' ? 'si' : 'no') : verbo) || (detal ? 'si' : '');
+      if (!e || (mayor && !detal)) return null;
+      if (!ciudades.length && !/\b(?:venezuela|vzla)\b/.test(l) && !detal && !menos) duda = true;
+      efectivo.push({ e, ciudades }); verbo = e;
+    } else if (suyo && suyo !== efectivo[efectivo.length - 1].e) efectivo.push({ e: suyo, ciudades });
+    else efectivo[efectivo.length - 1].ciudades.push(...ciudades);
+    antes = true;
+  }
+  if (duda && !efectivo.some(x => x.ciudades.length)) return { duda: true };
+  const r = resto.join('').trim();
+  return { resto: /[a-z]/.test(llanoMonedaJK(r).replace(/\b(?:si|no|ya|hay|tenemos)\b/g, '')) ? r : '', efectivo };
 }
 // "hay bs 4000", sin decir si son $: true si con el $ se entenderia (se le pregunta en vez de callarse).
 function faltaDolarJK(texto){
@@ -210,9 +255,9 @@ function activosDeHojaJK(csv){
 // Las filas de la hoja con su nombre TAL CUAL esta escrito (para poder cambiarla) y el titulo de la columna. { columna: '' } si no existe.
 function filasPaisActivoJK(csv){
   const filas = String(csv || '').split('\n').map(l => { const c = []; let q = false, cur = ''; for (const x of l.replace(/\r$/, '')){ if (x === '"') q = !q; else if (x === ',' && !q){ c.push(cur); cur = ''; } else cur += x; } c.push(cur); return c; });
-  const i = (filas[0] || []).findIndex(h => /activo/i.test(h));
+  const i = (filas[0] || []).findIndex(h => /activo/i.test(h)), k = (filas[0] || []).findIndex(h => /^\s*ciudad/i.test(h));
   if (i === -1) return { columna: '', filas: [] };
-  return { columna: filas[0][i], filas: filas.slice(1).filter(c => String(c[0] || '').trim()).map(c => ({ crudo: c[0], nombre: c[0].trim(), activo: estadoActivo(c[i]) })) };
+  return { columna: filas[0][i], colCiudad: k === -1 ? '' : filas[0][k], filas: filas.slice(1).filter(c => String(c[0] || '').trim()).map(c => ({ crudo: c[0], nombre: c[0].trim(), ciudad: k === -1 ? '' : String(c[k] || '').trim(), activo: estadoActivo(c[i]) })) };
 }
 // Lo que se dice en el grupo de ordenes tambien CAMBIA la hoja (Kelvin, 23/12: "si hay" -> Si, "no hay" -> No...): lo hace "Avisos: pasar cuentas
 // y tasas", y deja en Redis lo que escribio: hoja ('' = Si, 'no', 'envio', 'recibo') y tHoja (cuando). Google tarda unos minutos en publicar

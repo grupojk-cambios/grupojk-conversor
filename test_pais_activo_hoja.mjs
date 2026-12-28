@@ -11,10 +11,11 @@ const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 let fallos = 0;
 const chk = (ok, etiqueta, detalle) => { if (!ok) fallos++; console.log('  ' + (ok ? 'OK   ' : 'FALLO') + ' ' + etiqueta + (ok ? '' : '  ->  ' + (typeof detalle === 'string' ? detalle : JSON.stringify(detalle)))); };
 const reloj = ms => class extends Date { constructor(...a){ if (a.length) super(...a); else super(ms); } static now(){ return ms; } };
+let memoriaN = {};
 const correr = async (w, n, entrada, tablas, ahora) => (await new AsyncFunction('$input', '$', '$getWorkflowStaticData', 'Date', nodo(w, n).parameters.jsCode)(
   { first: () => ({ json: entrada[0] }), all: () => entrada.map(json => ({ json })) },
   x => { if (!(x in tablas)) throw new Error('Node "' + x + '" not executed'); const l = tablas[x].map(json => ({ json })); return { first: () => l[0], all: () => l }; },
-  () => ({}), reloj(ahora)) || []).map(i => i.json);
+  () => memoriaN, reloj(ahora)) || []).map(i => i.json);
 
 const DIA = Date.parse('2026-11-24T10:00:00-05:00'), MIN = 60000, ORD = '120363415347753453@g.us', COL = 'País activo';
 const hojaNueva = () => [['Argentina', 'No'], ['Chile', 'Solo Envio'], ['Colombia', 'Si'], ['Perú', ''], ['Venezuela', 'Si'], ['República Dominicana', 'No'], ['cuba', 'No'], ['Zelle', 'Si'], ['USDT', 'Si'],
@@ -31,8 +32,8 @@ async function di(mundo, texto, ahora = DIA, o = {}){
   if (!r.guardar) return { ped: ped[0], texto: r.texto, escritos: [] };
   let escritos = [];
   if ((r.cambios || []).length){
-    escritos = await correr(wf, 'Filas de la Hoja', [r], T, ahora);
-    if (!o.falla) for (const e of escritos) for (const f of mundo.hoja) if (f.Pais === e.Pais) f[COL] = e[COL];
+    escritos = await correr(wf, 'Filas de la Hoja', o.sinLeer ? [{ error: 'x' }] : mundo.hoja, T, ahora);
+    if (!o.falla) for (const e of escritos) for (const f of mundo.hoja) if (f.row_number === e.row_number) f[COL] = e[COL];
     T['Leer Hoja de Tasas'] = o.sinLeer ? [{ error: 'x' }] : mundo.hoja;
     [r] = await correr(wf, 'Revisar Hoja', T['Leer Hoja de Tasas'], T, ahora);
     T['Revisar Hoja'] = [r];
@@ -97,9 +98,9 @@ console.log('=== 4) Despues del cierre ===');
 
 console.log('=== 5) Los nodos de Google ===');
 { const u = nodo(wf, 'Cambiar País Activo'), l = nodo(wf, 'Leer Hoja de Tasas'), p = u.parameters;
-  chk(p.operation === 'update' && p.columns.matchingColumns.join() === 'Pais' && p.sheetName.value === '0' && p.options.handlingExtraData === 'ignoreIt' && p.columns.mappingMode === 'autoMapInputData', 'cambia por la columna "Pais", en la pestaña de tasas, sin crear columnas', p);
+  chk(p.operation === 'update' && p.columns.matchingColumns.join() === 'row_number' && p.sheetName.value === '0' && p.options.handlingExtraData === 'ignoreIt' && p.columns.mappingMode === 'autoMapInputData', 'cambia por el numero de fila, en la pestaña de tasas, sin crear columnas', p);
   chk(l.parameters.operation === 'read' && l.executeOnce === true && l.parameters.documentId.value === p.documentId.value, 'despues la vuelve a leer, una sola vez');
-  const m = mundo(), r = await di(m, 'si hay Argentina'); chk(Object.keys(r.escritos[0]).join() === 'Pais,' + COL, 'solo manda el pais y "País activo": ninguna tasa', r.escritos); }
+  const m = mundo(), r = await di(m, 'si hay Argentina'); chk(Object.keys(r.escritos[0]).join() === 'row_number,' + COL, 'solo manda la fila y "País activo": ninguna tasa', r.escritos); }
 
 console.log('=== 5b) Solo al detal o solo al mayor (26/12) ===');
 const deLado = (m, ahora, id, lado) => lib.conHojaJK(lib.monedasDeHoy(m.redis, ahora, lado), lib.filasPaisActivoJK(m.publicada).filas, ahora)[id];
@@ -128,6 +129,37 @@ for (const [pais, id] of [['bs', 'Venezuela'], ['usdt', 'BINANCE'], ['zelle', 'Z
 { const ia = async (texto, text) => (await correr(wf, 'Armar Respuesta IA', [{ text }], { 'Entender Pedido': [{ texto, ordenes: true, msgId: 'M', jid: ORD }] }, DIA))[0].texto;
   chk(/No entendí esa orden y no anoté nada/.test(await ia('Si hay bs (solo al detal)', '*No hay Perú*')), 'la IA ya no contesta con un ejemplo');
   chk(await ia('¿hay cierre de ayer?', 'No hay cierre de ayer') === 'No hay cierre de ayer', '   ...una pregunta de verdad sale igual'); }
+
+console.log('=== 5c) Todas de una vez, y el efectivo (28/12) ===');
+// Una hoja como la de verdad: el efectivo repite "Pais", una fila por ciudad, y Ecuador no se toca
+const COMPLETA = [['Argentina', 'No'], ['Chile', 'Solo Envio'], ['Brasil', 'Solo Recibo'], ['Colombia', 'Si'], ['Ecuador', 'Si'], ['Venezuela', 'No'], ['Perú', 'Si'], ['cuba', 'No'], ['Canadá', 'No'], ['Zelle', 'Si'], ['USDT', 'No'],
+  ['Merida-Efectivo Venezuela', 'No', 'Merida'], ['Merida-Efectivo Venezuela', 'No', 'El Vigia'], ['Falcon-Efectivo Venezuela', 'Si', 'Coro/Punto Fijo'], ['Zulia-Efectivo Venezuela', 'Si', 'Maracaibo'], ['Anzoategui-Efectivo Venezuela', 'Si', 'ElTigre']];
+const csvC = h => 'Pais,Tasa Envio,Ciudades,' + COL + '\n' + h.map(f => [f.Pais, f['Tasa Envio'], f.Ciudades, f[COL]].join(',')).join('\n');
+const grande = () => { const hoja = COMPLETA.map(([Pais, a, Ciudades = ''], i) => ({ row_number: i + 2, Pais, 'Tasa Envio': '10', Ciudades, [COL]: a })); return { hoja, publicada: csvC(hoja), redis: null }; };
+const foto = m => m.hoja.map(f => f[COL]).join(), EFE = 'No,No,Si,Si,Si';
+const memG = {}, diM = (m, t, ahora, o) => { memoriaN = memG; return di(m, t, ahora, o).finally(() => { memoriaN = {}; }); };
+{ const m = grande(), r = await diM(m, 'Si hay todas las monedas');
+  chk(foto(m) === 'Si,Solo Envio,Solo Recibo,Si,Si,Si,Si,Si,Si,Si,Si,' + EFE, '"si hay todas": enciende todas, respeta solo envio y solo recibir, y no toca el efectivo', foto(m));
+  chk(lados(m, 'Venezuela') === 'si,si' && lados(m, 'BINANCE') === 'si,si' && deLado(m, DIA + MIN, 'Chile', 'mayor').solo === 'envio' && !JSON.parse(m.redis).m.Ecuador, '   ...y los dos bots lo ven al momento');
+  chk(r.texto.length < 900 && /\*Si:\* Argentina, Colombia/.test(r.texto), '   ...con una respuesta corta', r.texto); console.log(r.texto);
+  m.publicada = csvC(m.hoja); await diM(m, 'no hay ninguna', DIA + 5 * MIN);
+  chk(foto(m) === 'No,No,No,No,Si,No,No,No,No,No,No,' + EFE, '"no hay ninguna": apaga todas menos Ecuador', foto(m));
+  m.publicada = csvC(m.hoja); await diM(m, 'hay todas', DIA + 26 * 60 * MIN);
+  chk(foto(m) === 'Si,Solo Envio,Solo Recibo,Si,Si,Si,Si,Si,Si,Si,Si,' + EFE, '   ...y al encenderlas al otro dia, Chile y Brasil vuelven como estaban', foto(m)); }
+{ const m = grande(); await di(m, 'si hay todas menos bs'); chk(foto(m).startsWith('Si,Solo Envio,Solo Recibo,Si,Si,No,Si') && lados(m, 'Venezuela') === 'cerrado,cerrado', '"todas menos bs"', foto(m)); }
+{ const m = grande(), a = foto(m); await di(m, 'no hay ninguna al mayor'); chk(foto(m) === a && lados(m, 'Colombia') === '-,no', '"no hay ninguna al mayor": la hoja no cambia', [foto(m), lados(m, 'Colombia')]); }
+{ const m = grande(); await di(m, 'hay zelle hasta 500$'); await di(m, 'si hay todas', DIA + MIN); chk(JSON.parse(m.redis).m.ZELLE.max === 500, 'el limite que ya tenia una moneda sigue'); }
+{ const m = grande(), a = foto(m); m.publicada = '<html>x</html>'; const r = await di(m, 'si hay todas'); chk(foto(m) === a && /no cambié nada/.test(r.texto), 'si Google falla: no toca nada y lo dice', r); }
+for (const [t, esp] of [['si hay efectivo en Venezuela solo en detal', 'Si,Si,Si,Si,Si'], ['no hay efectivo Venezuela', 'No,No,No,No,No'], ['si hay efectivo Mérida', 'Si,Si,Si,Si,Si'], ['si hay efectivo en El Vigía', 'No,Si,Si,Si,Si'], ['no hay efectivo en Zulia y Punto Fijo', 'No,No,No,No,Si'], ['no hay efectivo El Tigre', 'No,No,Si,Si,No']]){
+  const m = grande(), antes = foto(m).split(',').slice(0, 11).join(), r = await di(m, t), f = foto(m).split(',');
+  chk(f.slice(11).join() === esp && f.slice(0, 11).join() === antes && /solo del detal/.test(r.texto) && !/Anotado/.test(r.texto), '"' + t + '"', [f.join(), r.texto]); }
+{ const m = grande(), r = await di(m, 'Si hay todas las monedas y efectivo Venezuela solo al detal'); chk(!/No/.test(foto(m)) && lados(m, 'Venezuela') === 'si,si', 'todo junto: las monedas para los dos y el efectivo encendido', [foto(m), r.texto]); }
+{ const m = grande(); await di(m, 'hay todas menos bs y efectivo'); chk(foto(m).endsWith('No,No,No,No,No') && en(m, 'Venezuela') === 'No' && en(m, 'USDT') === 'Si', '"todas menos bs y efectivo"', foto(m)); }
+{ const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo Caracas'); chk(foto(m) === a && /no hay fila de efectivo en Caracas/.test(r.texto), 'una ciudad que no esta en la hoja: lo dice', r); }
+{ const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo'); chk(foto(m) === a && /¿El efectivo de Venezuela\?/.test(r.texto), '"no hay efectivo" a secas: pregunta', r); }
+{ const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo Venezuela', DIA, { sinLeer: true }); chk(foto(m) === a && /No pude cambiar la hoja/.test(r.texto) && JSON.stringify(r.escritos) === '[{}]', 'si no puede leer las filas: no escribe nada', r); }
+{ const m = grande(), r = await di(m, 'no hay efectivo Venezuela', Date.parse('2026-11-24T21:00:00-05:00')); chk(foto(m).endsWith('No,No,No,No,No'), 'de noche tambien: es de la hoja', r); }
+for (const t of ['no hay efectivo en caja', 'le di efectivo a Pedro', 'hay moneda para todos', 'no hay todas', 'todo listo', 'ya hay todo listo', 'hay todas las cuentas']){ const p = (await correr(wf, 'Entender Pedido', [{ texto: t, msgId: 'M', jid: ORD, ordenes: true }], {}, DIA))[0] || {}; chk(p.pedido !== 'moneda', '"' + t + '" no cambia nada', p); }
 
 console.log('=== 6) El recordatorio de cada mañana ===');
 { const arma = async h => (await correr(rec, 'Armar Recordatorio', [{ data: csv(h) }], {}, DIA))[0];

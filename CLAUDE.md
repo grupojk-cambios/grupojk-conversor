@@ -103,6 +103,8 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   día) está en `mayor_respuestas.js`. Pruebas: `test_avisos_cuentas.mjs`, `test_mayor_publicar.mjs` y `test_detal_monedas.mjs`.
 - **Detal y mayor por separado ("si hay bs solo al detal", "no hay usdt al mayor"):** lo entiende `dichoDisponibilidad` y lo anota `anotaLadoJK` (`disponibilidad_jk.js`, `lado` en Redis);
   cada bot lee lo suyo con `monedasDeHoy(..., 'detal' o 'mayor')`. Vale por el día; "no hay ... al mayor" no toca la hoja. Si cambia, se despliegan los mismos de arriba y "Recordar países apagados". Prueba: `test_pais_activo_hoja.mjs`.
+- **"Si hay todas", "no hay ninguna" y el efectivo ("no hay efectivo Mérida"):** `dichoDisponibilidad` (id `*`, se abre en "Armar Respuesta" de avisos con las filas de la hoja, menos Ecuador) y
+  `separaEfectivoJK` (`disponibilidad_jk.js`). La hoja se cambia por número de fila recién leído, porque el efectivo repite el país (una fila por ciudad). Ciudad nueva: agregarla a `RX_CIUDAD_JK`. Prueba: `test_pais_activo_hoja.mjs`.
 - **Lo que queda de cada moneda ("hay bs hasta 3000" va bajando):** vive SOLO en `saldo_moneda.js` (suma los pedidos que van en los grupos de
   ese país; no guarda contador; "hay ... hasta" reemplaza el límite, "entraron 4000$ de bs" lo suma); lo copian `build_avisos_cuentas` y `build_mayor`: si cambia, se despliegan los dos. Prueba: `test_saldo_moneda.mjs`.
 - **La cuenta de hoy dicha en avisos ("hoy pasa la internacional de Darío"):** cómo se entiende vive SOLO en `cuenta_hoy_jk.js` (lo copian
