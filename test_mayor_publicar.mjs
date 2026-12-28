@@ -3189,6 +3189,14 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   va(VAN, /^Buenos días 👋 Estamos confirmando si hoy tendremos bolívares\. Apenas tengamos, publicamos la tasa 🙏$/, 'van a sacar, y nadie ha dicho nada: estamos confirmando', {});
   va('van a sacar bolivares hoy?', /^Sí hay bolívares 👍/, 'van a sacar, y ya hay', M({ Venezuela: { e: 'si' } }));
   va('van a sacar bolivares hoy?', /Por hoy ya no hay bolívares/, 'van a sacar, y se agotó', M({ Venezuela: { e: 'agotado' } }));
+  // el efectivo en Venezuela (28/12): que no hay, salvo que hoy digan "si hay efectivo al mayor"
+  const NO_EFE = 'Por ahora no tenemos efectivo en Venezuela 🙏', SI_EFE = 'Sí hay efectivo en Venezuela 👍 ¿En qué ciudad y qué monto?', EFE = (x, dia) => ({ monedas: { dia: dia || '2026-11-24', m: {}, efectivoMayor: x } });
+  for (const t of ['hay efectivo en vzla?', 'tienen efectivo en Venezuela?', 'hay efectivo en Mérida?', 'tasa efectivo venezuela?', 'a como el efectivo en venezuela?', 'cuanto cobran por efectivo en caracas?', 'entregan efectivo en vzla', 'hay efectivo para 500$ en Valencia?']) chk(dice(t) === NO_EFE, '"' + t + '": que por ahora no', '-> ' + JSON.stringify(dice(t)));
+  chk(dice('Buenos días, hay efectivo en Venezuela?') === 'Buenos días 👋 ' + NO_EFE, '   ...con su saludo', '-> ' + dice('Buenos días, hay efectivo en Venezuela?'));
+  chk(dice('hay efectivo en vzla?', M({ Venezuela: { e: 'si' } })) === NO_EFE, '   ...aunque haya bolívares');
+  chk(dice('hay efectivo en vzla?', EFE(true)) === SI_EFE && dice('hay efectivo en vzla?', EFE(true, '2026-11-23')) === NO_EFE && dice('hay efectivo en vzla?', EFE(false)) === NO_EFE, 'el día que sí hay al mayor, pide ciudad y monto; lo de ayer no vale');
+  for (const t of ['ya entregaron el efectivo en Caracas?', 'me falta el efectivo de Mérida', 'efectivo en Caracas', 'hay efectivo?', 'el señor de Valencia no recibió el efectivo?']) chk(!/efectivo en Venezuela/.test(dice(t)), 'no es esa pregunta: "' + t + '"', '-> ' + dice(t));
+  for (const [k, o] of [['cerrado', { hora: CERRADO }], ['grupo en ensayo', { grupo: Object.assign({}, GRUPO, { publicar: false }) }], ['proveedor', { grupo: Object.assign({}, GRUPO, { proveedor: true }) }]]) chk(!/efectivo/.test(dice('hay efectivo en vzla?', o)), k + ': no lo contesta');
   // "si hay bs solo al detal" (26/12): al cliente del mayor se le dice que no hay
   va('hay bs?', /De momento no tenemos bolívares, pero sí tendremos/, 'solo al detal: el mayor dice que no hay', M({ Venezuela: { e: 'si', max: 500, lado: { detal: 'si', mayor: 'no' } } }));
   va('hay bs?', /Sí hay bolívares/, '   ...y solo al mayor: que sí', M({ Venezuela: { e: 'si', lado: { detal: 'no', mayor: 'si' } } }));

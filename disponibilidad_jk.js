@@ -156,34 +156,61 @@ function listaMonedasJK(texto){
   return partes.length >= 2 && dicho.length >= 2 && dicho.length >= faltan.length ? { dicho, faltan } : null;
 }
 // El EFECTIVO en Venezuela (Kelvin, 28/12): "si hay efectivo Venezuela", "no hay efectivo Mérida", solo o junto a lo demas ("hay todas y efectivo solo al detal").
-// Va por ciudad en la hoja y es solo del detal. { resto, efectivo: [{ e, ciudades }] } (sin ciudades = todas), { duda: true } si no dice que es en Venezuela, o null.
+// Va por ciudad en la hoja, que es lo del detal. "al mayor" es aparte (lado: 'mayor', sin ciudades): vale por el dia y no toca la hoja.
+// { resto, efectivo: [{ e, ciudades, lado }] } (sin ciudades = todas), { duda: true } si no dice que es en Venezuela, o null.
 const RX_CIUDAD_JK = '(?:merida|(?:el\\s+)?vigia|ejido|tovar|carabobo|valencia|puerto cabello|portuguesa|guanare|acarigua|caracas|maracay|aragua|lara|barquisimeto|falcon|coro|punto fijo|trujillo|valera|zulia|maracaibo|cabimas|ciudad ojeda|anzoategui|puerto la cruz|barcelona|lecheria|el\\s?tigre|nueva esparta|margarita|porlamar|apure|san fernando|tachira|san cristobal|barinas|yaracuy|san felipe|cojedes|san carlos|guarico|miranda|la guaira|vargas|sucre|cumana|monagas|maturin|puerto ordaz|ciudad bolivar|delta amacuro|tucupita|amazonas)';
 function separaEfectivoJK(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || !/\befectivo\b/.test(llanoMonedaJK(crudo))) return null;
-  const trozos = crudo.replace(/\s(?:(?:y|ni|o)\s+)?(?:menos|excepto|salvo)\s+(?:el\s+)?(efectivo)/i, ', no hay $1 Venezuela').split(/([,;.\n]+|\s+(?:y|e|o|ni|pero|tambi[eé]n)\s+)/i), resto = [], efectivo = [];
+  const LADO_E = '(?:al|en el|para el)\\s+(?:detal|mayor)', FIN_E = '(?=\\s|$|[,;.])';      // "al detal al mayor no", sin coma: son dos cosas
+  const separado = crudo.replace(new RegExp('\\s+(?:(?:y|pero)\\s+)?(' + LADO_E + '\\s+(?:s[ií]|no|ya no|tampoco)' + FIN_E + '|(?:ya\\s+)?(?:s[ií]|no|tampoco)\\s+(?:hay\\s+)?' + LADO_E + FIN_E + ')', 'gi'), ', $1');
+  const trozos = separado.replace(/\s(?:(?:y|ni|o)\s+)?(?:menos|excepto|salvo)\s+(?:el\s+)?(efectivo)/i, ', no hay $1 Venezuela').split(/([,;.\n]+|\s+(?:y|e|o|ni|pero|tambi[eé]n)\s+)/i), resto = [], efectivo = [];
   let verbo = '', antes = false, duda = false, menos = false;      // "todas menos bs y efectivo": el efectivo tampoco
   for (let i = 0; i < trozos.length; i += 2){
     let l = ' ' + llanoMonedaJK(trozos[i]).replace(/[^a-z0-9$]+/g, ' ').trim() + ' ';
+    if (!l.trim()) continue;
+    const mayor = /\bmayor/.test(l), detal = /\bdetal/.test(l), lado = mayor === detal ? '' : mayor ? 'mayor' : 'detal';
     const suyo = /\b(?:no|sin|tampoco)\b/.test(l) ? 'no' : /\b(?:si|hay|tenemos)\b/.test(l) ? 'si' : '', ciudades = [];
     const quitaCiudades = s => s.replace(new RegExp('\\b' + RX_CIUDAD_JK + '\\b', 'g'), x => { ciudades.push(x); return ' '; });
     const es = /\befectivo\b/.test(l), sobra = s => quitaCiudades(s).replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), ' ')
       .replace(/\b(?:si|no|ya|hay|tenemos|sin|efectivo|dolares|usd|venezuela|vzla|ciudad(?:es)?|estados?|tod[oa]s?|ningun[oa]?|tampoco|solo|solamente|nada mas|por hoy|hoy|ahorita|ahora|en|de|del|el|la|las|los|para|tambien|y|e)\b/g, ' ').trim();
-    if (!es && !(antes && !sobra(l) && ciudades.length)){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l) || (menos && !suyo); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
+    if (!es && !(antes && !sobra(l) && (ciudades.length || mayor || detal))){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l) || (menos && !suyo); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
     ciudades.length = 0;
     if (sobra(l)) return null;
-    if (es){
-      const mayor = /\bmayor/.test(l), detal = /\bdetal/.test(l), e = suyo || (menos && !detal ? (verbo === 'no' ? 'si' : 'no') : verbo) || (detal ? 'si' : '');
-      if (!e || (mayor && !detal)) return null;
-      if (!ciudades.length && !/\b(?:venezuela|vzla)\b/.test(l) && !detal && !menos && !(/\btampoco\b/.test(l) && resto.length)) duda = true;
-      efectivo.push({ e, ciudades }); verbo = e;
-    } else if (suyo && suyo !== efectivo[efectivo.length - 1].e) efectivo.push({ e: suyo, ciudades });
-    else efectivo[efectivo.length - 1].ciudades.push(...ciudades);
+    const ultimo = efectivo[efectivo.length - 1], anota = (e, ld) => efectivo.push({ e, ciudades: ld === 'mayor' ? [] : ciudades.slice(), lado: ld });
+    if (es || mayor || detal){
+      const e = suyo || (!es ? ultimo.e : (menos && !lado ? (verbo === 'no' ? 'si' : 'no') : verbo) || (lado ? 'si' : ''));
+      if (!e || (mayor && ciudades.length)) return null;                    // el mayor va completo, no por ciudad
+      const solo = /\b(?:solo|solamente|nada mas)\b/.test(l) && e === 'si';
+      if (mayor && detal){ anota(e, 'detal'); anota(e, 'mayor'); } else anota(e, lado);
+      if (solo && lado) anota('no', lado === 'detal' ? 'mayor' : 'detal');
+      if (es && !ciudades.length && !/\b(?:venezuela|vzla)\b/.test(l) && !lado && !mayor && !menos && !(/\btampoco\b/.test(l) && resto.length)) duda = true;
+      verbo = e;
+    } else if (ultimo.lado === 'mayor') return null;
+    else if (suyo && suyo !== ultimo.e) anota(suyo, ultimo.lado);
+    else ultimo.ciudades.push(...ciudades);
     antes = true;
   }
-  if (duda && !efectivo.some(x => x.ciudades.length)) return { duda: true };
+  if (duda && !efectivo.some(x => x.ciudades.length || x.lado)) return { duda: true };
   const r = resto.join('').trim();
   return { resto: /[a-z]/.test(llanoMonedaJK(r).replace(/\b(?:si|no|ya|hay|tenemos)\b/g, '')) ? r : '', efectivo };
+}
+// Un cliente del mayor pregunta por el efectivo en Venezuela ("¿hay efectivo en vzla?", "tasa efectivo Caracas?"). Tiene que decir que es en Venezuela, y si
+// sobra una palabra no es esto ("¿ya entregaron el efectivo en Caracas?" es de un pedido suyo).
+function preguntaEfectivoJK(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 120) return false;
+  const s = ' ' + llanoMonedaJK(crudo).replace(/@\d+/g, ' ').replace(/\$?\s*\b\d{1,5}\b\s*(?:\$|usd\b|dolares\b)?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const lugar = new RegExp('\\b(?:venezuela|vzla|' + RX_CIUDAD_JK + ')\\b', 'g');
+  if (!/\b(?:efectivo|cash)\b/.test(s) || !s.match(lugar)) return false;
+  if (!/[?¿]/.test(crudo) && !/\b(?:hay|habra|tienen?|tienes|tendras?|tendran|entregan?|entregas|manejan?|trabajan|hacen|tasa|cuanto|a como|como esta)\b/.test(s)) return false;
+  return !s.replace(lugar, ' ').replace(/\b(?:efectivo|cash|hay|habra|tienen?|tienes|tendras?|tendran|entregan?|entregas|entregar|entregas?|manejan?|trabajan|hacen|estan|entregando|trabajando|disponibles?|disponibilidad|tasas?|precio|porcentaje|cuanto|cuesta|cobran?|cobras|esta|sale|como|a|es|el|la|las|los|de|del|en|por|para|con|y|o|dolares|usd|hoy|ahorita|ahora|aun|todavia|algo|enviar|envios?|mandar|hola|buen[oa]?s?|dias?|tardes?|noches?|amig[oa]s?|bro|disculpen?|disculpa|favor|porfa\w*|que|tal|ustedes|uds|una|consulta|pregunta)\b/g, ' ').trim();
+}
+// Si hoy dijeron que hay efectivo para el MAYOR ("si hay efectivo al mayor"): va en la misma clave de Redis y vale por el dia.
+function efectivoMayorHoy(crudo, ahora){
+  let v = crudo;
+  try { if (typeof v === 'string') v = JSON.parse(v); } catch(e){ v = null; }
+  return !!v && v.dia === new Date(ahora - 5 * 3600000).toISOString().slice(0, 10) && v.efectivoMayor === true;
 }
 // "hay bs 4000", sin decir si son $: true si con el $ se entenderia (se le pregunta en vez de callarse).
 function faltaDolarJK(texto){

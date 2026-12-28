@@ -1322,7 +1322,8 @@ if (esAnularMovimiento(grupo, fila)) return [{ json: { motivo: 'anular_movimient
 if (delCliente && !hayRetiro && !hayPedido && pideCuentaDelDia(grupo, fila)) return [{ json: { motivo: 'cuenta_dia', cabecera: cabeceraCliente } }];
 // (23/12) Pide su deuda actualizada: se le dice que la operadora se la envia (antes solo se le devolvia el saludo).
 if (delCliente && !hayRetiro && !hayPedido && pideDeuda(grupo, fila)) return [{ json: { motivo: 'deuda', cabecera: cabeceraCliente } }];
-if (grupo.tipo === 'cliente' && delCliente && grupo.proveedor !== true && !hayRetiro && !hayPedido && fila.tipo !== 'captura' && !esConsultaTasa(grupo, fila) && preguntaDisponibilidad(fila.texto)) return [{ json: { motivo: 'disponibilidad', cabecera: cabeceraCliente } }];
+// (28/12: "¿hay efectivo en Mérida?" se lee como un pedido de efectivo por la ciudad; si es SOLO la pregunta, se contesta la pregunta)
+if (grupo.tipo === 'cliente' && delCliente && grupo.proveedor !== true && !hayRetiro && fila.tipo !== 'captura' && ((!hayPedido && !esConsultaTasa(grupo, fila) && preguntaDisponibilidad(fila.texto)) || preguntaEfectivoJK(fila.texto))) return [{ json: { motivo: 'disponibilidad', cabecera: cabeceraCliente } }];
 // Un DATO SUELTO corto (un celular, un codigo, un monto, solo el banco): puede venir despues de la FOTO de un RST (Kelvin, 20/12).
 // Pasa para que "Decidir Publicacion" mire si hubo esa foto hace poco; si no la hubo, no hace nada.
 const datoSuelto = fila.tipo !== 'captura' && t.length > 0 && t.length <= 80 && !/[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}.*[a-z]{3,}/.test(t.replace(/\b(banco|codigo|codigos|cedula|celular|telefono|monto|c1|c2|ci|tlf)\b/g, ''))
@@ -2642,11 +2643,11 @@ else if ($('Hace Falta Publicar?').first().json.motivo === 'deuda'){
 else if ($('Hace Falta Publicar?').first().json.motivo === 'disponibilidad'){
   // ---------- "¿HAY USDT?" (Kelvin, 21/12) ---------- solo con lo que el equipo dijo HOY en avisos; si no lo ha dicho, silencio.
   real = (MODO === 'real') && grupo.publicar === true;
-  const pregD = preguntaDisponibilidad(fila.texto);
-  if (real && abierto && pregD){
-    const mD = montoDeConsulta(fila.texto);
+  const pideE = preguntaEfectivoJK(fila.texto), pregD = pideE ? null : preguntaDisponibilidad(fila.texto);
+  if (real && abierto && (pregD || pideE)){
+    const mD = pideE ? null : montoDeConsulta(fila.texto);
     if (mD && pregD.ids.length === 1) pregD.cotiza = mD;
-    const textoD = textoDisponibilidad(pregD);
+    const textoD = pideE ? textoEfectivoMayor() : textoDisponibilidad(pregD);
     if (textoD){
       envios.push({ etapa: 'cliente', tipo: 'texto', jid: grupo.grupo_jid, texto: textoD, citar: fila.mensaje_id, estado_fila: 'disponibilidad', vista: '➡️ al cliente (si hay moneda): "' + textoD + '"' });
       estadoFila = 'disponibilidad';

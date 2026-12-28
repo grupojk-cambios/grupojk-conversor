@@ -388,9 +388,9 @@ if (!citadoP || e.ordenes === true){      // en ordenes tambien vale respondiend
     const hM = horarioDe(ahora), ecM = new Date(ahora - 5 * 3600000);
     // Ya cerrados: lo del dia no se anota, pero la hoja (País activo) si se cambia: es lo fijo (Kelvin, 23/12)
     const cerradoM = !hM.rango || ecM.getUTCHours() + ecM.getUTCMinutes() / 60 >= hM.rango[1];
-    const conLadoM = dichoM.some(d => d.lado);
-    if (cerradoM && e.ordenes === true && (efectivoM.length || (dichoM.some(d => d.e !== 'agotado') && !conLadoM)))
-      return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: conLadoM ? [] : dichoM.filter(d => d.e !== 'agotado'), efectivo: efectivoM, faltan: (listaM ? listaM.faltan : []).concat(conLadoM ? ['lo de detal o mayor (vale por el día, y ya cerramos)'] : []), soloHoja: true }) }];
+    const conLadoM = dichoM.some(d => d.lado), efeHoja = efectivoM.filter(x => x.lado !== 'mayor');      // lo del mayor vale por el dia
+    if (cerradoM && e.ordenes === true && (efeHoja.length || (dichoM.some(d => d.e !== 'agotado') && !conLadoM)))
+      return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: conLadoM ? [] : dichoM.filter(d => d.e !== 'agotado'), efectivo: efeHoja, faltan: (listaM ? listaM.faltan : []).concat(conLadoM ? ['lo de detal o mayor (vale por el día, y ya cerramos)'] : []), soloHoja: true }) }];
     if (cerradoM)
       return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: 'Ya estamos cerrados, así que no lo anoté. Dímelo el próximo día y les contesto a los clientes.' }) }];
     return [{ json: Object.assign({}, comunP, { pedido: 'moneda', dicho: dichoM, efectivo: efectivoM, faltan: listaM ? listaM.faltan : [] }) }];
@@ -568,7 +568,10 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   }
   // El efectivo (28/12): "Merida-Efectivo Venezuela" sale en varias filas, una por ciudad ("Merida", "El Vigia"): se reconocen por las dos columnas.
   const pegado = s => llanoMonedaJK(s).replace(/[^a-z0-9]+/g, ''), ciudadSin = [];
+  let efeMayor = efectivoMayorHoy(j0.monedas, ahoraM), dijoMayor = false;
   for (const x of (p.pedido === 'moneda' ? p.efectivo || [] : [])){
+    if (x.lado === 'mayor'){ efeMayor = x.e === 'si'; dijoMayor = true; continue; }
+    if (!x.lado && x.e === 'no' && !x.ciudades.length) efeMayor = false;      // "no hay efectivo Venezuela": en ningun lado
     const filasE = filasM.filas.filter(f => /efectivo venezuela/i.test(f.nombre));
     for (const c of (x.ciudades.length ? x.ciudades : [''])){
       const suyas = filasE.filter(f => !c || pegado(f.nombre + ' ' + f.ciudad).includes(pegado(c)));
@@ -635,6 +638,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
     const activosM = [con(''), hayEf].filter(Boolean).join(', '), noM = [con('no'), efM.length && !hayEf ? 'Efectivo Venezuela' : ''].filter(Boolean).join(', ');
     const hojaV = !filasM.filas.length ? (csvM && /^[^\n]*pais/i.test(llanoMonedaJK(csvM)) ? '' : '⚠️ No pude leer la hoja ahorita (Google no contestó). Pregúntame en un minuto.')
       : '📄 *Países en la hoja:*' + [['🟢 *Activos:* ', activosM], ['🔵 *Solo envío:* ', con('envio')], ['🟣 *Solo recibir:* ', con('recibo')], ['🔴 *Apagados:* ', noM]].filter(x => x[1]).map(x => '\n' + x[0] + x[1]).join('');
+    if (efeMayor) lista.push('• efectivo Venezuela al *mayor*: *sí hay*');
     const dichoV = lista.length ? 'Lo que me han dicho hoy:\n' + lista.join('\n')
       : 'Hoy no me han dicho qué moneda hay, así que a los clientes que preguntan no les contesto. Escribe *hay usdt* o *no hay bs*.';
     return [salida(oido + [hojaV, dichoV].filter(Boolean).join('\n\n'))];
@@ -642,11 +646,12 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   const notas = notaEc + (sinFila.length ? '\n\n⚠️ En la hoja de tasas no hay fila de ' + sinFila.join(', ') + (p.soloHoja ? '.' : ': lo anoté solo hasta el cierre.') : '')
     + ((p.faltan || []).length ? '\n\n⚠️ Esto no lo entendí y no lo anoté:\n' + p.faltan.map(x => '• ' + String(x).slice(0, 60)).join('\n') : '');
   const soloEfe = (p.efectivo || []).length && !p.dicho.length;
-  const notaE = (p.efectivo || []).length ? (ciudadSin.length ? '\n\n⚠️ En la hoja no hay fila de efectivo en ' + ciudadSin.join(', ') + '.' : '') + (cambios.some(c => !c.id) ? '\n_El efectivo es solo del detal, y queda así en la hoja hasta que lo cambien._' : '') : '';
+  const notaE = (p.efectivo || []).length ? (ciudadSin.length ? '\n\n⚠️ En la hoja no hay fila de efectivo en ' + ciudadSin.join(', ') + '.' : '') + (dijoMayor ? '\n💵 Efectivo Venezuela al *mayor*: ' + (efeMayor ? '*sí hay*, solo por hoy. Al cliente que pregunte le pido la ciudad y el monto.' : '*no hay*. Al cliente que pregunte le digo que por ahora no tenemos.') : '')
+    + (cambios.some(c => !c.id) ? '\n_' + (efeMayor ? 'En la hoja es lo del detal' : 'El efectivo es solo del detal') + ', y queda así en la hoja hasta que lo cambien._' : '') : '';
   const cuerpo = (soloEfe ? notaE.trim() : p.soloHoja ? 'Ya estamos cerrados: si hay algún monto, dímelo el próximo día.'
     : 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + (cambios.length ? '\n_Los montos valen hasta el cierre; la hoja queda así hasta que la cambien._' : '\n_Vale hasta el cierre._') + (p.dicho.some(d => d.lado) ? '\n_Lo de detal o mayor vale solo por hoy._' : '')) + (soloEfe ? '' : notaE) + notas;
   const j = { texto: oido + cuerpo, oido, cuerpo, cambios, msgId: p.msgId, jid: p.jid,
-    guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM) }) };
+    guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM), efectivoMayor: efeMayor }) };
   return [{ json: j }];
 }
 
@@ -695,7 +700,7 @@ __BLOQUE_CUENTAS__
     if (j0.error) return [salida(oidoC + '⚠️ No lo pude anotar ahorita. Escríbelo otra vez en un minuto.')];
     const delPais = filas => filas.filter(c => normP(c.Pais) === p.pais);
     const paisC = p.pais === 'peru' ? 'Perú' : p.pais === 'mexico' ? 'México' : p.pais === 'panama' ? 'Panamá' : p.pais.charAt(0).toUpperCase() + p.pais.slice(1);
-    const guardar = cs => JSON.stringify({ dia: new Date(ahoraC - 5 * 3600000).toISOString().slice(0, 10), m: monedasDeHoy(j0.monedas, ahoraC), cuentas: cs });
+    const guardar = cs => JSON.stringify({ dia: new Date(ahoraC - 5 * 3600000).toISOString().slice(0, 10), m: monedasDeHoy(j0.monedas, ahoraC), cuentas: cs, efectivoMayor: efectivoMayorHoy(j0.monedas, ahoraC) });
     const fijadas = Object.assign({}, cuentasFijadasHoy(j0.monedas, ahoraC));
     if (p.quitar){
       if (!fijadas[p.pais]) return [salida(oidoC + 'La cuenta de ' + paisC + ' del mayor ya va por el turno de la hoja. No cambié nada.')];
@@ -928,7 +933,7 @@ $nota = @'
 
 **No inventa:** usa la misma hoja de Google y el mismo código que el bot del detal (cuentas: rotación diaria, fin de semana de Ecuador) y que la app (tasas). Si Google no contesta, usa la última copia buena o avisa.
 
-- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" o "¿qué países están activos?" dice lo anotado y cómo está cada país en la hoja. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuántos bs queda?", "¿qué queda de usdt?" o "¿cuánto queda?" lo dicen (en cualquier orden, y solo de esa moneda). **Detal y mayor por separado (26/12):** "si hay bs solo al detal", "no hay usdt al mayor", "hay Perú al detal, al mayor no hay": vale por ese día y con cualquier moneda; "no hay ... al mayor" (o al detal) no toca la hoja. **Todas de una vez y el efectivo (28/12):** "si hay todas", "no hay ninguna", "si hay todas menos bs" (las de solo envío o solo recibir se quedan así); "si hay efectivo Venezuela" o "no hay efectivo Mérida" cambian sus filas de la hoja, y es solo del detal. El saldo del sistema contable se pide con la palabra "saldo": "saldo en bs".
+- **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" o "¿qué países están activos?" dice lo anotado y cómo está cada país en la hoja. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuántos bs queda?", "¿qué queda de usdt?" o "¿cuánto queda?" lo dicen (en cualquier orden, y solo de esa moneda). **Detal y mayor por separado (26/12):** "si hay bs solo al detal", "no hay usdt al mayor", "hay Perú al detal, al mayor no hay": vale por ese día y con cualquier moneda; "no hay ... al mayor" (o al detal) no toca la hoja. **Todas de una vez y el efectivo (28/12):** "si hay todas", "no hay ninguna", "si hay todas menos bs" (las de solo envío o solo recibir se quedan así); "si hay efectivo Venezuela" o "no hay efectivo Mérida" cambian sus filas de la hoja, y es solo del detal. A los clientes del mayor que preguntan les dice que por ahora no hay, menos el día que escriban "si hay efectivo al mayor". El saldo del sistema contable se pide con la palabra "saldo": "saldo en bs".
 - **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
 - **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. El detal no cambia.
 - **A qué tasa se vendió un día:** "a qué tasa vendí el 12 de diciembre", "tasa de Colombia ayer", y después "¿y el 11?" o "¿y al mayor?". Sale de la tabla historial_tasas, que llena "Historial de tasas" (cada 2 horas) y el bot de tasas de Telegram. Empieza el 10/12/2026.

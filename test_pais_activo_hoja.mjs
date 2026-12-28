@@ -44,7 +44,7 @@ async function di(mundo, texto, ahora = DIA, o = {}){
 }
 const mundo = () => { const hoja = hojaNueva(); return { hoja, publicada: csv(hoja), redis: null }; };
 const en = (m, p) => m.hoja.find(f => f.Pais === p)[COL];
-const lib = new Function(readFileSync('src/motor.js', 'utf8').replace(/^export\s+/gm, '') + '\n' + readFileSync('disponibilidad_jk.js', 'utf8') + '\nreturn { conHojaJK, filasPaisActivoJK, monedasDeHoy, textoCerrado, textoMonedasIA };')();
+const lib = new Function(readFileSync('src/motor.js', 'utf8').replace(/^export\s+/gm, '') + '\n' + readFileSync('disponibilidad_jk.js', 'utf8') + '\nreturn { conHojaJK, filasPaisActivoJK, monedasDeHoy, textoCerrado, textoMonedasIA, efectivoMayorHoy };')();
 const estado = (m, ahora, id) => lib.conHojaJK(lib.monedasDeHoy(m.redis, ahora), lib.filasPaisActivoJK(m.publicada).filas, ahora)[id];
 
 console.log('=== 1) Lo que se dice cambia la hoja ===');
@@ -168,6 +168,14 @@ for (const [t, esp] of [['si hay efectivo en Venezuela solo en detal', 'Si,Si,Si
   chk(f.slice(11).join() === esp && f.slice(0, 11).join() === antes && /solo del detal/.test(r.texto) && !/Anotado/.test(r.texto), '"' + t + '"', [f.join(), r.texto]); }
 { const m = grande(), r = await di(m, 'Si hay todas las monedas y efectivo Venezuela solo al detal'); chk(!/No/.test(foto(m)) && lados(m, 'Venezuela') === 'si,si', 'todo junto: las monedas para los dos y el efectivo encendido', [foto(m), r.texto]); }
 { const m = grande(); await di(m, 'hay todas menos bs y efectivo'); chk(foto(m).endsWith('No,No,No,No,No') && en(m, 'Venezuela') === 'No' && en(m, 'USDT') === 'Si', '"todas menos bs y efectivo"', foto(m)); }
+const mayorE = m => lib.efectivoMayorHoy(m.redis, DIA);
+for (const [t, esp, may] of [['solo hay efectivo al detal', 'Si,Si,Si,Si,Si', false], ['solo hay efectivo al detal, al mayor no', 'Si,Si,Si,Si,Si', false], ['solo hay efectivo al detal al mayor no', 'Si,Si,Si,Si,Si', false], ['si hay efectivo al detal pero al mayor no hay', 'Si,Si,Si,Si,Si', false],
+  ['hay efectivo al detal y no al mayor', 'Si,Si,Si,Si,Si', false], ['si hay efectivo al mayor', EFE, true], ['no hay efectivo al mayor', EFE, false], ['hay efectivo al detal y al mayor', 'Si,Si,Si,Si,Si', true], ['no hay efectivo Venezuela', 'No,No,No,No,No', false], ['hay efectivo Mérida al detal, al mayor no', 'Si,Si,Si,Si,Si', false]]){
+  const m = grande(), antes = foto(m).split(',').slice(0, 11).join(); if (!may) await di(m, 'si hay efectivo al mayor');
+  const r = await di(m, t); chk(foto(m) === antes + ',' + esp && mayorE(m) === may, '"' + t + '" -> mayor ' + (may ? 'sí' : 'no'), [foto(m), mayorE(m), r.texto]); }
+{ const m = grande(); await di(m, 'si hay efectivo al mayor'); await di(m, 'no hay usdt'); chk(mayorE(m) && /efectivo Venezuela al \*mayor\*: \*sí hay\*/.test((await di(m, 'que monedas hay?')).texto), 'otra orden no lo borra, y "¿qué monedas hay?" lo dice'); }
+{ const m = grande(), r = await di(m, 'Si hay todas las monedas, efectivo solo al detal al mayor no'); chk(!/No/.test(foto(m)) && !mayorE(m) && lados(m, 'Venezuela') === 'si,si', 'junto a "todas": el "al mayor no" es del efectivo', [foto(m), r.texto]); }
+{ const m = grande(), a = foto(m), r = await di(m, 'si hay efectivo al mayor', Date.parse('2026-11-24T21:00:00-05:00')); chk(/cerrados/.test(r.texto) && foto(m) === a && !m.redis, 'de noche lo del mayor no se anota, y lo dice', r); }
 { const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo Caracas'); chk(foto(m) === a && /no hay fila de efectivo en Caracas/.test(r.texto), 'una ciudad que no esta en la hoja: lo dice', r); }
 { const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo'); chk(foto(m) === a && /¿El efectivo de Venezuela\?/.test(r.texto), '"no hay efectivo" a secas: pregunta', r); }
 { const m = grande(), a = foto(m), r = await di(m, 'no hay efectivo Venezuela', DIA, { sinLeer: true }); chk(foto(m) === a && /No pude cambiar la hoja/.test(r.texto) && JSON.stringify(r.escritos) === '[{}]', 'si no puede leer las filas: no escribe nada', r); }

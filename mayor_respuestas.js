@@ -91,6 +91,9 @@ function textoDisponibilidad(preg){
   }
   return partes.join('\n\n');
 }
+// "¿hay efectivo en vzla?" (Kelvin, 28/12): al mayor no se le ofrece, aunque el detal tenga; solo el dia que digan "si hay efectivo al mayor".
+const textoEfectivoMayor = () => (() => { try { return efectivoMayorHoy($('Redis Leer Monedas').first().json.monedas, Date.now()); } catch(e){ return false; } })()
+  ? 'Sí hay efectivo en Venezuela 👍 ¿En qué ciudad y qué monto?' : 'Por ahora no tenemos efectivo en Venezuela 🙏';
 // La cuenta MAYOR de ese pais (los que tengan cuenta en la hoja) que toca HOY, una sola por dia: el mismo bloque del bot del detal (rotacion, fin de semana, "Valida solo hoy").
 // En este mensaje "Leer Tasas" bajo la hoja de CUENTAS en vez de la de tasas (ver el nodo).
 function cuentaHoyDe(pais){
