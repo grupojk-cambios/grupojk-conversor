@@ -131,4 +131,6 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   de `build_liberar_noche` (de noche). El monto no se suma si son monedas distintas (`moneda` en cada captura, `build_ia_atencion`). Prueba: `test_varios_depositos.mjs`.
 - **Espera y "Listo, recibido!" (detal, 28/12):** si el cliente SOLO saluda se esperan 60 s (`soloSaludo` en `build_debounce_admin`); lo demás, 30 o 100. Si manda el depósito y además pregunta la
   tasa ("taza") o cuándo llega, se le contesta antes de confirmar, y "Listo, recibido!" solo sale con el pedido completo ("Revisar Operacion" y "Respuesta Final" de `build_ia_atencion`). Prueba: `test_espera_y_preguntas.mjs`.
+- **¿Cayó el depósito? (detal, 28/12):** la operadora reacciona a la FOTO del depósito en TRANSFERIR Y DEPO JK y el bot marca ese comprobante en el chat del cliente: cualquier emoji = ✅; solo la X = ❌ y un mensaje.
+  Lo hace `build_operadoras` (20 s por si corrige el emoji); qué comprobante es cada foto (`idFoto` en `grupoMsg:<id>`, 48 h) lo anotan `build_operacion_publicar` y `build_liberar_noche`. Prueba: `test_deposito_cayo.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

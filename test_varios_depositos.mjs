@@ -6,7 +6,7 @@ const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
 const DIA = leer('workflow_operacion_publicar.json'), NOCHE = leer('workflow_liberar_noche.json'), IA = leer('workflow_ia_atencion.json');
 const nodo = (wf, n) => { const x = wf.nodes.find(y => y.name === n); if (!x) throw new Error('no existe ' + n); return x; };
 let f = 0; const chk = (c, t, d = '') => { if (!c) f++; console.log('  ' + (c ? 'OK   ' : 'FALLO') + ' ' + t + (c ? '' : ' -> ' + d)); };
-const ev = (expr, $, $json) => new Function('$', '$json', 'return (' + String(expr).replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')($, $json);
+const ev = (expr, $, $json, idx = 0) => new Function('$', '$json', '$itemIndex', 'return (' + String(expr).replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')($, $json, idx);
 const correr = (wf, n, $, $input) => new Function('$', '$input', nodo(wf, n).parameters.jsCode)($, $input).map(i => i.json);
 const CTA = 'Banco Uno\n01020000000000011111\nLuisa Prueba\nV 22222222\n130$', TRANSFERIR = '593961230380-1601657528@g.us';
 const cap = (id, monto, moneda = 'USD') => ({ id, monto, moneda, ref: 'R' + id, banco: 'Banco ' + id, huella: 'h' + id, texto: 'x' });
@@ -19,6 +19,7 @@ function deDia(capturas, cuentas = [{ idCuenta: 'C1', monto: 130, texto: CTA }],
     if (n === 'Separar Cuentas') return { all: () => cuentas.map(json => ({ json })) };
     if (n === 'Enviar Cuenta Grupo') return { all: () => cuentas.map((c, i) => ({ json: { key: { id: 'G-CTA' + (i + 1) } } })) };
     if (n === 'Enviar Imagen Grupo') return { all: () => fotos.map((x, i) => ({ json: { key: { id: 'G-FOTO' + (i + 1) } } })) };
+    if (n === 'Separar Fotos') return { all: () => fotos.map(json => ({ json })) };
     throw new Error('nodo inesperado ' + n);
   };
   let fotos = [];

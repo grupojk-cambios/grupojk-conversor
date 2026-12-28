@@ -18,11 +18,12 @@ $nodes = @(
 Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
 - **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
+- **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
 
 Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
 '@
-      height = 320
+      height = 400
       width = 520
       color = 4
     }
@@ -1576,8 +1577,13 @@ $connections = [ordered]@{
         }
       ),
       @(
-        ,[ordered]@{
+        [ordered]@{
           node = 'Redis Leer Efectivo Pendiente'
+          type = 'main'
+          index = 0
+        },
+        [ordered]@{
+          node = 'Redis Leer Foto Deposito'
           type = 'main'
           index = 0
         }
@@ -1977,6 +1983,94 @@ $connections = [ordered]@{
     )
   }
 }
+
+# ===== ¿CAYO EL DEPOSITO? (28/12, Kelvin) =====
+# La operadora reacciona a la foto del deposito en TRANSFERIR Y DEPO JK (el bot principal ya pasa todas las reacciones de ese grupo por la
+# salida 'efectivo') y al cliente se le marca ESE comprobante en su chat. grupoMsg:<foto> dice de que cliente y que comprobante es (idFoto).
+$evalDepositoCode = @'
+// Cualquier emoji = si cayo (cada operadora usa el suyo). Solo la X = no cayo. Al cliente siempre le sale lo mismo: ✅ o ❌.
+// Reaccionar a la CUENTA (no trae idFoto) o a otro mensaje no hace nada.
+const base = $('Cuando lo Llama el Bot').first().json || {};
+const leer = (n, campo) => { try { const v = ($(n).first().json || {})[campo]; return v ? (typeof v === 'string' ? JSON.parse(v) : v) : null; } catch(e){ return null; } };
+const foto = leer('Redis Leer Foto Deposito', 'fotoDep');
+const emoji = String(base.emoji || '').trim();
+if (!foto || !foto.jid || !foto.idFoto || !emoji) return [];
+const estado = /[❌✖❎]/u.test(emoji) ? 'no' : 'si';
+const antes = leer('Redis Leer Marca Deposito', 'marcaDep');
+if (antes && antes.estado === estado) return [];            // otra operadora ya marco lo mismo: el cliente no recibe el aviso dos veces
+const ts = Date.now();
+return [{ json: { clave: 'depMarca:' + base.stanzaId, estado, ts, marca: JSON.stringify({ estado, ts }),
+                  reaccion: { key: { remoteJid: String(foto.jid), fromMe: false, id: String(foto.idFoto) }, reaction: estado === 'no' ? '❌' : '✅' },
+                  aviso: { number: String(foto.jid), text: 'Este depósito no nos ha caído 🙏 Por favor verifícalo y nos avisas.', quoted: { key: { id: String(foto.idFoto) } } } } }];
+'@
+$vigenteDepositoCode = @'
+// Pasaron 20 segundos: si en ese rato la operadora cambio el emoji, vale el ultimo y esta marca se descarta.
+const e = $('Evaluar Marca Deposito').first().json;
+let m = null;
+try { const v = ($input.first().json || {}).marcaDep; m = typeof v === 'string' ? JSON.parse(v) : v; } catch(x){ m = null; }
+return (m && m.ts === e.ts) ? [{ json: e }] : [];
+'@
+$noCayoCode = @'
+// Solo si NO cayo se le escribe; si cayo basta el ✅.
+const e = $('Evaluar Marca Deposito').first().json;
+return e.estado === 'no' ? [{ json: e.aviso }] : [];
+'@
+$credRedisDep = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+$credEvoDep = [ordered]@{ httpHeaderAuth = [ordered]@{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
+$evoDep = { param($ruta, $cuerpo) [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/' + $ruta + '/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'
+  sendHeaders = $true; headerParameters = [ordered]@{ parameters = @( ,[ordered]@{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'; jsonBody = $cuerpo; options = @{} } }
+$nodes += @(
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = "={{ 'grupoMsg:' + `$json.stanzaId }}"; propertyName = 'fotoDep'; keyType = 'string'; options = @{} }
+    id = 'de280000-0001-4a00-9c00-deposito0001'; name = 'Redis Leer Foto Deposito'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-1060, -2060)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = "={{ 'depMarca:' + `$('Cuando lo Llama el Bot').first().json.stanzaId }}"; propertyName = 'marcaDep'; keyType = 'string'; options = @{} }
+    id = 'de280000-0002-4a00-9c00-deposito0002'; name = 'Redis Leer Marca Deposito'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-820, -2060)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ jsCode = $evalDepositoCode }
+    id = 'de280000-0003-4a00-9c00-deposito0003'; name = 'Evaluar Marca Deposito'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-580, -2060)
+  },
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.marca }}'; keyType = 'string'; expire = $true; ttl = 172800 }
+    id = 'de280000-0004-4a00-9c00-deposito0004'; name = 'Redis Guardar Marca Deposito'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-340, -2060)
+    onError = 'continueRegularOutput'; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ amount = 20; unit = 'seconds' }
+    id = 'de280000-0005-4a00-9c00-deposito0005'; name = 'Esperar 20s por si Corrige'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(-100, -2060)
+    webhookId = 'de280000-0005-4a00-9c00-deposito0005'
+  },
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = "={{ `$('Evaluar Marca Deposito').first().json.clave }}"; propertyName = 'marcaDep'; keyType = 'string'; options = @{} }
+    id = 'de280000-0006-4a00-9c00-deposito0006'; name = 'Redis Releer Marca Deposito'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(140, -2060)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ jsCode = $vigenteDepositoCode }
+    id = 'de280000-0007-4a00-9c00-deposito0007'; name = 'Marca Deposito Vigente'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(380, -2060)
+  },
+  [ordered]@{
+    parameters = (& $evoDep 'sendReaction' '={{ JSON.stringify($json.reaccion) }}')
+    id = 'de280000-0008-4a00-9c00-deposito0008'; name = 'Marcar Comprobante del Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(620, -2060)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $credEvoDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ jsCode = $noCayoCode }
+    id = 'de280000-0009-4a00-9c00-deposito0009'; name = 'Solo si No Cayo'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(860, -2060)
+  },
+  [ordered]@{
+    parameters = (& $evoDep 'sendText' '={{ JSON.stringify($json) }}')
+    id = 'de280000-0010-4a00-9c00-deposito0010'; name = 'Avisar Deposito No Cayo'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1100, -2060)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $credEvoDep
+  }
+)
+$cadenaDep = @('Redis Leer Foto Deposito', 'Redis Leer Marca Deposito', 'Evaluar Marca Deposito', 'Redis Guardar Marca Deposito', 'Esperar 20s por si Corrige',
+  'Redis Releer Marca Deposito', 'Marca Deposito Vigente', 'Marcar Comprobante del Cliente', 'Solo si No Cayo', 'Avisar Deposito No Cayo')
+for ($i = 0; $i -lt $cadenaDep.Count - 1; $i++) { $connections[$cadenaDep[$i]] = [ordered]@{ main = @( ,@( [ordered]@{ node = $cadenaDep[$i + 1]; type = 'main'; index = 0 } ) ) } }
 
 $wf = [ordered]@{
   name = 'Bot JK - Grupos de Operadoras'

@@ -28,7 +28,7 @@ const chk = (ok, etiqueta, detalle) => {
   if (!ok) fallos++;
   console.log('  ' + (ok ? 'OK   ' : 'FALLO') + ' ' + etiqueta.padEnd(72) + ' ' + (detalle || ''));
 };
-const evalExpr = (expr, $, $json) => new Function('$', '$json', 'return (' + String(expr).replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')($, $json);
+const evalExpr = (expr, $, $json) => new Function('$', '$json', '$itemIndex', 'return (' + String(expr).replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')($, $json, 0);
 
 const CTA_A = ['Banco Uno', '01020000000000011111', 'Luisa Prueba', 'V 22222222', '$40'].join(SALTO);
 const CTA_B = ['Banco Dos', '01020000000000022222', 'Mario Prueba', 'V 33333333', '$60'].join(SALTO);
@@ -89,7 +89,7 @@ console.log('=== 2) Publicar una operacion ===');
   const $ = n => {
     if (n === 'Una por Una' || _strip(n) === 'Una por Una') return { first: () => ({ json: op }) };
     if (n === 'Publicar Captura' || _strip(n) === 'Publicar Captura') return { all: () => [{ json: { key: { id: 'G-FOTO' } } }] };
-    if (n === 'Separar Fotos') return { item: { json: { idFoto: 'CAP-1', texto: 'Cliente: Ana Prueba' } } };
+    if (n === 'Separar Fotos') return { item: { json: { idFoto: 'CAP-1', texto: 'Cliente: Ana Prueba' } }, all: () => [{ json: { idFoto: 'CAP-1', texto: 'Cliente: Ana Prueba' } }] };
     throw new Error('nodo inesperado: ' + n);
   };
   const separadas = new Function('$', code('Separar Cuentas de la Operacion'))($).map(i => i.json);

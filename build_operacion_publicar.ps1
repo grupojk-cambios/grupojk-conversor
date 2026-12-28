@@ -1449,6 +1449,11 @@ return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + ap.nombreM
   typeVersion = 2
   position = @(2560, 380)
 }
+# En Redis se anota tambien CUAL comprobante del cliente es cada foto (28/12): cuando la operadora reacciona a la foto, "Grupos de
+# Operadoras" le marca ese mismo comprobante al cliente (cayo / no cayo).
+$mpi = & $nodoDe 'Marcar Publicacion Imagen'
+if(($mpi.parameters.value.Split(@($fin), [StringSplitOptions]::None).Count - 1) -ne 1){ throw 'Marcar Publicacion Imagen cambio: revisar' }
+$mpi.parameters.value = $mpi.parameters.value.Replace($fin, 'json.idImagen, idFoto: ($("Separar Fotos").all()[$itemIndex] || { json: {} }).json.idFoto || "" }) }}')
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
 $nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos)."

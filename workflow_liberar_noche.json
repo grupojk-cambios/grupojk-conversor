@@ -234,7 +234,7 @@
                   },
                   {
                       "parameters":  {
-                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Una por Una\u0027).first().json.jid, nombre: $(\u0027Una por Una\u0027).first().json.nombre, idCuenta: (($(\u0027Una por Una\u0027).first().json.filas[0] || {}).idCuenta || \u0027\u0027), idCaptura: $(\u0027Una por Una\u0027).first().json.idImagen }) }}",
+                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Una por Una\u0027).first().json.jid, nombre: $(\u0027Una por Una\u0027).first().json.nombre, idCuenta: (($(\u0027Una por Una\u0027).first().json.filas[0] || {}).idCuenta || \u0027\u0027), idCaptura: $(\u0027Una por Una\u0027).first().json.idImagen, idFoto: ($(\"Separar Fotos\").all()[$itemIndex] || { json: {} }).json.idFoto || \"\" }) }}",
                                          "expire":  true,
                                          "ttl":  172800,
                                          "keyType":  "string",

@@ -201,7 +201,7 @@ $nodes = @(
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
   },
   [ordered]@{
-    parameters = @{ operation = 'set'; key = $claveGrupoMsg; value = $valorGrupoMsg.Replace('__IDCUENTA__', "((`$('Una por Una').first().json.filas[0] || {}).idCuenta || '')"); keyType = 'string'; expire = $true; ttl = $SEG_MEMORIA_PUBLICACION }
+    parameters = @{ operation = 'set'; key = $claveGrupoMsg; value = $valorGrupoMsg.Replace('__IDCUENTA__', "((`$('Una por Una').first().json.filas[0] || {}).idCuenta || '')").Replace(' }) }}', ', idFoto: ($("Separar Fotos").all()[$itemIndex] || { json: {} }).json.idFoto || "" }) }}'); keyType = 'string'; expire = $true; ttl = $SEG_MEMORIA_PUBLICACION }
     id = 'b1c2d3e4-0007-4a00-8a00-liberar00007'; name = 'Marcar Publicacion Captura'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1056,300)
     onError = 'continueRegularOutput'; credentials = $redisCred
   },

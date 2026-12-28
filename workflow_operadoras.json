@@ -3,8 +3,8 @@
     "nodes":  [
                   {
                       "parameters":  {
-                                         "content":  "## Bot JK - Grupos de Operadoras\r\n\r\nAtiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:\r\n- **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).\r\n- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.\r\n- **verificar**: la operadora citó una cuenta para \"verificar/corregir datos\"; marca la operación y le pide los datos corregidos al cliente.\r\n\r\nSe mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.",
-                                         "height":  320,
+                                         "content":  "## Bot JK - Grupos de Operadoras\r\n\r\nAtiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:\r\n- **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).\r\n- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.\r\n- **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.\r\n- **verificar**: la operadora citó una cuenta para \"verificar/corregir datos\"; marca la operación y le pide los datos corregidos al cliente.\r\n\r\nSe mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.",
+                                         "height":  400,
                                          "width":  520,
                                          "color":  4
                                      },
@@ -1296,6 +1296,249 @@
                                                                  "name":  "Evolution apikey Kelvin 0380"
                                                              }
                                       }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027grupoMsg:\u0027 + $json.stanzaId }}",
+                                         "propertyName":  "fotoDep",
+                                         "keyType":  "string",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "de280000-0001-4a00-9c00-deposito0001",
+                      "name":  "Redis Leer Foto Deposito",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -1060,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027depMarca:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.stanzaId }}",
+                                         "propertyName":  "marcaDep",
+                                         "keyType":  "string",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "de280000-0002-4a00-9c00-deposito0002",
+                      "name":  "Redis Leer Marca Deposito",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -820,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Cualquier emoji = si cayo (cada operadora usa el suyo). Solo la X = no cayo. Al cliente siempre le sale lo mismo: ✅ o ❌.\r\n// Reaccionar a la CUENTA (no trae idFoto) o a otro mensaje no hace nada.\r\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\r\nconst leer = (n, campo) =\u003e { try { const v = ($(n).first().json || {})[campo]; return v ? (typeof v === \u0027string\u0027 ? JSON.parse(v) : v) : null; } catch(e){ return null; } };\r\nconst foto = leer(\u0027Redis Leer Foto Deposito\u0027, \u0027fotoDep\u0027);\r\nconst emoji = String(base.emoji || \u0027\u0027).trim();\r\nif (!foto || !foto.jid || !foto.idFoto || !emoji) return [];\r\nconst estado = /[❌✖❎]/u.test(emoji) ? \u0027no\u0027 : \u0027si\u0027;\r\nconst antes = leer(\u0027Redis Leer Marca Deposito\u0027, \u0027marcaDep\u0027);\r\nif (antes \u0026\u0026 antes.estado === estado) return [];            // otra operadora ya marco lo mismo: el cliente no recibe el aviso dos veces\r\nconst ts = Date.now();\r\nreturn [{ json: { clave: \u0027depMarca:\u0027 + base.stanzaId, estado, ts, marca: JSON.stringify({ estado, ts }),\r\n                  reaccion: { key: { remoteJid: String(foto.jid), fromMe: false, id: String(foto.idFoto) }, reaction: estado === \u0027no\u0027 ? \u0027❌\u0027 : \u0027✅\u0027 },\r\n                  aviso: { number: String(foto.jid), text: \u0027Este depósito no nos ha caído 🙏 Por favor verifícalo y nos avisas.\u0027, quoted: { key: { id: String(foto.idFoto) } } } } }];"
+                                     },
+                      "id":  "de280000-0003-4a00-9c00-deposito0003",
+                      "name":  "Evaluar Marca Deposito",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       -580,
+                                       -2060
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "set",
+                                         "key":  "={{ $json.clave }}",
+                                         "value":  "={{ $json.marca }}",
+                                         "keyType":  "string",
+                                         "expire":  true,
+                                         "ttl":  172800
+                                     },
+                      "id":  "de280000-0004-4a00-9c00-deposito0004",
+                      "name":  "Redis Guardar Marca Deposito",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -340,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "amount":  20,
+                                         "unit":  "seconds"
+                                     },
+                      "id":  "de280000-0005-4a00-9c00-deposito0005",
+                      "name":  "Esperar 20s por si Corrige",
+                      "type":  "n8n-nodes-base.wait",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       -100,
+                                       -2060
+                                   ],
+                      "webhookId":  "de280000-0005-4a00-9c00-deposito0005"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ $(\u0027Evaluar Marca Deposito\u0027).first().json.clave }}",
+                                         "propertyName":  "marcaDep",
+                                         "keyType":  "string",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "de280000-0006-4a00-9c00-deposito0006",
+                      "name":  "Redis Releer Marca Deposito",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       140,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Pasaron 20 segundos: si en ese rato la operadora cambio el emoji, vale el ultimo y esta marca se descarta.\r\nconst e = $(\u0027Evaluar Marca Deposito\u0027).first().json;\r\nlet m = null;\r\ntry { const v = ($input.first().json || {}).marcaDep; m = typeof v === \u0027string\u0027 ? JSON.parse(v) : v; } catch(x){ m = null; }\r\nreturn (m \u0026\u0026 m.ts === e.ts) ? [{ json: e }] : [];"
+                                     },
+                      "id":  "de280000-0007-4a00-9c00-deposito0007",
+                      "name":  "Marca Deposito Vigente",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       380,
+                                       -2060
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendReaction/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json.reaccion) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "de280000-0008-4a00-9c00-deposito0008",
+                      "name":  "Marcar Comprobante del Cliente",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       620,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Solo si NO cayo se le escribe; si cayo basta el ✅.\r\nconst e = $(\u0027Evaluar Marca Deposito\u0027).first().json;\r\nreturn e.estado === \u0027no\u0027 ? [{ json: e.aviso }] : [];"
+                                     },
+                      "id":  "de280000-0009-4a00-9c00-deposito0009",
+                      "name":  "Solo si No Cayo",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       860,
+                                       -2060
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "de280000-0010-4a00-9c00-deposito0010",
+                      "name":  "Avisar Deposito No Cayo",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1100,
+                                       -2060
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
                   }
               ],
     "connections":  {
@@ -1336,6 +1579,11 @@
                                                                [
                                                                    {
                                                                        "node":  "Redis Leer Efectivo Pendiente",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   },
+                                                                   {
+                                                                       "node":  "Redis Leer Foto Deposito",
                                                                        "type":  "main",
                                                                        "index":  0
                                                                    }
@@ -1733,7 +1981,106 @@
                                                                         }
                                                                     ]
                                                                 ]
-                                                   }
+                                                   },
+                        "Redis Leer Foto Deposito":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "Redis Leer Marca Deposito",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
+                        "Redis Leer Marca Deposito":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Evaluar Marca Deposito",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Evaluar Marca Deposito":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Redis Guardar Marca Deposito",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Redis Guardar Marca Deposito":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "node":  "Esperar 20s por si Corrige",
+                                                                                  "type":  "main",
+                                                                                  "index":  0
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
+                        "Esperar 20s por si Corrige":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "node":  "Redis Releer Marca Deposito",
+                                                                                "type":  "main",
+                                                                                "index":  0
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
+                        "Redis Releer Marca Deposito":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "node":  "Marca Deposito Vigente",
+                                                                                 "type":  "main",
+                                                                                 "index":  0
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
+                        "Marca Deposito Vigente":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Marcar Comprobante del Cliente",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Marcar Comprobante del Cliente":  {
+                                                               "main":  [
+                                                                            [
+                                                                                {
+                                                                                    "node":  "Solo si No Cayo",
+                                                                                    "type":  "main",
+                                                                                    "index":  0
+                                                                                }
+                                                                            ]
+                                                                        ]
+                                                           },
+                        "Solo si No Cayo":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "Avisar Deposito No Cayo",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            }
                     },
     "settings":  {
                      "executionOrder":  "v1",
