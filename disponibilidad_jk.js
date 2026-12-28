@@ -50,12 +50,17 @@ function dichoDisponibilidad(texto){
     .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
   const menos = [];
   let ecuador = false;      // "menos Ecuador": no se apaga desde aqui (de ahi pagan los clientes), pero se avisa
-  const sinMenos = !new RegExp('\\b' + RX_TODAS_JK + '\\b').test(s) ? s : s.replace(/\b(?:menos|excepto|salvo)\s+([^;.\n]+)/g, (x, l) => {
-    const resto = l.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:y|ni|en|de|el|la|los|las|menos|excepto|salvo|ecuador)\b|[,\s]+/g, '');
+  // (28/12) "tampoco hay Colombia", "ni Bolivia", "o menos México": cada uno es un "no hay" aparte
+  const conTampoco = s.replace(/[,\s]*(?:\b(?:y|ni|o)\s+)?\btampoco\b(?:\s+(?:hay|tenemos|tengo|queda|quedan))?/g, '; no hay'), hayTodas = new RegExp('\\b' + RX_TODAS_JK + '\\b').test(s);
+  let sinMenos = !hayTodas ? conTampoco : conTampoco.replace(/(?:\b(?:y|ni|o)\s+)?\b(?:menos|excepto|salvo)\s+((?:(?!\b(?:no|si|ya|hay)\b)[^;.\n])+)/g, (x, l) => {
+    const resto = l.replace(new RegExp('\\b' + RX_MONEDA_JK + '\\b', 'g'), ' ').replace(/\b(?:y|o|ni|en|de|el|la|los|las|menos|excepto|salvo|ecuador)\b|[,\s]+/g, '');
     if (resto) return x;
     if (/\becuador\b/.test(l)) ecuador = true;
-    menos.push(...monedasEnJK(l)); return ' ';
+    menos.push(...monedasEnJK(l)); return ' ; ';
   });
+  if (hayTodas) sinMenos = sinMenos.replace(/\bno (?:hay\s+)?ecuador\b/g, () => { ecuador = true; return ' '; });
+  // "tampoco hay Colombia, México": la moneda sola sigue a la de antes
+  if (hayTodas || conTampoco !== s) sinMenos = sinMenos.replace(new RegExp(',\\s*(?:(?:y|ni|o)\\s+)?(?=' + RX_MONEDA_JK + '\\s*(?:[,;.\\n]|$|(?:y|ni|o)\\b))', 'g'), ' y ');
   const conLados = sinMenos.replace(/\bpero\s+(?=(?:(?:solo|solamente|unicamente)\s+)?(?:al|para el)\s+(?:detal|mayor)\b(?!\s+(?:si|no|ya|hay)\b))/g, '').replace(new RegExp('\\b((?:y\\s+|pero\\s+)?(?:(?:ya\\s+)?(?:si|no)\\s+(?:hay\\s+)?(?:al|en el|para el)\\s+(?:detal|mayor)|(?:al|en el|para el)\\s+(?:detal|mayor)\\s+(?:si|no|ya no)))\\b', 'g'), (x, p1, i) => i ? '; ' + p1.replace(/^(?:y|pero)\s+/, '') : x);
   const partes = conLados.split(/[,;.\n]+|\bpero\b|\by\s+(?=(?:ya\s+|si\s+|aun\s+|todavia\s+)*(?:no|hay|tenemos|llego|llegaron|esperando)\b)/).map(x => x.trim()).filter(Boolean);
   if (!partes.length) return null;
@@ -142,10 +147,10 @@ function listaMonedasJK(texto){
     }
     if (ladoT && !/\b(?:detal\w*|mayor\w*)\b/.test(l)) p += ' ' + ladoT;
     let d = dichoDisponibilidad(p);
-    if (!d && !/\b(?:si|no|hay|ya)\b/.test(l) && (verbo || /\$|\b(?:usd|dolares)\b/.test(l))) d = dichoDisponibilidad((verbo || 'hay ') + p);
+    if (!d && !/\b(?:si|no|hay|ya|tampoco)\b/.test(l) && (verbo || /\$|\b(?:usd|dolares)\b/.test(l))) d = dichoDisponibilidad((verbo || 'hay ') + p);
     if (!d || d.duda){ faltan.push(p); return; }
     for (const x of d) juntaDichoJK(out, x);
-    if (/\bhay\b/.test(l)) verbo = /\bno\b/.test(l) ? 'no hay ' : 'hay ';
+    if (/\b(?:hay|tampoco)\b/.test(l)) verbo = /\b(?:no|tampoco)\b/.test(l) ? 'no hay ' : 'hay ';
   });
   const dicho = Object.keys(out).map(k => out[k]);
   return partes.length >= 2 && dicho.length >= 2 && dicho.length >= faltan.length ? { dicho, faltan } : null;
@@ -156,21 +161,21 @@ const RX_CIUDAD_JK = '(?:merida|(?:el\\s+)?vigia|ejido|tovar|carabobo|valencia|p
 function separaEfectivoJK(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || !/\befectivo\b/.test(llanoMonedaJK(crudo))) return null;
-  const trozos = crudo.replace(/\s(?:menos|excepto|salvo)\s+(?:el\s+)?(efectivo)/i, ', no hay $1 Venezuela').split(/([,;.\n]+|\s+(?:y|e|pero|tambi[eé]n)\s+)/i), resto = [], efectivo = [];
+  const trozos = crudo.replace(/\s(?:(?:y|ni|o)\s+)?(?:menos|excepto|salvo)\s+(?:el\s+)?(efectivo)/i, ', no hay $1 Venezuela').split(/([,;.\n]+|\s+(?:y|e|o|ni|pero|tambi[eé]n)\s+)/i), resto = [], efectivo = [];
   let verbo = '', antes = false, duda = false, menos = false;      // "todas menos bs y efectivo": el efectivo tampoco
   for (let i = 0; i < trozos.length; i += 2){
     let l = ' ' + llanoMonedaJK(trozos[i]).replace(/[^a-z0-9$]+/g, ' ').trim() + ' ';
-    const suyo = /\b(?:no|sin)\b/.test(l) ? 'no' : /\b(?:si|hay|tenemos)\b/.test(l) ? 'si' : '', ciudades = [];
+    const suyo = /\b(?:no|sin|tampoco)\b/.test(l) ? 'no' : /\b(?:si|hay|tenemos)\b/.test(l) ? 'si' : '', ciudades = [];
     const quitaCiudades = s => s.replace(new RegExp('\\b' + RX_CIUDAD_JK + '\\b', 'g'), x => { ciudades.push(x); return ' '; });
     const es = /\befectivo\b/.test(l), sobra = s => quitaCiudades(s).replace(new RegExp('\\b' + RX_LADO_JK + '\\b', 'g'), ' ')
-      .replace(/\b(?:si|no|ya|hay|tenemos|sin|efectivo|dolares|usd|venezuela|vzla|ciudad(?:es)?|estados?|tod[oa]s?|ningun[oa]?|solo|solamente|nada mas|por hoy|hoy|ahorita|ahora|en|de|del|el|la|las|los|para|tambien|y|e)\b/g, ' ').trim();
+      .replace(/\b(?:si|no|ya|hay|tenemos|sin|efectivo|dolares|usd|venezuela|vzla|ciudad(?:es)?|estados?|tod[oa]s?|ningun[oa]?|tampoco|solo|solamente|nada mas|por hoy|hoy|ahorita|ahora|en|de|del|el|la|las|los|para|tambien|y|e)\b/g, ' ').trim();
     if (!es && !(antes && !sobra(l) && ciudades.length)){ antes = false; if (suyo) verbo = suyo; menos = /\b(?:menos|excepto|salvo)\b/.test(l) || (menos && !suyo); resto.push(i && resto.length ? trozos[i - 1] : '', trozos[i]); continue; }
     ciudades.length = 0;
     if (sobra(l)) return null;
     if (es){
       const mayor = /\bmayor/.test(l), detal = /\bdetal/.test(l), e = suyo || (menos && !detal ? (verbo === 'no' ? 'si' : 'no') : verbo) || (detal ? 'si' : '');
       if (!e || (mayor && !detal)) return null;
-      if (!ciudades.length && !/\b(?:venezuela|vzla)\b/.test(l) && !detal && !menos) duda = true;
+      if (!ciudades.length && !/\b(?:venezuela|vzla)\b/.test(l) && !detal && !menos && !(/\btampoco\b/.test(l) && resto.length)) duda = true;
       efectivo.push({ e, ciudades }); verbo = e;
     } else if (suyo && suyo !== efectivo[efectivo.length - 1].e) efectivo.push({ e: suyo, ciudades });
     else efectivo[efectivo.length - 1].ciudades.push(...ciudades);
