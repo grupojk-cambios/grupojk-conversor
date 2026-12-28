@@ -3252,6 +3252,19 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
   calla('Tienes envío para Colombia', {}, '   ...y si nadie lo ha dicho hoy, se calla');
   for (const t of ['Ya se envió lo de Colombia?', 'Ya te envío el pago de Colombia', 'Tienes envío pendiente de Colombia?', 'Tienes mi envío de Colombia?', 'Tienes el envío para Colombia pendiente?'])
     calla(t, M({ Colombia: { e: 'si' } }), '"' + t + '" es de un pago suyo: se calla');
+  // (28/12) "ayúdame con un envío a Colombia": pide enviar, se le da la tasa
+  for (const t of ['Ayúdame con un envío a Colombia', 'tengo un envio para colombia', 'Envío a Colombia', 'Buenas, necesito un envío para Colombia por favor', 'quiero hacer un giro a Colombia'])
+    va(t, /Tasa Mayor — Colombia[\s\S]*¿Cuánto desea\?/, '"' + t + '": la tasa y cuánto desea', M({ Colombia: { e: 'si' } }));
+  va('Ayúdame con un envío a Colombia', /Por ahora Colombia no está disponible 🙏$/, '   ...con el país apagado en la hoja, lo dice', HOJA({ Colombia: 'No' }));
+  va('Ayúdame con un envío a Colombia', /Ahorita no hay pesos colombianos/, '   ...y si hoy no hay, lo dice', M({ Colombia: { e: 'no' } }));
+  {
+    const PED = min => ({ recientes: [{ id: 9950, mensaje_id: 'PED1', autor_numero: '593990000001', autor_rol: 'cliente', tipo: 'beneficiario', texto: 'pedido inventado', estado: '', fecha_mensaje: new Date((1795000000 + n + 1) * 1000 - min * 60000).toISOString(), datos: {} }] });
+    calla('Envío a Colombia', PED(1), '   ...si acaba de mandar su pedido, no se le manda la tasa');
+    va('Envío a Colombia', /Tasa Mayor — Colombia/, '   ...si el pedido fue hace 20 minutos, sí', PED(20));
+    va('tasa para colombia?', /Tasa Mayor — Colombia/, '   ...y si pide la tasa con esa palabra, siempre', PED(1));
+  }
+  for (const t of ['ya te envío el pago', 'ya se envió lo de Colombia?', 'tengo un envío pendiente de Colombia', 'ayúdame con mi envío a Colombia que no ha llegado', 'Me ayudas con ese envío a Colombia', 'tengo un envío a Colombia pendiente', 'ya hice el envío a Colombia'])
+    calla(t, M({ Colombia: { e: 'si' } }), '"' + t + '" es de algo suyo: se calla');
   calla('hay bs en efectivo?', M({ Venezuela: { e: 'si' } }), 'el efectivo lo contesta el equipo');
   calla('Tienes Zelle 1-1', M({ ZELLE: { e: 'si' } }), 'un precio especial (1-1) lo contesta el equipo');
   va('tasa para usdt?', /Tasa Mayor — USDT[\s\S]*Ahorita no hay USDT/, 'pregunta la tasa y hoy no hay: no le pide el monto', M({ BINANCE: { e: 'no' } }));

@@ -1053,6 +1053,10 @@ function montoDeConsulta(texto){
   });
   return hallados.length === 1 ? hallados[0] : null;
 }
+// (Kelvin, 28/12) "Ayúdame con un envío a Colombia", "tengo un envio para peru": pide ENVIAR, se le da la tasa. Tiene que ser TODO el mensaje: "mi envío",
+// "ese envío" o algo mas despues del pais ("...que no ha llegado", "...pendiente") es de un pedido suyo y lo contesta el equipo.
+const RX_PIDE_ENVIO = new RegExp('^\\W*(?:(?:hola|buen[oa]?s?|dias?|tardes?|noches?|amig[oa]s?|bro|por|favor|porfa\\w*|me|puedes?|podrias?|ayud(?:a|as|ame|arme|enme)|con|necesito|quiero|quisiera|deseo|tengo|hacer|realizar|un|una|otro)\\W+)*(?:envio|giro)s?\\s+(?:a|para|hacia)\\s+' + RX_PAIS_TASA.source + '(?:\\W+(?:por|favor|porfa\\w*|hoy|amig[oa]s?|bro|gracias))*\\W*$');
+const pideEnvioA = texto => RX_PIDE_ENVIO.test(String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim());
 function esConsultaTasa(grupo, fila){
   if (!grupo || grupo.tipo !== 'cliente' || !fila) return false;
   if (!(fila.autor_rol === 'cliente' || fila.autor_rol === 'operador_extra')) return false;
@@ -1060,7 +1064,7 @@ function esConsultaTasa(grupo, fila){
   const t = String(fila.texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   if (!t || t.length > 120) return false;
   if (/\d{8,}/.test(t.replace(/[\s\-]/g, ''))) return false;
-  if (/\b(tasa|tasas|cotizacion)\b/.test(t)) return true;
+  if (/\b(tasa|tasas|cotizacion)\b/.test(t) || pideEnvioA(t)) return true;
   if (/\b(a\s+como|en\s+cuanto|a\s+cuanto|cuanto\s+(esta|estan|sale|salen|tienen|pagan)|como\s+(esta|estan|tienen|anda|andan)|precio\s+d?e?l?|cambio\s+(a|para|de))\b/.test(t) && RX_PAIS_TASA.test(t)) return true;
   // (21/12) una cotizacion: "¿cuanto son 200$ en bolivares?", "cotizame 100$ para Peru"
   if (/\b(cuanto\s+(es|son|seria|serian|sale|salen|da|dan|llega|llegan|cae|caen|recibe|reciben|recibo)|cotiz\w*)\b/.test(t) && RX_PAIS_TASA.test(t) && montoDeConsulta(t)) return true;
@@ -2672,7 +2676,9 @@ else if ((esConsultaTasa(grupo, fila) ? (!datos.pieza || montoDeConsulta(fila.te
     const resps = destinosT.slice(0, 3).map(x => Object.assign({ destino: x }, (MONEDAS_HOY[x] || {}).e === 'cerrado' ? { ok: true, cerrado: true, texto: textoCerrado(x, MONEDAS_HOY[x]) } : textoTasaMayor(x, montoT)));
     const ok = resps.every(x => x.ok);
     const resp = resps.length ? resps.map(x => x.texto).join('\n\n') : '¿Para qué país necesitas la tasa?';
-    const contestar = ok && destinosT.length <= 3 && !destinosT.includes('Ecuador') && !destinosT.includes('Europa') && (!!seguimientoDe || tasaParaContestar(fila));
+    // (28/12) "Envío a Colombia" justo despues de mandar su pedido: habla de ese pedido, no se le manda la tasa
+    const yaPidio = pideEnvioA(fila.texto) && recientesDelCliente(10).some(r => r.tipo === 'beneficiario');
+    const contestar = ok && !yaPidio && destinosT.length <= 3 && !destinosT.includes('Ecuador') && !destinosT.includes('Europa') && (!!seguimientoDe || tasaParaContestar(fila));
     if (contestar && MODO === 'real' && grupo.publicar === true && grupo.proveedor !== true && abierto){
       real = true;
       const textoU = resps.length === 1 && !resps[0].cerrado ? resp + '\n\n' + cierreTasa(resps[0].destino, resps[0].conMonto) : resp;
