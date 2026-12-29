@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import html2canvas from 'html2canvas'
 import { cargarPaises, obtenerTasasProcesadas, getFlagUrl, formatearMonto, sincronizarGoogleSheets, isCajaDolar, calcularConversionInversa, calcularTasaEnvio, calcularTasaRecibo, tieneTasaVIP, obtenerComisionVIP, calcularTasaEnvioVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, calcularTasaEnvioMayorRST, calcularTasaEnvioMayorVolumen, seEnvia, seRecibe } from './constants'
+import SiHay from './SiHay'
 import './GeneradorEstados.css'
 
 /**
@@ -22,6 +23,7 @@ export default function GeneradorEstados() {
   const [paisOrigen, setPaisOrigen] = useState(null)
   const [modoGlobal, setModoGlobal] = useState(false)
   const [modoNavidadVzla, setModoNavidadVzla] = useState(false)
+  const [modoSiHay, setModoSiHay] = useState(false)
   const [formatoGlobal, setFormatoGlobal] = useState('story') // 'story', 'square' o 'text'
   const [chunks, setChunks] = useState([])
   const [expandido, setExpandido] = useState(null)
@@ -367,6 +369,9 @@ export default function GeneradorEstados() {
     }
   }
 
+  // VISTA ESPECIAL: IMAGEN "SÍ HAY" (países activos de la hoja)
+  if (modoSiHay) return <SiHay onVolver={() => setModoSiHay(false)} />
+
   // VISTA ESPECIAL: PROMO NAVIDEÑA VENEZUELA (DETAL)
   if (modoNavidadVzla) {
     const vzla = todosPaises.find(p => p.codigo === 'VES' && !String(p.nombre || '').toUpperCase().includes('EFECTIVO'))
@@ -634,6 +639,36 @@ export default function GeneradorEstados() {
               Tasas de Envío y Recibo Consolidadas (Base USD/USDT)
             </span>
           </button>
+
+          {/* Imagen "SÍ HAY": los países activos (Solo Detal) */}
+          {modoCalculo === 'detal' && (
+            <button
+              onClick={() => setModoSiHay(true)}
+              style={{
+                background: 'linear-gradient(135deg, rgba(28, 143, 128, 0.35) 0%, rgba(6, 49, 47, 0.6) 100%)',
+                border: '2px solid #35d63f',
+                borderRadius: '1rem',
+                padding: '1.2rem',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                color: 'white',
+                gridColumn: '1 / -1',
+                boxShadow: '0 0 20px rgba(53, 214, 63, 0.18)'
+              }}
+            >
+              <span style={{ fontSize: '2.2rem', lineHeight: 1 }}>✅</span>
+              <span style={{ fontWeight: 900, fontSize: '1.3rem', letterSpacing: '0.08em', color: '#5cf266' }}>
+                SÍ HAY
+              </span>
+              <span style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)' }}>
+                Imagen con todos los países activos (lista para estados)
+              </span>
+            </button>
+          )}
 
           {todosPaises.map(pais => (
             <button
