@@ -38,6 +38,6 @@ err('', /Escribe los últimos 4/); err('0004', /está en NO/); err('0008', /No h
 err('0002', /no trae la columna "Tipo"/, hoja.map(({ Tipo, ...f }) => f));
 chk(/OJO/.test(correr('Comprobar', hoja, '0004', dias[0]).e), 'Comprobar avisa si no quedo');
 const ia = readFileSync(new URL('./build_ia_atencion.ps1', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const bloque = ia.slice(ia.indexOf('// ===== CUENTAS con ROTACION DIARIA'), ia.indexOf('// ===== PERFIL DEL CLIENTE'));
+const bloque = ia.slice(ia.indexOf('// ===== CUENTAS con ROTACION DIARIA'), ia.indexOf('// ===== PERFIL DEL CLIENTE')).replace('__CIERRES_JK__', () => readFileSync(new URL('./cierres_jk.js', import.meta.url), 'utf8').replace(/\r/g, '').trimEnd());
 chk(['Calcular Cambio','Comprobar'].every(n => code(n).replace(/\r/g, '').includes(bloque)), 'usa EL MISMO bloque de cuentas del bot');
 console.log(mal ? mal + ' FALLAS' : 'TODO BIEN'); process.exit(mal ? 1 : 0);

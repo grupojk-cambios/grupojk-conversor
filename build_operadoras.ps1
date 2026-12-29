@@ -2106,6 +2106,8 @@ function Cortar-Cv($ini, $fin, $extra){
   return $iaCv.Substring($a, $b + $extra - $a)
 }
 $bloqueCv = Cortar-Cv '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DEL CLIENTE' 0
+. (Join-Path $PSScriptRoot 'cierres_jk.ps1')
+$bloqueCv = $bloqueCv.Replace('__CIERRES_JK__', $cierresJs)
 $eligeCv = 'cuentas.push(arr[idx]);'
 if(([regex]::Matches($bloqueCv, [regex]::Escape($eligeCv))).Count -ne 1 -or $bloqueCv -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal cambio: revisa build_operadoras.ps1' }
 $bloqueCv = $bloqueCv.Replace($eligeCv, $eligeCv + ' gruposHoy[k] = { lista: arr, idx };')
@@ -2239,7 +2241,7 @@ $nodes += @(
   (& $cvGet 'cv280000-0030-4a00-9c00-ctaventas030' 'Redis Leer Monedas' 'monedasJK' 'monedas' 860),
   # (29/12) el turno sin saltarse ninguna y la que se uso ayer: turno_cuentas_jk.js. En otra fila, para no mover las demas.
   (& $cvGet 'cv280000-0047-4a00-9c00-ctaventas047' 'Redis Leer Turno Cuentas' 'turnoCuentasJK' 'turno' 860),
-  (& $cvGet 'cv280000-0048-4a00-9c00-ctaventas048' 'Redis Leer Cuenta de Ayer' "={{ 'cuentaUsadaMayor:' + new Date(Date.now() - 29 * 3600000).toISOString().slice(0, 10) }}" 'usada' 1100),
+  (& $cvGet 'cv280000-0048-4a00-9c00-ctaventas048' 'Redis Leer Cuenta de Ayer' $claveUsadaAntes 'usada' 1100),
   (& $cvSi 'cv280000-0049-4a00-9c00-ctaventas049' '¿Lo Escribió?' "={{ `$('Evaluar Cuenta Verificada').first().json.que === 'pide' }}" -100),
   (& $cvCode 'cv280000-0018-4a00-9c00-ctaventas018' 'Decidir Cuenta Verificada' $decidirCvCode 1100),
   (& $cvSi 'cv280000-0019-4a00-9c00-ctaventas019' '¿Pasar la Cuenta?' '={{ $json.pasar === true }}' 1340),

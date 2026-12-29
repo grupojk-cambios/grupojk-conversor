@@ -3938,6 +3938,8 @@ $iaTxt = Leer-Js 'build_ia_atencion.ps1'
 $parseCsvDetal = Cortar-Js $iaTxt 'function parseCSV(text){' "`n}`n"
 $bloqueCuentasDetal = Cortar-Js $iaTxt '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DEL CLIENTE' -sinFin
 $lectorDetal = "$('Consultar Cuentas')"
+. (Join-Path $PSScriptRoot 'cierres_jk.ps1')
+$bloqueCuentasDetal = $bloqueCuentasDetal.Replace('__CIERRES_JK__', $cierresJs)
 if(-not $bloqueCuentasDetal.Contains($lectorDetal) -or $bloqueCuentasDetal -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal cambio: revisa build_mayor.ps1' }
 $bloqueCuentasDetal = $bloqueCuentasDetal.Replace($lectorDetal, "$('Leer Tasas')")
 $soloDisponibilidadJs = (Leer-Js 'disponibilidad_jk.js').TrimEnd()

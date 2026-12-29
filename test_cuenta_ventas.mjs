@@ -1,7 +1,8 @@
 // 28/12 (Kelvin): Carolina le pone un emoji a la cuenta que le paso el bot y esa misma cuenta sale a VENTAS MAYOR; solo la X = no sirve, y pasa a la que sigue en la hoja.
 // Datos INVENTADOS (el telefono de Carolina se cambia por uno de mentira). Correr con:  node test_cuenta_ventas.mjs
 import { readFileSync } from 'fs';
-const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+// Las fechas de aqui van del 28/12 al 11/1 como si se trabajara todos los dias; los dias cerrados se prueban en test_cuentas_dias_cerrados.mjs
+const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, '').replace(/const CIERRES_JK = \[[^\]]*\];/g, 'const CIERRES_JK = [];'));
 const OP = leer('workflow_operadoras.json'), IA = leer('workflow_ia_atencion.json'), BOT = leer('workflow_bot_whatsapp_v12.json');
 const REGLAS = readFileSync('cuenta_ventas_mayor.js', 'utf8').replace(/\r/g, '').trimEnd();
 const JID = '593990000001@s.whatsapp.net', OTRO = '593990000002@s.whatsapp.net', VENTAS = '120363291497664389@g.us', AVISOS = '120363413942097019@g.us';
@@ -136,7 +137,7 @@ const parte = (w, n, extra) => { const c = nodo(w, n).parameters.jsCode.replace(
   return c.slice(p, c.indexOf('\n}\n', p) + 3) + c.slice(i, c.indexOf('// ===== PERFIL DEL CLIENTE', i)); };
 const bloqueIA = parte(IA, 'Code in JavaScript');
 const cliente = modo => { const r = new Function('$', 'modo', 'const memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () => false;\n' + bloqueIA + '\nreturn cuentas;')(n => ({ first: () => ({ json: n === 'Redis Leer Monedas' ? { monedas: redis.monedasJK } : n === 'Redis Leer Turno Cuentas' ? { turno: redis.turnoCuentasJK } : { data: hoja } }) }), modo).find(c => c.Pais === 'Ecuador'); return r && num(r.Datos); };
-const MAY = JSON.parse(readFileSync('workflow_mayor.json', 'utf8').replace(/^\uFEFF/, '')), cm = nodo(MAY, 'Decidir Publicacion').parameters.jsCode.replace(/\r/g, ''), iM = cm.indexOf('function cuentaHoyDe(pais){'), fM = cm.indexOf('\n}\n', cm.indexOf("return c ? String(c.Datos || '')", iM)) + 3;
+const MAY = leer('workflow_mayor.json'), cm = nodo(MAY, 'Decidir Publicacion').parameters.jsCode.replace(/\r/g, ''), iM = cm.indexOf('function cuentaHoyDe(pais){'), fM = cm.indexOf('\n}\n', cm.indexOf("return c ? String(c.Datos || '')", iM)) + 3;
 const enGrupo = () => num(new Function('$', cm.slice(iM, fM) + "\nreturn cuentaHoyDe('ecuador');")(n => ({ first: () => ({ json: n === 'Leer Tasas' ? { data: hoja } : n === 'Redis Leer Turno Cuentas' ? { turno: redis.turnoCuentasJK } : { monedas: redis.monedasJK } }) })));
 const pide = n => { const t = n; return new Function('csv', 'red', 'tur', js(OP, 'Decidir Cuenta Verificada').split('// Pasaron 20 segundos')[0] + '\nreturn cuentasDelMayorJK(csv, red, tur).ecuador.Datos;')(hoja, redis.monedasJK, redis.turnoCuentasJK); };
 const anota = texto => { const id = '3EB0MSG' + (++nMsg); redis['cuentaVentas:' + id] = JSON.stringify({ texto, estado: 'vale', dia: new Real(reloj - 5 * 3600000).toISOString().slice(0, 10), num: num(texto) }); return id; };

@@ -28,6 +28,8 @@ function Cortar($ini, $fin, $extra){
 }
 $parseCsv = Cortar 'function parseCSV(text){' "`n}`n" 3
 $bloque   = Cortar '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DEL CLIENTE' 0
+. (Join-Path $PSScriptRoot 'cierres_jk.ps1')
+$bloque = $bloque.Replace('__CIERRES_JK__', $cierresJs)
 
 $comunJs = @'
 __PARSE_CSV__

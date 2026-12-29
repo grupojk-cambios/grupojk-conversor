@@ -76,6 +76,8 @@ $bloqueCuentasJs = Sacar-Bloque $ia '// ===== CUENTAS con ROTACION DIARIA' '// =
 foreach($debe in @("`$('Consultar Cuentas')", 'const cuentasBuenas', 'BANCOS_FINDE_EC', 'selloFecha', 'const cuentas = []', 'avisosCuentas')){
   if(-not $bloqueCuentasJs.Contains($debe)){ throw "El bloque de cuentas del detal ya no tiene '$debe': revisa build_avisos_cuentas.ps1" }
 }
+. (Join-Path $PSScriptRoot 'cierres_jk.ps1')
+$bloqueCuentasJs = $bloqueCuentasJs.Replace('__CIERRES_JK__', $cierresJs)
 if($bloqueCuentasJs -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal trae un marcador __X__ sin reemplazar.' }
 
 # --- de la app (src/constants.js): la hoja de tasas tal como la lee la app ---
@@ -689,7 +691,7 @@ const salidas = [];
 if (p.pedido === 'cuenta' || p.pedido === 'cuenta_hoy'){
   function cuentasDelDia(modo, Date = RelojJK){
 __BLOQUE_CUENTAS__
-    return { cuentas, avisosCuentas, cuentasTodas, cuentasEnNo, idCuentaJK, turnoEc: turnoEcJK ? idCuentaJK(turnoEcJK) : '', hojaOk: cuentasBuenas(cuentasCsv) };   // una pagina de error de Google no es la hoja
+    return { cuentas, avisosCuentas, cuentasTodas, cuentasEnNo, idCuentaJK, ultimoDia: trabajadoAntesJK(diaHoyJK), turnoEc: turnoEcJK ? idCuentaJK(turnoEcJK) : '', hojaOk: cuentasBuenas(cuentasCsv) };   // una pagina de error de Google no es la hoja
   }
   const det = cuentasDelDia('detal'), may = cuentasDelDia('mayor');
   if (!det.hojaOk) return [salida('⚠️ No pude leer la hoja de cuentas ahorita (Google no contestó). Prueba en un minuto.')];
@@ -721,7 +723,7 @@ __BLOQUE_CUENTAS__
       + '\nEscribe, por ejemplo: *hoy pasa la que termina en ' + (nombreCuentaJK(hay[0]).match(/(\d+)$/) || ['', '1234'])[1] + '*')];
     const idC = may.idCuentaJK(hay[0]), idas = ((fijadas[p.pais] || {}).descartadas || []);
     fijadas[p.pais] = Object.assign({ id: idC }, idas.length ? { descartadas: idas } : {});
-    const repite = p.pais === 'ecuador' && !jT.error && idC !== may.turnoEc && idC === idDeAyerJK(jT.turno, usadaAyer, cuentasDelDia('mayor', relojDeJK(ahoraC - 86400000)).turnoEc, ahoraC);
+    const repite = p.pais === 'ecuador' && !jT.error && idC !== may.turnoEc && idC === idDeAyerJK(jT.turno, usadaAyer, cuentasDelDia('mayor', mediodiaJK(may.ultimoDia)).turnoEc, may.ultimoDia);
     const diaC = new Date(ahoraC - 5 * 3600000).getUTCDay();
     const ojoFinde = p.pais === 'ecuador' && [0, 5, 6].indexOf(diaC) !== -1 && (!/pichincha|guayaquil/.test(normP(hay[0].Metodo)) || /mutualista/.test(normP(hay[0].Metodo)))
       ? '\n⚠️ Ojo: es fin de semana y no es de Pichincha ni Guayaquil. La paso igual porque me lo dijiste.' : '';
@@ -1091,7 +1093,7 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
-    parameters = @{ operation = 'get'; key = "={{ 'cuentaUsadaMayor:' + new Date(Date.now() - 29 * 3600000).toISOString().slice(0, 10) }}"; keyType = 'string'; propertyName = 'usada'; options = @{} }
+    parameters = @{ operation = 'get'; key = $claveUsadaAntes; keyType = 'string'; propertyName = 'usada'; options = @{} }
     id = ($P + '0042-4a00-8a00-ctaleerayer1'); name = 'Redis Leer Cuenta de Ayer'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1800, ($y + 320))
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },

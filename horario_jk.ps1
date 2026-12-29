@@ -3,7 +3,8 @@
 #  Se usa con ". .\horario_jk.ps1" y deja listo $horarioJs para reemplazar __HORARIO_JK__.
 #
 #  Para cambiar horas, o encender / apagar un horario eventual: editar SOLO horario_jk.js y despues construir y
-#  desplegar: debounce_admin, ia_atencion, mayor, mayor_alertas, mayor_noche, liberar(_noche), apertura(_cierre) y avisos_cuentas.
+#  desplegar: debounce_admin, ia_atencion, mayor, mayor_alertas, mayor_noche, liberar(_noche), apertura(_cierre), avisos_cuentas,
+#  y por los dias cerrados (cierres_jk.ps1) tambien operadoras y poner_cuenta_hoy.
 #  Pruebas: node test_horario.mjs y node test_horario_eventual.mjs
 #  Este archivo se mantiene 100% ASCII.
 # ============================================================================

@@ -12,7 +12,7 @@ function cuentasDelMayorJK(csvHoja, crudoMonedas, crudoTurno, Date = RelojJK){
 __BLOQUE_CUENTAS__
   return { ok: cuentasBuenas(cuentasCsv), cuentas, todas: cuentasTodas, grupo: gruposHoy.ecuador || { lista: [], idx: 0 }, id: idCuentaJK,
            ecuador: cuentas.find(c => normTxt(c.Pais) === 'ecuador') || null, esEcuador: c => normTxt(c.Pais) === 'ecuador',
-           turno: turnoEcJK ? idCuentaJK(turnoEcJK) : '', finde: esFindeEc, esBancoFinde: esBancoFindeEc };
+           turno: turnoEcJK ? idCuentaJK(turnoEcJK) : '', ultimoDia: trabajadoAntesJK(diaHoyJK), finde: esFindeEc, esBancoFinde: esBancoFindeEc };
 }
 const monedasDeHoyCrudo = crudo => { let v = crudo; try { if (typeof v === 'string') v = JSON.parse(v); } catch(e){ v = null; } return v && v.dia === hoyEcJK() ? v : null; };
 const descartadasHoyJK = crudo => { const f = ((monedasDeHoyCrudo(crudo) || {}).cuentas || {}).ecuador; return f && Array.isArray(f.descartadas) ? f.descartadas : []; };
@@ -42,7 +42,7 @@ function siguienteCuentaJK(csvHoja, crudoMonedas, num, crudoTurno){
 // { cambia, ... } o { dice, avisa }: lo que se le contesta y, si hace falta, lo que se avisa. De viernes a domingo solo Guayaquil o Pichincha.
 function cuentaPedidaJK(csvHoja, crudoMonedas, crudoTurno, usadaAyer, pide, ahora){
   const h = cuentasDelMayorJK(csvHoja, crudoMonedas, crudoTurno), si = h.todas.filter(h.esEcuador), hoyEs = h.ecuador ? 'La de hoy sigue siendo ' + nombreCuentaJK(h.ecuador) + '.' : 'Ahorita no hay cuenta de Ecuador del mayor para hoy.';
-  const idAyer = idDeAyerJK(crudoTurno, usadaAyer, cuentasDelMayorJK(csvHoja, null, crudoTurno, relojDeJK(ahora - 86400000)).turno, ahora), deAyer = si.find(c => h.id(c) === idAyer);
+  const idAyer = idDeAyerJK(crudoTurno, usadaAyer, cuentasDelMayorJK(csvHoja, null, crudoTurno, mediodiaJK(h.ultimoDia)).turno, h.ultimoDia), deAyer = si.find(c => h.id(c) === idAyer);
   if (pide.duda) return { dice: 'No te entendí bien 🙏 Si quieres la de ayer' + (deAyer ? ' (' + nombreCuentaJK(deAyer) + ')' : '') + ', escríbeme: *usemos la de ayer*. ' + hoyEs };
   const hay = pide.ayer ? (deAyer ? [deAyer] : []) : buscarCuentaJK(si, pide.buscar);
   if (!hay.length) return pide.ayer ? { dice: 'La cuenta de ayer ya no está disponible en la hoja, no cambié nada. ' + hoyEs, avisa: 'pidió usar la cuenta de ayer, pero ya no está en SI en la hoja. No cambié nada.\n' + hoyEs }

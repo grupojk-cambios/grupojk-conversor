@@ -309,7 +309,7 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   chk(resp1.parameters.options.batching.batch.batchSize === 1, 'los mensajes salen de a uno y en orden (DETAL antes que MAYOR)');
   chk(/quoted: \{ key: \{ id: \$json\.msgId/.test(resp1.parameters.jsonBody), '   ...citando el pedido');
   const ia = readFileSync('build_ia_atencion.ps1', 'utf8').replace(/\r\n/g, '\n');
-  const bloque = ia.slice(ia.indexOf('// ===== CUENTAS con ROTACION DIARIA'), ia.indexOf('// ===== PERFIL DEL CLIENTE'));
+  const bloque = ia.slice(ia.indexOf('// ===== CUENTAS con ROTACION DIARIA'), ia.indexOf('// ===== PERFIL DEL CLIENTE')).replace('__CIERRES_JK__', () => readFileSync('cierres_jk.js', 'utf8').replace(/\r/g, '').trimEnd());
   chk(bloque.length > 2000 && armar.includes(bloque), 'la cuenta del dia usa EL MISMO bloque que el bot del detal (build_ia_atencion.ps1)');
   const iaVivo = leer('workflow_ia_atencion.json').nodes.map(n => (n.parameters && n.parameters.jsCode) || '').join('\n').replace(/\r/g, '');
   chk(iaVivo.includes(bloque), '   ...y es el que esta en workflow_ia_atencion.json');

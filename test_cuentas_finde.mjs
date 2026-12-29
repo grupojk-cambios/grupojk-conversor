@@ -18,7 +18,8 @@ const _getConn = (conns, n) => {
 import { readFileSync } from 'fs';
 
 const wf = JSON.parse(readFileSync('workflow_ia_atencion.json', 'utf8').replace(/^﻿/, ''));
-const codigo = _findNode(wf.nodes, 'Code in JavaScript').parameters.jsCode;
+// 8 semanas como si se trabajara todos los dias: los dias cerrados se prueban en test_cuentas_dias_cerrados.mjs
+const codigo = _findNode(wf.nodes, 'Code in JavaScript').parameters.jsCode.replace(/const CIERRES_JK = \[[^\]]*\];/, 'const CIERRES_JK = [];');
 
 const CSV_TASAS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRwirpun5iWeuc7fc0mvv-nXQl-2ZyJMkOOJbNGLoh9U5qb5Hy9SRKnldeifWHp8a10MC1UK_0DU8co/pub?output=csv';
 const tasas = await (await fetch(CSV_TASAS + '&n=' + Date.now())).text();

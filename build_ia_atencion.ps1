@@ -433,14 +433,15 @@ const esBancoFindeEc = c => {
 // ===== EL ORDEN NO SE SALTA NINGUNA (Kelvin, 29/12; turno_cuentas_jk.js) =====
 // Si un dia se repite la de ayer, al dia siguiente toca la que tocaba ese dia: el turno se atrasa uno. Si una tuvo X y se uso la que
 // seguia, al otro dia va la que viene despues de la usada. Lunes a jueves va aparte de viernes y sabado; el domingo repite la que se
-// USO el sabado. Solo cuentan los dias ANTERIORES. Si Redis falla o viene dañado, el turno normal.
+// USO el sabado. Solo cuentan los dias ANTERIORES. Un dia CERRADO tampoco gasta turno. Si Redis falla o viene dañado, el turno normal.
+__CIERRES_JK__
 const idCuentaJK = c => { const m = String(c.Datos || '').match(/\d[\d\s-]{4,}\d/); return normTxt(c.Metodo) + '|' + (m ? m[0].replace(/\D/g, '') : normTxt(c.Datos).slice(0, 80)); };
 const diaHoyJK = new Date(Date.now() - 5*3600000).toISOString().slice(0, 10), diaAyerJK = new Date(Date.now() - 29*3600000).toISOString().slice(0, 10);
 let turnoJK = {}, turnoEcJK = null;   // turnoEcJK = la que toca hoy por el turno, antes de lo que haya dicho el equipo
 try { const t0 = $('Redis Leer Turno Cuentas').first().json.turno, t1 = typeof t0 === 'string' ? JSON.parse(t0) : t0; if (t1 && typeof t1 === 'object') turnoJK = t1; } catch(e){}
 const corrJK = Object.assign({ '2026-12-29': 1 }, turnoJK.corr);   // el 29/12 se repitio la del 28, antes de que esto existiera
-const atrasoJK = (dias, antesDe) => Object.keys(corrJK).filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && d < antesDe && dias.indexOf(new Date(d + 'T12:00:00Z').getUTCDay()) !== -1)
-  .reduce((s, d) => s + (Number.isInteger(corrJK[d]) && Math.abs(corrJK[d]) < 100 ? corrJK[d] : 0), 0);
+const atrasoJK = (dias, antesDe) => Object.keys(corrJK).concat(CIERRES_JK).filter((d, i, a) => a.indexOf(d) === i && /^\d{4}-\d\d-\d\d$/.test(d) && d < antesDe && dias.indexOf(new Date(d + 'T12:00:00Z').getUTCDay()) !== -1)
+  .reduce((s, d) => { const u = usoTurnoJK(d), c = u ? corrJK[u] : 1; return s + (Number.isInteger(c) && Math.abs(c) < 100 ? c : 0); }, 0);
 
 const cuentas = [];
 const avisosCuentas = [];
@@ -472,7 +473,7 @@ for (const k in porPais) {
   }
 
   let idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...
-  if (k === 'ecuador' && modo === 'mayor' && repartoParejo && diaSemanaEc === 0) {   // domingo = la que se uso el sabado
+  if (k === 'ecuador' && modo === 'mayor' && repartoParejo && diaSemanaEc === 0 && !cerradoJK(diaAyerJK)) {   // domingo = la que se uso el sabado
     const delSabado = arr.findIndex(c => idCuentaJK(c) === (turnoJK.fijas || {})[diaAyerJK]);
     if (delSabado !== -1) idx = delSabado;
   }
@@ -3872,6 +3873,14 @@ foreach($n in $nodes){
   }
 }
 
+# ===== LOS DIAS CERRADOS NO GASTAN TURNO (29/12, cierres_jk.js) =====
+. (Join-Path $PSScriptRoot 'cierres_jk.ps1')
+$nCierres = 0
+foreach($n in $nodes){
+  if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__CIERRES_JK__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__CIERRES_JK__', $cierresJs); $nCierres++ }
+}
+if($nCierres -ne 1){ throw "Los dias cerrados quedaron en $nCierres nodos (debe ser 1)." }
+
 # ===== DETAL A GRUPOS DE PAIS (17/12): la pieza compartida (lector del mayor + reglas del detal), ver detal_paises.ps1 =====
 . (Join-Path $PSScriptRoot 'detal_paises.ps1')
 $destinoSinMotor = Get-DestinoDetalJs $PSScriptRoot $false
@@ -3913,7 +3922,7 @@ $input.all().forEach((it, i) => {
   salen.push({ json: { clave: 'cuentaVentas:' + id, valor: JSON.stringify({ texto, estado, dia: hoyEcJK(), num }) } });
   const c = estado === 'vale' && cj.cuentas.find(x => x && x.Metodo && llanoCV(x.Pais) === 'ecuador' && cualCuentaJK(x.Datos) === num);
   const n = c && String(c.Datos).match(/\d[\d\s-]{4,}\d/);
-  if (n) usada = { json: { clave: 'cuentaUsadaMayor:' + hoyEcJK(), valor: llanoCV(c.Metodo) + '|' + n[0].replace(/\D/g, '') } };   // igual que idCuentaJK
+  if (n) usada = { json: { clave: 'cuentaUsadaMayor:' + hoyEcJK(), valor: llanoCV(c.Metodo) + '|' + n[0].replace(/\D/g, ''), ttl: 2592000 } };   // igual que idCuentaJK; 30 dias, por si despues hay varios cerrados
 });
 if (usada) salen.push(usada);
 return salen;
@@ -3921,7 +3930,7 @@ return salen;
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2560, -40); id = 'cv280000-0001-4a00-9c00-ctaventas001'; name = 'Cuenta para Verificar'; onError = 'continueRegularOutput'
 }
 $nodes += [ordered]@{
-  parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = 172800 }
+  parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = '={{ $json.ttl || 172800 }}' }
   type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2800, -40); id = 'cv280000-0002-4a00-9c00-ctaventas002'; name = 'Redis Guardar Cuenta Verificar'
   onError = 'continueRegularOutput'; credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
 }

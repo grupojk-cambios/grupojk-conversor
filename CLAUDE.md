@@ -89,9 +89,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   (`build_mayor.ps1`) y también el detal (`build_ia_atencion.ps1` y `build_operacion_publicar.ps1`),
   y correr `test_mayor_parser.mjs` y `test_detal_paises.mjs`. No renombrar esas dos funciones.
 - **Horario de atención (habitual y eventual):** vive SOLO en `horario_jk.js` (el navideño y los de otras temporadas van en
-  `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 8 workflows que lo copian:
+  `HORARIOS_EVENTUALES`, con `activo: true/false`). Al cambiarlo hay que construir y desplegar los 10 workflows que lo usan:
   `build_debounce_admin`, `build_ia_atencion`, `build_mayor`, `build_mayor_alertas`, `build_mayor_noche`, `build_liberar_noche`,
-  `build_apertura_cierre` y `build_avisos_cuentas`, y correr `test_horario.mjs` y `test_horario_eventual.mjs`.
+  `build_apertura_cierre`, `build_avisos_cuentas` y, por los días cerrados, `build_operadoras` y `build_poner_cuenta_hoy`, y correr `test_horario.mjs`, `test_horario_eventual.mjs` y `test_cuentas_dias_cerrados.mjs`.
 - **Dos grupos de Kelvin (23/12):** en "Notificaciones Clientes" (avisos) el bot solo deja los avisos; las órdenes y preguntas (cuentas, tasas,
   cotizar, qué monedas hay y cuánto queda) se atienden en "Ordenes Para el BOT de Cambios JK" (`$GRUPO_ORDENES` en `build_v12.ps1`).
 - **Preguntas en el grupo de órdenes:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
@@ -141,6 +141,8 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **"Usemos la de ayer" y el orden sin saltarse ninguna (29/12):** Carolina (o Kelvin en ese chat) lo escribe por privado y el bot pone esa como la de hoy del mayor (`pideCuentaPrivadoJK` en `cuenta_hoy_jk.js`, `cuentaPedidaJK` en `cuenta_siguiente_jk.js`). Al otro día toca la que
   tocaba ese día; tras una X, la que viene después de la usada. Se anota SOLO en `turno_cuentas_jk.js` (Redis `turnoCuentasJK`, por fecha, sin vencer) y lo aplica el bloque "CUENTAS con ROTACION DIARIA": si cambia, se despliegan `build_ia_atencion`, `build_mayor`,
   `build_avisos_cuentas`, `build_operadoras` y `build_poner_cuenta_hoy` (y `build_v12` si cambia cómo se entiende). Viernes a domingo, por privado solo Guayaquil o Pichincha. Prueba: `test_cuenta_ventas.mjs`.
+- **Un día cerrado no gasta turno de cuenta (29/12):** "la de ayer" es la del último día trabajado. La regla vive SOLO en `cierres_jk.js` (va dentro del bloque "CUENTAS con ROTACION DIARIA"); su lista la escribe sola `scripts/anotar_cierres.mjs` al construir,
+  desde `horario_jk.js`: no editarla ni borrar los cierres pasados. Si cambia, se despliegan los 5 que copian el bloque. Prueba: `test_cuentas_dias_cerrados.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
   si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.
