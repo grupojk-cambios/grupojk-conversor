@@ -86,7 +86,7 @@ chk(delMayor('{malo', MAR) === turno && delMayor('', MAR) === turno, 'si lo guar
 console.log('\n=== 4) Cableado ===');
 const s = (w, n) => ((w.connections[n] || {}).main || []).map(x => (x || []).map(q => q.node).join()).join('|');
 const red = w => w.nodes.find(x => x.name === 'Redis Leer Monedas');
-chk(s(ia, 'Consultar Cuentas') === 'Redis Leer Monedas' && s(ia, 'Redis Leer Monedas') === 'Consultar Mayorista', 'el bot de chats privados lee lo anotado antes de armar las cuentas', s(ia, 'Consultar Cuentas'));
+chk(s(ia, 'Consultar Cuentas') === 'Redis Leer Monedas' && s(ia, 'Redis Leer Monedas') === 'Redis Leer Turno Cuentas' && s(ia, 'Redis Leer Turno Cuentas') === 'Consultar Mayorista', 'el bot de chats privados lee lo anotado antes de armar las cuentas', s(ia, 'Consultar Cuentas'));
 chk([ia, may, wf].every(w => red(w) && red(w).parameters.key === 'monedasJK' && red(w).parameters.propertyName === 'monedas') && red(ia).onError === 'continueRegularOutput' && red(ia).alwaysOutputData === true, 'los tres leen la misma clave, y si Redis falla el bot sigue');
 const comun = txt('cuenta_hoy_jk.js').trimEnd();
 chk([code(bot, 'Solo Estos Numeros'), code(wf, 'Entender Pedido'), code(wf, 'Armar Respuesta')].every(c => c.includes(comun)) && code(bot, 'Solo Estos Numeros').includes('!!dichoCuentaHoy(texto)'), 'el bot principal deja pasar el mensaje, con el mismo codigo');

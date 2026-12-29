@@ -4893,6 +4893,12 @@ $nodes = @(
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
+    # Cuanto se atrasa el turno de las cuentas cuando un dia se repite la de ayer (29/12, turno_cuentas_jk.js).
+    parameters = @{ operation = 'get'; key = 'turnoCuentasJK'; keyType = 'string'; propertyName = 'turno'; options = @{} }
+    id = 'c1d2e3f4-0098-4b00-8b00-mayor0000098'; name = 'Redis Leer Turno Cuentas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2160,300)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
     # Lo que ha ido en los grupos de los paises desde que anotaron "hay bs hasta 3000": con eso se saca cuanto queda (22/12, saldo_moneda.js).
     # Trae tambien los borrados (un pedido borrado no resta). Sin ningun limite anotado hoy busca id = -1 y no trae nada. SOLO LEE.
     # (el mismo filtro va en build_mayor.ps1 y build_avisos_cuentas.ps1: test_saldo_moneda.mjs revisa que sean iguales)
@@ -5399,7 +5405,8 @@ $connections = [ordered]@{
   'Leer Tasas'             = @{ main = @( ,@( @{ node='¿Pide la Cuenta?'; type='main'; index=0 } ) ) }
   '¿Pide la Cuenta?'       = @{ main = ( @( ,@( @{ node='Leer Paises Activos'; type='main'; index=0 } ) ) + @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) ) }
   'Leer Paises Activos'    = @{ main = @( ,@( @{ node='Redis Leer Monedas'; type='main'; index=0 } ) ) }
-  'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Pedidos de Moneda'; type='main'; index=0 } ) ) }
+  'Redis Leer Monedas'     = @{ main = @( ,@( @{ node='Redis Leer Turno Cuentas'; type='main'; index=0 } ) ) }
+  'Redis Leer Turno Cuentas' = @{ main = @( ,@( @{ node='Pedidos de Moneda'; type='main'; index=0 } ) ) }
   'Pedidos de Moneda'      = @{ main = @( ,@( @{ node='Formas de Pago Vistas'; type='main'; index=0 } ) ) }
   'Formas de Pago Vistas'  = @{ main = @( ,@( @{ node='Saldo del Cliente'; type='main'; index=0 } ) ) }
   'Saldo del Cliente'      = @{ main = @( ,@( @{ node='Corte del Cobrador'; type='main'; index=0 } ) ) }

@@ -31,6 +31,7 @@ $bloque   = Cortar '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DEL C
 
 $comunJs = @'
 __PARSE_CSV__
+const turnoLeido = () => $('Redis Leer Turno Cuentas').first().json.turno;
 // Numero de fila de la cuenta de Ecuador (MAYOR) que toca HOY. Usa el bloque del bot tal cual; en vez de los datos de cada
 // cuenta se le pasa "FILA:39", para saber cual escogio.
 function filaDeHoy(filas){
@@ -38,7 +39,13 @@ function filaDeHoy(filas){
   const csv = ['Pais,Metodo,Disponible,Datos,Notas,Tipo'].concat(filas.map(f =>
     [f.Pais, f.Metodo, f.Disponible, String(f.Datos || '').trim() ? 'FILA:' + f.row_number : '', '', f.Tipo].map(q).join(','))).join('\n');
   const escogida = (function(){
-    const $ = () => ({ first: () => ({ json: { data: csv } }) });
+    // el turno corregido (29/12, turno_cuentas_jk.js); la cuenta fijada del sabado se busca por su fila
+    let turno = null;
+    try { const t0 = turnoLeido(), t1 = typeof t0 === 'string' ? JSON.parse(t0) : t0, fijas = {}, ll = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      for (const d in (t1.fijas || {})){ const f = filas.find(x => ll(x.Metodo) + '|' + (String(x.Datos || '').match(/\d[\d\s-]{4,}\d/) || [''])[0].replace(/\D/g, '') === t1.fijas[d]); if (f) fijas[d] = ll(f.Metodo) + '|fila:' + f.row_number; }
+      turno = { corr: t1.corr, fijas };
+    } catch(e){}
+    const $ = n => ({ first: () => ({ json: n === 'Redis Leer Turno Cuentas' ? { turno } : { data: csv } }) });
     const modo = 'mayor', memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () => false;
 __BLOQUE_CUENTAS__
     return cuentas.find(c => normTxt(c.Pais) === 'ecuador');
@@ -103,7 +110,7 @@ Sirve para cuando la cuenta que toca hoy no se puede usar.
 
 Intercambia en la hoja esa cuenta con la de hoy; los demás días quedan igual. **No hay que activarlo.**
 
-Credencial: Google Sheets Tasas JK proveedores.
+Credenciales: Google Sheets Tasas JK proveedores y Redis memoria para Cambios JK.
 '@
 
 $hoja = @{ __rl = $true; mode = 'id'; value = $SHEET_GID }
@@ -121,6 +128,11 @@ $nodes = @(
   [ordered]@{
     parameters = @{ assignments = @{ assignments = @( [ordered]@{ id = 'ult4'; name = 'ultimos4'; value = ''; type = 'string' } ) }; options = @{} }
     id = ($P + 'cuentahoy002'); name = 'ESCRIBE AQUÍ la cuenta'; type = 'n8n-nodes-base.set'; typeVersion = 3.4; position = @(220,300)
+  },
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = 'turnoCuentasJK'; keyType = 'string'; propertyName = 'turno'; options = @{} }
+    id = ($P + 'cuentahoy009'); name = 'Redis Leer Turno Cuentas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(330,480)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
   },
   [ordered]@{
     parameters = [ordered]@{ authentication = 'serviceAccount'; resource = 'sheet'; operation = 'read'; documentId = $doc; sheetName = $hoja
@@ -159,7 +171,8 @@ $nodes = @(
 function C($destino){ return @{ main = @( ,@( @{ node = $destino; type = 'main'; index = 0 } ) ) } }
 $connections = [ordered]@{
   'Al darle clic'          = (C 'ESCRIBE AQUÍ la cuenta')
-  'ESCRIBE AQUÍ la cuenta' = (C 'Leer Hoja')
+  'ESCRIBE AQUÍ la cuenta' = (C 'Redis Leer Turno Cuentas')
+  'Redis Leer Turno Cuentas' = (C 'Leer Hoja')
   'Leer Hoja'              = (C 'Calcular Cambio')
   'Calcular Cambio'        = (C '¿Hay que Cambiar?')
   '¿Hay que Cambiar?'      = (C 'Intercambiar Filas')

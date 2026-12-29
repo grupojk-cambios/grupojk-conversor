@@ -19,7 +19,7 @@ Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo 
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
 - **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
 - **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.
-- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige.
+- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna.
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
 
 Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
@@ -2082,6 +2082,11 @@ $evalCvCode = $cuentaVentasJs + @'
 
 const base = $('Cuando lo Llama el Bot').first().json || {};
 const leer = (n, campo) => { try { const v = ($(n).first().json || {})[campo]; return v ? (typeof v === 'string' ? JSON.parse(v) : v) : null; } catch(e){ return null; } };
+if (base.pide){                                             // (29/12) no fue un emoji: escribio "usemos la de ayer"
+  const idP = String(base.idReaccion || '') + '-' + Date.now();
+  return [{ json: { clave: 'cuentaVentasMarca:pide-' + base.idReaccion, marca: JSON.stringify({ que: 'pide', id: idP }), id: idP, que: 'pide', pide: base.pide, cta: { dia: hoyEcJK(), num: '', texto: '' }, jid: base.jid, quien: base.quien,
+                    claveEnviada: 'cuentaVentasEnviada:' + hoyEcJK() + ':pide' } }];
+}
 const cta = leer('Redis Leer Cuenta Verificar', 'cuentaV');
 if (!cta || !cta.texto) return [];                          // el emoji fue a otro mensaje del bot
 const emoji = String(base.emoji || '').trim();
@@ -2104,7 +2109,7 @@ $bloqueCv = Cortar-Cv '// ===== CUENTAS con ROTACION DIARIA' '// ===== PERFIL DE
 $eligeCv = 'cuentas.push(arr[idx]);'
 if(([regex]::Matches($bloqueCv, [regex]::Escape($eligeCv))).Count -ne 1 -or $bloqueCv -match '__[A-Z_]+__'){ throw 'El bloque de cuentas del detal cambio: revisa build_operadoras.ps1' }
 $bloqueCv = $bloqueCv.Replace($eligeCv, $eligeCv + ' gruposHoy[k] = { lista: arr, idx };')
-$siguienteJs = (Leer-JsCv 'disponibilidad_jk.js') + "`n" + (Leer-JsCv 'cuenta_hoy_jk.js') + "`n" + (Leer-JsCv 'cuenta_siguiente_jk.js').Replace("`n__PARSE_CSV__", "`n" + (Cortar-Cv 'function parseCSV(text){' "`n}`n" 3)).Replace("`n__BLOQUE_CUENTAS__", "`n" + $bloqueCv)
+$siguienteJs = (Leer-JsCv 'disponibilidad_jk.js') + "`n" + (Leer-JsCv 'cuenta_hoy_jk.js') + "`n" + (Leer-JsCv 'turno_cuentas_jk.js') + "`n" + (Leer-JsCv 'cuenta_siguiente_jk.js').Replace("`n__PARSE_CSV__", "`n" + (Cortar-Cv 'function parseCSV(text){' "`n}`n" 3)).Replace("`n__BLOQUE_CUENTAS__", "`n" + $bloqueCv)
 if($siguienteJs -match '(?m)^__[A-Z_]+__'){ throw 'Quedo un marcador sin reemplazar en la cuenta siguiente.' }
 $decidirCvCode = $cuentaVentasJs + "`n" + $siguienteJs + @'
 
@@ -2118,12 +2123,25 @@ try { salio = Number(($('Redis Leer Cuenta Enviada').first().json || {}).enviada
 const AVISOS = '120363413942097019@g.us';
 const di = (...pares) => pares.filter(Boolean).map(([number, text]) => ({ json: { pasar: false, cambiar: false, number, text } }));
 // La hoja y lo dicho hoy, recien leidos: cual es la cuenta de hoy AHORA (pudo cambiar con otra X o con "hoy pasa la...").
-let csv = '', mon = { error: 'sin leer' };
+let csv = '', mon = { error: 'sin leer' }, tur = { error: 'sin leer' }, usadaAyer = '';
+try { tur = $('Redis Leer Turno Cuentas').first().json || {}; } catch(x){}
+try { usadaAyer = $('Redis Leer Cuenta de Ayer').first().json.usada; } catch(x){}
+const turno = tur.error ? null : tur.turno;   // si Redis falla: el turno normal, y no se escribe encima
+const anotaT = (id, corr) => tur.error ? {} : { guardarTurno: anotaTurnoJK(tur.turno, Date.now(), id, corr) };
 try { csv = String(($('Consultar Cuentas').first().json || {}).data || ''); } catch(x){}
 try { mon = $('Redis Leer Monedas').first().json || {}; } catch(x){}
-const h = cuentasDelMayorJK(csv, mon.error ? null : mon.monedas), sePuede = h.ok && !mon.error;
+const h = cuentasDelMayorJK(csv, mon.error ? null : mon.monedas, turno), sePuede = h.ok && !mon.error;
 const es = c => !!c && cualCuentaJK(c.Datos) === e.cta.num;
 const vigente = h.ecuador ? 'La de hoy es ' + nombreCuentaJK(h.ecuador) + '. Si la necesitas, pídemela 🙏' : 'Ahorita no hay cuenta de Ecuador del mayor para hoy en la hoja.';
+if (e.que === 'pide'){
+  if (!sePuede) return di([e.jid, 'No pude cambiar la cuenta. Escríbemelo otra vez en un minuto 🙏']);
+  const c = cuentaPedidaJK(csv, mon.monedas, turno, usadaAyer, e.pide, Date.now());
+  if (!c.cambia) return di([e.jid, c.dice], c.avisa && [AVISOS, 'ℹ️ ' + e.quien + ' ' + c.avisa]);
+  return [{ json: Object.assign({ pasar: false, cambiar: true, guardar: c.guardar, texto: c.texto, num: c.num, claveCambio: 'cuentaVentasCambio:' + e.cta.dia + ':pide-' + c.num,
+    olvidar: 'cuentaVentasEnviada:' + e.cta.dia + ':' + c.num, decir: e.pide.ayer ? 'Listo, hoy usamos la de ayer 👇' : 'Listo, hoy usamos esta 👇',
+    aviso: '🔁 ' + e.quien + ' pidió usar ' + (e.pide.ayer ? 'la cuenta de ayer' : 'esta cuenta') + '. La de hoy ahora es:\n' + c.nombre + (c.vieja ? '\n\nAntes era:\n' + c.vieja : '') + '\n\nLos clientes del mayor ya reciben la nueva.'
+      + (c.repite ? ' Mañana sigue el orden, con la que tocaba hoy.' : '') + '\nSi la de antes ya había salido a VENTAS MAYOR, hay que avisar allá.' }, anotaT(c.id, c.corr)) }];
+}
 if (e.que === 'no'){
   const iguales = h.cuentas.concat(h.todas).filter(es);
   // la del detal y las de otros paises no rotan aqui: solo se avisa, como siempre
@@ -2133,14 +2151,17 @@ if (e.que === 'no'){
   const ojo = salio ? '\n\n⚠️ Ojo: la que no sirve ya había salido a VENTAS MAYOR. Yo no borro nada: hay que avisar allá.' : '';
   if (!sePuede) return di([e.jid, 'No pude buscar la cuenta que sigue. Espera un minuto, quítale la ❌ y pónsela otra vez 🙏'],
     [AVISOS, '⚠️ ' + e.quien + ' marcó que esta cuenta no sirve, pero no pude cambiarla: los clientes del mayor la siguen recibiendo. Para cambiarla escribe *hoy pasa la…* en el grupo de órdenes.' + ojo + '\n\n' + e.cta.texto]);
+  // (29/12) puso la X y ademas escribio "usemos la de ayer": gana lo escrito, no se le dice nada mas
+  const pedida = (((monedasDeHoyCrudo(mon.monedas) || {}).cuentas || {}).ecuador || {}).pedida;
+  if (!salio && e.cta.dia === hoyEcJK() && !es(h.ecuador) && pedida && Date.now() - pedida < 180000) return [];
   if (e.cta.dia !== hoyEcJK() || !es(h.ecuador)) return di([e.jid, 'Esa ya no es la cuenta de hoy. ' + vigente],
     salio && e.cta.dia === hoyEcJK() && [AVISOS, '⚠️ ' + e.quien + ' le puso ❌ a una cuenta que ya no es la de hoy, pero que ya había salido a VENTAS MAYOR. Hay que avisar allá:\n\n' + e.cta.texto]);
-  const sig = siguienteCuentaJK(csv, mon.monedas, e.cta.num), vieja = nombreCuentaJK(h.ecuador);
+  const sig = siguienteCuentaJK(csv, mon.monedas, e.cta.num, turno), vieja = nombreCuentaJK(h.ecuador);
   if (!sig) return di([e.jid, 'Esa era la única cuenta disponible para hoy, no tengo otra que pasarte. Ya avisé en el grupo 🙏'],
     [AVISOS, '⚠️ ' + e.quien + ' marcó que esta cuenta no sirve, y no hay otra de Ecuador del mayor para hoy en la hoja:\n' + vieja + '\n\nLos clientes del mayor la siguen recibiendo. Pon otra en SI, o escribe *hoy pasa la…* en el grupo de órdenes.' + ojo]);
-  return [{ json: { pasar: false, cambiar: true, guardar: sig.guardar, texto: sig.texto, num: sig.num, claveCambio: 'cuentaVentasCambio:' + e.cta.dia + ':' + e.cta.num,
+  return [{ json: Object.assign({ pasar: false, cambiar: true, guardar: sig.guardar, texto: sig.texto, num: sig.num, claveCambio: 'cuentaVentasCambio:' + e.cta.dia + ':' + e.cta.num,
     aviso: '❌ ' + e.quien + ' marcó que esta cuenta no sirve:\n' + vieja + '\n\n✅ La de hoy ahora es:\n' + sig.nombre + '\n\nLos clientes del mayor ya reciben la nueva.'
-      + (sig.vuelta ? '\n\n🔄 Con esta ya se dio la vuelta completa: todas las cuentas de hoy tuvieron ❌ y volví a empezar.' : '') + ojo } }];
+      + (sig.vuelta ? '\n\n🔄 Con esta ya se dio la vuelta completa: todas las cuentas de hoy tuvieron ❌ y volví a empezar.' : '') + ojo }, anotaT(sig.id, sig.corr)) }];
 }
 if (salio) return [];
 if (e.cta.dia !== hoyEcJK()) return di([e.jid, 'Esa cuenta es de otro día, no la pasé a VENTAS MAYOR. Pídeme la de hoy 🙏']);
@@ -2158,6 +2179,10 @@ return Number(($input.first().json || {})[d.claveCambio]) > 1 ? [] : [{ json: d 
 '@
 $sinCambiarCode = @'
 const e = $('Evaluar Cuenta Verificada').first().json;
+if (e.que === 'pide') return [
+  { json: { number: e.jid, text: 'No pude cambiar la cuenta. Escríbemelo otra vez en un minuto 🙏' } },
+  { json: { number: '120363413942097019@g.us', text: '⚠️ ' + e.quien + ' pidió cambiar la cuenta de hoy del mayor, pero no pude: los clientes siguen recibiendo la de antes. Para cambiarla escribe *hoy pasa la…* en el grupo de órdenes.' } }
+];
 return [
   { json: { number: e.jid, text: 'No pude cambiar la cuenta. Espera un minuto, quítale la ❌ y pónsela otra vez 🙏' } },
   { json: { number: '120363413942097019@g.us', text: '⚠️ ' + e.quien + ' marcó que esta cuenta no sirve, pero no pude cambiarla: los clientes del mayor la siguen recibiendo. Para cambiarla escribe *hoy pasa la…* en el grupo de órdenes.\n\n' + e.cta.texto } }
@@ -2212,6 +2237,10 @@ $nodes += @(
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true
   },
   (& $cvGet 'cv280000-0030-4a00-9c00-ctaventas030' 'Redis Leer Monedas' 'monedasJK' 'monedas' 860),
+  # (29/12) el turno sin saltarse ninguna y la que se uso ayer: turno_cuentas_jk.js. En otra fila, para no mover las demas.
+  (& $cvGet 'cv280000-0047-4a00-9c00-ctaventas047' 'Redis Leer Turno Cuentas' 'turnoCuentasJK' 'turno' 860),
+  (& $cvGet 'cv280000-0048-4a00-9c00-ctaventas048' 'Redis Leer Cuenta de Ayer' "={{ 'cuentaUsadaMayor:' + new Date(Date.now() - 29 * 3600000).toISOString().slice(0, 10) }}" 'usada' 1100),
+  (& $cvSi 'cv280000-0049-4a00-9c00-ctaventas049' '¿Lo Escribió?' "={{ `$('Evaluar Cuenta Verificada').first().json.que === 'pide' }}" -100),
   (& $cvCode 'cv280000-0018-4a00-9c00-ctaventas018' 'Decidir Cuenta Verificada' $decidirCvCode 1100),
   (& $cvSi 'cv280000-0019-4a00-9c00-ctaventas019' '¿Pasar la Cuenta?' '={{ $json.pasar === true }}' 1340),
   [ordered]@{
@@ -2244,14 +2273,17 @@ $nodes += @(
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $credEvoDep
   }
 )
-$cadenaCv = @('Redis Leer Cuenta Verificar', 'Redis Leer Marca Cuenta', 'Evaluar Cuenta Verificada', 'Redis Guardar Marca Cuenta', 'Esperar 20s la Cuenta', 'Redis Releer Marca Cuenta',
-  'Redis Leer Cuenta Enviada', 'Consultar Cuentas', 'Redis Leer Monedas', 'Decidir Cuenta Verificada', '¿Pasar la Cuenta?', 'Redis Marcar Cuenta Enviada', 'Solo la Primera Vez', '¿Redis la Marcó?', 'Pasar Cuenta a VENTAS MAYOR', 'Revisar Envio de la Cuenta', '¿Salió la Cuenta?', 'Contestar a Quien Verifico')
+$cadenaCv = @('Redis Leer Cuenta Verificar', 'Redis Leer Marca Cuenta', 'Evaluar Cuenta Verificada', 'Redis Guardar Marca Cuenta', '¿Lo Escribió?', 'Esperar 20s la Cuenta', 'Redis Releer Marca Cuenta',
+  'Redis Leer Cuenta Enviada', 'Consultar Cuentas', 'Redis Leer Monedas', 'Redis Leer Turno Cuentas', 'Redis Leer Cuenta de Ayer', 'Decidir Cuenta Verificada', '¿Pasar la Cuenta?', 'Redis Marcar Cuenta Enviada', 'Solo la Primera Vez', '¿Redis la Marcó?', 'Pasar Cuenta a VENTAS MAYOR', 'Revisar Envio de la Cuenta', '¿Salió la Cuenta?', 'Contestar a Quien Verifico')
 $alternaCv = @{ '¿Pasar la Cuenta?' = '¿Cambiar la Cuenta?'; '¿Redis la Marcó?' = 'Revisar Envio de la Cuenta'; '¿Salió la Cuenta?' = 'Redis Liberar Cuenta' }
 for ($i = 0; $i -lt $cadenaCv.Count - 1; $i++) {
   $ramas = @( ,@( [ordered]@{ node = $cadenaCv[$i + 1]; type = 'main'; index = 0 } ) )
   if ($alternaCv.ContainsKey($cadenaCv[$i])) { $ramas += ,@( [ordered]@{ node = $alternaCv[$cadenaCv[$i]]; type = 'main'; index = 0 } ) }
   $connections[$cadenaCv[$i]] = [ordered]@{ main = $ramas }
 }
+# Lo escrito no espera los 20 segundos: asi, si tambien puso la X, la X ya encuentra la cuenta cambiada.
+$connections['¿Lo Escribió?'].main = @( ,@( [ordered]@{ node = 'Redis Releer Marca Cuenta'; type = 'main'; index = 0 } ) ) + @( ,@( [ordered]@{ node = 'Esperar 20s la Cuenta'; type = 'main'; index = 0 } ) )
+foreach ($x in 'Redis Leer Turno Cuentas', 'Redis Leer Cuenta de Ayer', '¿Lo Escribió?') { $n = $nodes | Where-Object { $_.name -eq $x }; $n.position = @($n.position[0], -2260) }
 $connections['Redis Liberar Cuenta'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Contestar a Quien Verifico'; type = 'main'; index = 0 } ) ) }
 # --- la X: queda la siguiente como la cuenta de hoy del mayor (monedasJK), se le manda a Carolina y se avisa (fila de arriba) ---
 $cvEn = { param($nodo, [int]$y) $nodo.position = @($nodo.position[0], $y); $nodo }
@@ -2270,13 +2302,20 @@ $nodes += @(
   },
   (& $cvEn (& $cvGet 'cv280000-0035-4a00-9c00-ctaventas035' 'Redis Releer Cuenta de Hoy' 'monedasJK' 'monedas' 2540) -2740),
   (& $cvEn (& $cvSi 'cv280000-0036-4a00-9c00-ctaventas036' '¿Quedó la Cuenta?' "={{ `$json.monedas === `$('Decidir Cuenta Verificada').first().json.guardar }}" 2780) -2740),
+  (& $cvEn (& $cvSi 'cv280000-0050-4a00-9c00-ctaventas050' '¿Anotar el Turno?' "={{ !!`$('Decidir Cuenta Verificada').first().json.guardarTurno }}" 2780) -2900),
   [ordered]@{
-    parameters = [ordered]@{ operation = 'delete'; key = "={{ `$('Evaluar Cuenta Verificada').first().json.claveEnviada }}" }
+    # sin vencimiento: cuanto se atrasa el turno vale para siempre (turno_cuentas_jk.js)
+    parameters = [ordered]@{ operation = 'set'; key = 'turnoCuentasJK'; value = "={{ `$('Decidir Cuenta Verificada').first().json.guardarTurno }}"; keyType = 'string' }
+    id = 'cv280000-0051-4a00-9c00-ctaventas051'; name = 'Redis Guardar Turno'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3020, -2900)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'delete'; key = "={{ `$('Decidir Cuenta Verificada').first().json.olvidar || `$('Evaluar Cuenta Verificada').first().json.claveEnviada }}" }
     id = 'cv280000-0037-4a00-9c00-ctaventas037'; name = 'Redis Olvidar Enviada'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3020, -2740)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
   },
   [ordered]@{
-    parameters = (& $evoDep 'sendText' "={{ JSON.stringify({ number: `$('Evaluar Cuenta Verificada').first().json.jid, text: 'Esa no sirve, te paso la siguiente 👇' }) }}")
+    parameters = (& $evoDep 'sendText' "={{ JSON.stringify({ number: `$('Evaluar Cuenta Verificada').first().json.jid, text: `$('Decidir Cuenta Verificada').first().json.decir || 'Esa no sirve, te paso la siguiente 👇' }) }}")
     id = 'cv280000-0038-4a00-9c00-ctaventas038'; name = 'Decir Esa No Sirve'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3260, -2740)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credEvoDep
   },
@@ -2315,7 +2354,9 @@ $uneCv = { param($de, $si, $no) $r = @( ,@( [ordered]@{ node = $si; type = 'main
 & $uneCv 'Solo un Cambio' 'Redis Guardar Cuenta de Hoy'
 & $uneCv 'Redis Guardar Cuenta de Hoy' 'Redis Releer Cuenta de Hoy'
 & $uneCv 'Redis Releer Cuenta de Hoy' '¿Quedó la Cuenta?'
-& $uneCv '¿Quedó la Cuenta?' 'Redis Olvidar Enviada' 'Redis Soltar Candado'
+& $uneCv '¿Quedó la Cuenta?' '¿Anotar el Turno?' 'Redis Soltar Candado'
+& $uneCv '¿Anotar el Turno?' 'Redis Guardar Turno' 'Redis Olvidar Enviada'
+& $uneCv 'Redis Guardar Turno' 'Redis Olvidar Enviada'
 & $uneCv 'Redis Olvidar Enviada' 'Decir Esa No Sirve'
 & $uneCv 'Decir Esa No Sirve' 'Pasar Cuenta Siguiente'
 & $uneCv 'Pasar Cuenta Siguiente' 'Revisar Cuenta Siguiente'

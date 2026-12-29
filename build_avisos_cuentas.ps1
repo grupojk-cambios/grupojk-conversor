@@ -687,9 +687,9 @@ if (p.pedido === 'tasa_historial'){      // no usa la hoja: lo guardado en Supab
 
 const salidas = [];
 if (p.pedido === 'cuenta' || p.pedido === 'cuenta_hoy'){
-  function cuentasDelDia(modo){
+  function cuentasDelDia(modo, Date = RelojJK){
 __BLOQUE_CUENTAS__
-    return { cuentas, avisosCuentas, cuentasTodas, cuentasEnNo, idCuentaJK, hojaOk: cuentasBuenas(cuentasCsv) };   // una pagina de error de Google no es la hoja
+    return { cuentas, avisosCuentas, cuentasTodas, cuentasEnNo, idCuentaJK, turnoEc: turnoEcJK ? idCuentaJK(turnoEcJK) : '', hojaOk: cuentasBuenas(cuentasCsv) };   // una pagina de error de Google no es la hoja
   }
   const det = cuentasDelDia('detal'), may = cuentasDelDia('mayor');
   if (!det.hojaOk) return [salida('⚠️ No pude leer la hoja de cuentas ahorita (Google no contestó). Prueba en un minuto.')];
@@ -702,10 +702,14 @@ __BLOQUE_CUENTAS__
     const paisC = p.pais === 'peru' ? 'Perú' : p.pais === 'mexico' ? 'México' : p.pais === 'panama' ? 'Panamá' : p.pais.charAt(0).toUpperCase() + p.pais.slice(1);
     const guardar = cs => JSON.stringify({ dia: new Date(ahoraC - 5 * 3600000).toISOString().slice(0, 10), m: monedasDeHoy(j0.monedas, ahoraC), cuentas: cs, efectivoMayor: efectivoMayorHoy(j0.monedas, ahoraC) });
     const fijadas = Object.assign({}, cuentasFijadasHoy(j0.monedas, ahoraC));
+    // (29/12) el orden no se salta ninguna: si la de hoy es la misma de ayer, mañana toca la que tocaba hoy. Solo Ecuador rota asi.
+    const jT = (() => { try { return $('Redis Leer Turno Cuentas').first().json || {}; } catch(e){ return { error: 'x' }; } })();
+    const usadaAyer = (() => { try { return $('Redis Leer Cuenta de Ayer').first().json.usada; } catch(e){ return ''; } })();
+    const anotaTurno = (id, corr) => p.pais !== 'ecuador' || jT.error ? {} : { guardarTurno: anotaTurnoJK(jT.turno, ahoraC, id, corr) };
     if (p.quitar){
       if (!fijadas[p.pais]) return [salida(oidoC + 'La cuenta de ' + paisC + ' del mayor ya va por el turno de la hoja. No cambié nada.')];
       delete fijadas[p.pais];
-      return [{ json: Object.assign(salida(oidoC + 'Listo ✅ La cuenta de ' + paisC + ' del mayor vuelve al turno de la hoja. Escribe *cuenta ' + paisC + ' mayor* para verla.').json, { guardar: guardar(fijadas) }) }];
+      return [{ json: Object.assign(salida(oidoC + 'Listo ✅ La cuenta de ' + paisC + ' del mayor vuelve al turno de la hoja. Escribe *cuenta ' + paisC + ' mayor* para verla.').json, { guardar: guardar(fijadas) }, anotaTurno(may.turnoEc, 0)) }];
     }
     const hay = buscarCuentaJK(delPais(may.cuentasTodas), p.buscar);
     if (!hay.length){
@@ -715,12 +719,15 @@ __BLOQUE_CUENTAS__
     }
     if (hay.length > 1) return [salida(oidoC + 'Hay ' + hay.length + ' cuentas así y no cambié nada. ¿Cuál es?\n' + hay.slice(0, 8).map(c => '• ' + nombreCuentaJK(c)).join('\n')
       + '\nEscribe, por ejemplo: *hoy pasa la que termina en ' + (nombreCuentaJK(hay[0]).match(/(\d+)$/) || ['', '1234'])[1] + '*')];
-    fijadas[p.pais] = { id: may.idCuentaJK(hay[0]) };
+    const idC = may.idCuentaJK(hay[0]), idas = ((fijadas[p.pais] || {}).descartadas || []);
+    fijadas[p.pais] = Object.assign({ id: idC }, idas.length ? { descartadas: idas } : {});
+    const repite = p.pais === 'ecuador' && !jT.error && idC !== may.turnoEc && idC === idDeAyerJK(jT.turno, usadaAyer, cuentasDelDia('mayor', relojDeJK(ahoraC - 86400000)).turnoEc, ahoraC);
     const diaC = new Date(ahoraC - 5 * 3600000).getUTCDay();
     const ojoFinde = p.pais === 'ecuador' && [0, 5, 6].indexOf(diaC) !== -1 && (!/pichincha|guayaquil/.test(normP(hay[0].Metodo)) || /mutualista/.test(normP(hay[0].Metodo)))
       ? '\n⚠️ Ojo: es fin de semana y no es de Pichincha ni Guayaquil. La paso igual porque me lo dijiste.' : '';
     return [{ json: Object.assign(salida(oidoC + 'Anotado ✅ Hoy les paso esta cuenta de ' + paisC + ' a los clientes del mayor:\n' + nombreCuentaJK(hay[0]) + ojoFinde
-      + '\n_Solo por hoy; mañana sigue el turno de la hoja. Para quitarla antes: *hoy pasa la que toca*._').json, { guardar: guardar(fijadas) }) }];
+      + (repite ? '\n🔁 Es la misma de ayer. Mañana sigue el orden, con la que tocaba hoy.\n_Para quitarla antes: *hoy pasa la que toca*._' : '\n_Solo por hoy; mañana sigue el turno de la hoja. Para quitarla antes: *hoy pasa la que toca*._')).json,
+      { guardar: guardar(fijadas) }, anotaTurno(idC, repite ? 1 : 0)) }];
   }
   for (const pais of (p.paises || [])){
     const cD = det.cuentas.find(c => normP(c.Pais) === pais);
@@ -872,7 +879,7 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
 }
 return salidas;
 '@
-$armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd() + "`n" + (Leer-Texto 'saldo_moneda.js').TrimEnd() + "`n" + (Leer-Texto 'cuenta_hoy_jk.js').TrimEnd())
+$armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd() + "`n" + (Leer-Texto 'saldo_moneda.js').TrimEnd() + "`n" + (Leer-Texto 'cuenta_hoy_jk.js').TrimEnd() + "`n" + (Leer-Texto 'turno_cuentas_jk.js').TrimEnd())
 $armarCode = $armarCode.Replace('__HISTORIAL_TASAS__', $historialJs).Replace('__PARSE_CSV__', $parseCsvJs).Replace('__APP_HOJA__', $appHojaJs).Replace('__MOTOR_JK__', $motorJs)
 $armarCode = $armarCode.Replace('__FORMATEAR_TASA__', $formatearTasaJs).Replace('__PIZARRA__', $pizarraJs).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasJs)
 if($armarCode -match '__(HISTORIAL_TASAS|DISPONIBILIDAD|PARSE_CSV|APP_HOJA|MOTOR_JK|FORMATEAR_TASA|PIZARRA|BLOQUE_CUENTAS)__'){ throw 'Quedo un marcador sin reemplazar en Armar Respuesta.' }
@@ -1077,6 +1084,27 @@ $nodes = @(
     parameters = @{ jsCode = $confirmarCode }
     id = ($P + '0033-4a00-8a00-ctaconfmon01'); name = 'Confirmar Moneda'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2720, -60)
   },
+  # ---------- el turno de las cuentas (29/12, turno_cuentas_jk.js): si hoy se repite la de ayer, el orden no se salta ninguna ----------
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'turnoCuentasJK'; keyType = 'string'; propertyName = 'turno'; options = @{} }
+    id = ($P + '0041-4a00-8a00-ctaleerturn1'); name = 'Redis Leer Turno Cuentas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1800, ($y + 160))
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = "={{ 'cuentaUsadaMayor:' + new Date(Date.now() - 29 * 3600000).toISOString().slice(0, 10) }}"; keyType = 'string'; propertyName = 'usada'; options = @{} }
+    id = ($P + '0042-4a00-8a00-ctaleerayer1'); name = 'Redis Leer Cuenta de Ayer'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1800, ($y + 320))
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ !!`$('Armar Respuesta').first().json.guardarTurno && !`$('Redis Guardar Monedas').first().json.error }}"; value2 = '={{true}}' } ) } }
+    id = ($P + '0043-4a00-8a00-ctacambiatu1'); name = '¿Cambia el Turno?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2960, -60)
+  },
+  [ordered]@{
+    # sin vencimiento: el corrimiento vale para siempre
+    parameters = @{ operation = 'set'; key = 'turnoCuentasJK'; value = "={{ `$('Armar Respuesta').first().json.guardarTurno }}"; keyType = 'string' }
+    id = ($P + '0044-4a00-8a00-ctaguardtur1'); name = 'Redis Guardar Turno'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3200, -60)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
   (& $enviar '0011-4a00-8a00-ctarespond01' 'Responder en Avisos' 2400 $y '={{ JSON.stringify({ number: $json.jid, text: $json.texto, quoted: { key: { id: $json.msgId } } }) }}'),
   [ordered]@{
     # Si la cita fallo (el mensaje a veces no esta en Evolution), se manda igual sin citar.
@@ -1132,7 +1160,9 @@ $connections = [ordered]@{
   'Armar Respuesta IA'     = (C 'Mensajes a Enviar')
   'Consultar Tasas'        = (C 'Consultar Cuentas')
   'Consultar Cuentas'      = (C 'Redis Leer Monedas')
-  'Redis Leer Monedas'     = (C 'Pedidos de Moneda')
+  'Redis Leer Monedas'     = (C 'Redis Leer Turno Cuentas')
+  'Redis Leer Turno Cuentas' = (C 'Redis Leer Cuenta de Ayer')
+  'Redis Leer Cuenta de Ayer' = (C 'Pedidos de Moneda')
   'Pedidos de Moneda'      = (C 'Historial de Tasas')
   'Historial de Tasas'     = (C 'Armar Respuesta')
   'Armar Respuesta'        = (C '¿Es Moneda?')
@@ -1144,7 +1174,8 @@ $connections = [ordered]@{
   'Leer Hoja de Tasas'     = (C 'Revisar Hoja')
   'Revisar Hoja'           = (C 'Redis Guardar Monedas')
   'Redis Guardar Monedas'  = (C 'Confirmar Moneda')
-  'Confirmar Moneda'       = (C 'Mensajes a Enviar')
+  'Confirmar Moneda'       = @{ main = @( ,@( @{ node = 'Mensajes a Enviar'; type = 'main'; index = 0 }, @{ node = '¿Cambia el Turno?'; type = 'main'; index = 0 } ) ) }
+  '¿Cambia el Turno?'      = (C2Solo 'Redis Guardar Turno')
   'Mensajes a Enviar'      = (C 'Responder en Avisos')
   'Responder en Avisos'    = (C 'Fallo la Cita?')
   'Fallo la Cita?'         = (C2Solo 'Responder sin Cita')

@@ -26,7 +26,7 @@ const HOY = cuenta('2200 111 222'), VIEJA = cuenta('3300444555');
 const enHoja = n => cuenta(n).replace(/\n_Válida[^\n]*/, '');
 const fila = (metodo, n, si = 'SI', tipo = 'MAYOR', pais = 'Ecuador') => ({ metodo, n, si, tipo, pais });
 const aCsv = fs => ['Pais,Metodo,Disponible,Datos,Notas,Tipo'].concat(fs.map(x => [x.pais, x.metodo, x.si, '"' + enHoja(x.n) + '"', '', x.tipo].join(','))).join('\n');
-let hoja = '', google = 'bien', redisLee = 'bien', redisEscribe = 'bien', aCarolina = 'bien';
+let hoja = '', google = 'bien', redisLee = 'bien', redisEscribe = 'bien', aCarolina = 'bien', turnoLee = 'bien';
 let nMsg = 0;
 const pasaCuenta = (textos, { modo = 'mayor', jid = JID, alt = jid, forma = 1 } = {}) => {
   const envios = textos.map(t => { const key = { id: '3EB0MSG' + (++nMsg) }; return { json: forma ? { success: true, data: { key } } : { key } }; });
@@ -68,8 +68,9 @@ chk((principal({ remoteJid: OTRO, fromMe: true, id: 'A5R6' }, reac('3EB0X', '�
 
 console.log('=== el recorrido completo ===');
 // Camina las conexiones de verdad. reacciona() llega hasta la espera; lo que devuelve sigue despues de los 20 segundos.
-const reacciona = (stanzaId, emoji, quien = 'Carolina') => {
-  const datos = { 'Cuando lo Llama el Bot': { accionPausa: 'cuentaVentas', stanzaId, emoji, idReaccion: 'R' + reloj, quien, jid: JID } };
+const reacciona = (stanzaId, emoji, quien = 'Carolina') => recorreOP({ accionPausa: 'cuentaVentas', stanzaId, emoji, idReaccion: 'R' + reloj, quien, jid: JID });
+const recorreOP = llega => {
+  const datos = { 'Cuando lo Llama el Bot': llega };
   const $ = n => { if (!(n in datos)) throw new Error('nodo no ejecutado ' + n); return { first: () => ({ json: datos[n] }) }; };
   let varios = null;   // cuando un nodo saca mas de un renglon, el envio sale una vez por cada uno
   const paso = (n, entra) => {
@@ -79,7 +80,7 @@ const reacciona = (stanzaId, emoji, quien = 'Carolina') => {
     else if (x.type.endsWith('.wait')) return { espera: true, r: entra, sig: sale(OP, n) };
     else if (x.type.endsWith('.redis')) {
       const k = ev(p.key, $, entra);
-      if (p.operation === 'get') r = k === 'monedasJK' && redisLee !== 'bien' ? { error: 'x' } : { [p.propertyName]: redis[k] ?? null };
+      if (p.operation === 'get') r = (k === 'monedasJK' && redisLee !== 'bien') || (k === 'turnoCuentasJK' && turnoLee !== 'bien') ? { error: 'x' } : { [p.propertyName]: redis[k] ?? null };
       else if (p.operation === 'set' && k === 'monedasJK' && redisEscribe !== 'bien') r = { error: 'x' };
       else if (p.operation === 'set') { redis[k] = ev(p.value, $, entra); r = entra; }
       else if (p.operation === 'delete') { delete redis[k]; r = entra; }
@@ -106,7 +107,7 @@ const hojaBase = (() => {   // se corre el orden hasta que la que toca el lunes 
   for (let i = 0; i < BASE.length; i++){ const c = BASE.slice(i).concat(BASE.slice(0, i)); if (deHoy(aCsv(c)) === '2200111222') return c; }
   throw new Error('no hay orden que de HOY');
 })();
-const limpio = () => { redis = {}; for (const k in vence) delete vence[k]; caido = false; whatsapp = google = redisLee = redisEscribe = aCarolina = 'bien'; hoja = aCsv(hojaBase); return pasaCuenta(['Te paso la cuenta 👇', HOY]).ids; };
+const limpio = () => { redis = {}; for (const k in vence) delete vence[k]; caido = false; turnoLee = whatsapp = google = redisLee = redisEscribe = aCarolina = 'bien'; hoja = aCsv(hojaBase); return pasaCuenta(['Te paso la cuenta 👇', HOY]).ids; };
 const cambio = s => s.length === 3 && s[0].number === JID && s[0].text === 'Esa no sirve, te paso la siguiente 👇' && s[1].number === JID && /^\*CUENTA AUTORIZADA USD\*\n_Válida solo hoy, /.test(s[1].text) && s[2].number === AVISOS && /no sirve/.test(s[2].text);
 const paso = s => s.length === 2 && s[0].number === VENTAS && s[0].text === HOY && s[1].number === JID && s[1].text === 'Listo, ya la pasé ✅';
 for (const e of TODOS) { const [, id] = limpio(); const s = reacciona(id, e)(); chk(paso(s), e + ' -> la misma cuenta a VENTAS MAYOR y "Listo, ya la pasé ✅"', JSON.stringify(s)); }
@@ -129,15 +130,15 @@ for (const w of ['error', 'vacio']) { const [, id] = limpio(); whatsapp = w; con
 console.log('=== la X pasa a la que sigue ===');
 const DIA = 86400000, LUN = Real.UTC(2026, 11, 28, 14, 5), num = t => cual(t), v = () => JSON.parse(redis.monedasJK || '{}');
 const el = (dias, h = hojaBase) => { limpio(); reloj = LUN + dias * DIA; hoja = aCsv(h); return h; };
-const mayorDa = () => (n => n && num(n.Datos))(new Function('csv', 'red', js(OP, 'Decidir Cuenta Verificada').split('// Pasaron 20 segundos')[0] + '\nreturn cuentasDelMayorJK(csv, red).ecuador;')(hoja, redis.monedasJK));
+const mayorDa = () => (n => n && num(n.Datos))(new Function('csv', 'red', 'tur', js(OP, 'Decidir Cuenta Verificada').split('// Pasaron 20 segundos')[0] + '\nreturn cuentasDelMayorJK(csv, red, tur).ecuador;')(hoja, redis.monedasJK, redis.turnoCuentasJK));
 // lo que les da a los clientes: el bloque de los OTROS bots, tal como estan construidos (chat privado de mayorista y grupos del mayor)
 const parte = (w, n, extra) => { const c = nodo(w, n).parameters.jsCode.replace(/\r/g, ''), p = c.indexOf('function parseCSV(text){'), i = c.indexOf('// ===== CUENTAS con ROTACION DIARIA');
   return c.slice(p, c.indexOf('\n}\n', p) + 3) + c.slice(i, c.indexOf('// ===== PERFIL DEL CLIENTE', i)); };
 const bloqueIA = parte(IA, 'Code in JavaScript');
-const cliente = modo => { const r = new Function('$', 'modo', 'const memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () => false;\n' + bloqueIA + '\nreturn cuentas;')(n => ({ first: () => ({ json: n === 'Redis Leer Monedas' ? { monedas: redis.monedasJK } : { data: hoja } }) }), modo).find(c => c.Pais === 'Ecuador'); return r && num(r.Datos); };
+const cliente = modo => { const r = new Function('$', 'modo', 'const memoria = {}, respaldo = {}, HORAS_RESPALDO_CUENTAS = 0, copiaVigente = () => false;\n' + bloqueIA + '\nreturn cuentas;')(n => ({ first: () => ({ json: n === 'Redis Leer Monedas' ? { monedas: redis.monedasJK } : n === 'Redis Leer Turno Cuentas' ? { turno: redis.turnoCuentasJK } : { data: hoja } }) }), modo).find(c => c.Pais === 'Ecuador'); return r && num(r.Datos); };
 const MAY = JSON.parse(readFileSync('workflow_mayor.json', 'utf8').replace(/^\uFEFF/, '')), cm = nodo(MAY, 'Decidir Publicacion').parameters.jsCode.replace(/\r/g, ''), iM = cm.indexOf('function cuentaHoyDe(pais){'), fM = cm.indexOf('\n}\n', cm.indexOf("return c ? String(c.Datos || '')", iM)) + 3;
-const enGrupo = () => num(new Function('$', cm.slice(iM, fM) + "\nreturn cuentaHoyDe('ecuador');")(n => ({ first: () => ({ json: n === 'Leer Tasas' ? { data: hoja } : { monedas: redis.monedasJK } }) })));
-const pide = n => { const t = n; return new Function('csv', 'red', js(OP, 'Decidir Cuenta Verificada').split('// Pasaron 20 segundos')[0] + '\nreturn cuentasDelMayorJK(csv, red).ecuador.Datos;')(hoja, redis.monedasJK); };
+const enGrupo = () => num(new Function('$', cm.slice(iM, fM) + "\nreturn cuentaHoyDe('ecuador');")(n => ({ first: () => ({ json: n === 'Leer Tasas' ? { data: hoja } : n === 'Redis Leer Turno Cuentas' ? { turno: redis.turnoCuentasJK } : { monedas: redis.monedasJK } }) })));
+const pide = n => { const t = n; return new Function('csv', 'red', 'tur', js(OP, 'Decidir Cuenta Verificada').split('// Pasaron 20 segundos')[0] + '\nreturn cuentasDelMayorJK(csv, red, tur).ecuador.Datos;')(hoja, redis.monedasJK, redis.turnoCuentasJK); };
 const anota = texto => { const id = '3EB0MSG' + (++nMsg); redis['cuentaVentas:' + id] = JSON.stringify({ texto, estado: 'vale', dia: new Real(reloj - 5 * 3600000).toISOString().slice(0, 10), num: num(texto) }); return id; };
 const ultima = () => '3EB0Z' + (nMsg - 1);   // el mensaje de la cuenta (el ultimo id es el del aviso)
 const recorre = (dias, h, veces) => { el(dias, h); let id = anota(pide()); const r = [num(JSON.parse(redis['cuentaVentas:' + id]).texto)], textos = []; for (let i = 0; i < veces; i++){ const s = reacciona(id, '❌')(); if (!cambio(s)) return { r, textos, malo: s }; r.push(num(s[1].text)); textos.push(s); id = ultima(); } return { r, textos, id }; };
@@ -186,6 +187,76 @@ for (const [q, f0] of [['Google no contesta', () => { google = 'error'; }], ['Go
 { el(0); const id = anota(pide()); google = 'error'; const s = reacciona(id, '👍')(); chk(s[0].number === VENTAS, 'si Google falla, aprobar la cuenta sigue funcionando', JSON.stringify(s)); }
 { el(0); const t0 = pide(), a = anota(t0), b = anota(t0); reacciona(a, '❌')(); google = 'error'; const s = reacciona(b, '👍')(); chk(s.length === 1 && s[0].number === JID, '...pero no la que ya tuvo X', JSON.stringify(s)); }
 { el(0); aCarolina = 'mal'; const s = reacciona(anota(pide()), '❌')(); chk(cambio(s) && /No pude confirmar que le llegó/.test(s[2].text), 'si no le llega la nueva a Carolina, el aviso lo dice', JSON.stringify(s)); }
+
+console.log('=== "usemos la de ayer" y el orden sin saltarse ninguna (29/12) ===');
+{ const { pideCuentaPrivadoJK } = new Function(readFileSync('disponibilidad_jk.js', 'utf8') + '\n' + readFileSync('cuenta_hoy_jk.js', 'utf8') + '\nreturn { pideCuentaPrivadoJK };')();
+  const corto = r => !r ? 'nada' : (r.duda ? 'duda' : r.ayer ? 'ayer' : r.buscar.join('+')) + (r.rechaza ? '!' : '');
+  for (const [t, e] of [['Esta no usemos la de ayer que tiene menos', 'ayer!'], ['usemos la de ayer', 'ayer'], ['La misma de ayer', 'ayer'], ['pasa la de ayer', 'ayer'], ['Pásame la misma cuenta de ayer porfa', 'ayer'], ['No, usemos la de ayer', 'ayer!'], ['esa no sirve, dame la de ayer', 'ayer!'],
+    ['Buen día usemos la misma de ayer', 'ayer'], ['hoy usamos la cuenta de ayer', 'ayer'], ['mejor la de ayer', 'ayer'], ['no usemos la de ayer', 'duda'], ['ya no usemos la de ayer', 'duda'], ['usemos la internacional', 'internacional'], ['usemos la de Pichincha', 'pichincha'], ['usemos la de Rosita', 'rosita'],
+    ['esta no, pasa la 23 de julio de Rosita', '23+julio+rosita!'], ['usemos la que termina en 1234', '1234'], ['Pásame la cuenta porfavor', 'nada'], ['Pásame la cuenta por favor', 'nada'], ['Cuenta para depositar en Ecuador', 'nada'], ['Buenas, cuenta para transferir en Ecuador', 'nada'], ['pásame la cuenta de Pichincha', 'nada'],
+    ['la de ayer no cayó', 'nada'], ['me pasaste la de ayer', 'nada'], ['ya cayó lo de ayer', 'nada'], ['¿usamos la de ayer?', 'nada'], ['cuánto cayó en la de ayer', 'nada'], ['la cuenta de ayer está bloqueada', 'nada'], ['usemos la cuenta de Colombia', 'nada'], ['usemos la de ayer del detal', 'nada'],
+    ['pasa la plata al pichincha', 'nada'], ['usemos la app', 'nada'], ['Cierre del lunes', 'nada'], ['esta no', 'nada'], ['ayuda', 'nada'], ['cuanto llevamos', 'nada']]) chk(corto(pideCuentaPrivadoJK(t)) === e, '"' + t + '" -> ' + e, corto(pideCuentaPrivadoJK(t))); }
+// el mensaje entra por el bot principal y sigue por Operadoras, como en la vida real. null = no fue esto (sigue a la IA como siempre)
+const escribe = (texto, { quien = 'Carolina', cita = '' } = {}) => { const de = { remoteJid: JID, remoteJidAlt: JID, fromMe: quien === 'Kelvin', id: 'A5T' + (++nMsg) };
+  let r = []; try { r = principal(de, cita ? { extendedTextMessage: { text: texto, contextInfo: { stanzaId: cita } } } : { conversation: texto }); } catch(x){ return null; }   // sigue a los nodos de despues
+  if (!r.length || r[0].json.accionPausa !== 'cuentaVentas') return null; mandados = []; recorreOP(r[0].json); return mandados; };
+const listo = (s, n) => !!s && s.length === 3 && s[0].number === JID && /^Listo, hoy usamos/.test(s[0].text) && s[1].number === JID && num(s[1].text) === n && s[2].number === AVISOS;
+const dia = d => { reloj = LUN + d * DIA; }, todos = () => { const a = [cliente('mayor'), enGrupo(), mayorDa()]; return a.every(x => x === a[0]) ? a[0] : 'DISTINTAS ' + a; };
+const LIM = JSON.stringify({ corr: { '2026-12-29': 0 }, fijas: {} });   // sin el 29/12 que ya trae anotado el bloque
+const nuevo = d => { limpio(); redis.turnoCuentasJK = LIM; dia(d); return orden(hojaBase, semana); };
+const ve = (d, o) => { dia(d); redis.monedasJK = undefined; return o ? o.indexOf(todos()) : todos(); };
+for (const [q, f0] of [['solo el texto', () => escribe('usemos la de ayer')], ['citando la cuenta', () => escribe('Esta no usemos la de ayer', { cita: anota(pide()) })], ['lo escribe Kelvin ahi', () => escribe('usemos la de ayer', { quien: 'Kelvin' })]]){
+  const o = nuevo(0), lun = todos(); dia(1); const mar = todos(), s = f0(); chk(lun !== mar && listo(s, lun) && todos() === lun, q + ': pone la de ayer en todos los bots, se la pasa y avisa', JSON.stringify(s));
+  chk(/Mañana sigue el orden/.test(s[2].text) && /ya había salido a VENTAS MAYOR/.test(s[2].text), '   ...el aviso dice que mañana sigue el orden', s[2].text);
+  const ok = reacciona(ultima(), '👍')(); chk(ok.length === 2 && ok[0].number === VENTAS && num(ok[0].text) === lun, '   ...y con su emoji sale a VENTAS MAYOR', JSON.stringify(ok));
+  chk(ve(2) === mar && ve(3) === o[(o.indexOf(mar) + 1) % o.length], '   ...mañana va la que tocaba hoy, y pasado la siguiente', ve(2) + ' / ' + ve(3)); }
+{ nuevo(0); const lun = todos(); dia(1); const mar = todos(), id = anota(pide()), x = reacciona(id, '❌'); reloj += 11000; const s = escribe('Esta no usemos la de ayer que tiene menos', { cita: id }); reloj -= 11000; const tarde = x();
+  chk(listo(s, lun) && !tarde.length && todos() === lun, 'X y a los 11 segundos el texto: una sola cuenta, la de ayer', JSON.stringify([s, tarde])); chk(ve(2) === mar, '   ...y mañana la que tocaba'); }
+{ nuevo(0); const lun = todos(); dia(1); const id = anota(pide()); const s = escribe('usemos la de ayer'), x = reacciona(id, '❌')(); chk(listo(s, lun) && !x.length && todos() === lun, 'el texto y despues la X: gana el texto', JSON.stringify(x)); }
+{ nuevo(0); const lun = todos(); dia(1); const mar = todos(), x = reacciona(anota(pide()), '❌')(), s = escribe('usemos la de ayer'); chk(cambio(x) && listo(s, lun) && todos() === lun && ve(2) === mar, 'la X ya paso la siguiente y luego escribe: queda la de ayer y mañana la que tocaba', JSON.stringify(s)); }
+{ const o = nuevo(0); dia(1); const mar = todos(); escribe('esta no, usemos la de ayer'); const s = reacciona(ultima(), '❌')(), n = num(s[1].text); chk(cambio(s) && n !== mar && n === o[(o.indexOf(mar) + 1) % o.length], 'X tambien a la de ayer: no vuelve a la que ya rechazo hoy', JSON.stringify(s)); }
+{ nuevo(0); const lun = todos(); dia(1); const mar = todos(); escribe('usemos la de ayer'); const g = redis.turnoCuentasJK, s = escribe('usemos la de ayer'); chk(s.length === 1 && /ya es la cuenta de hoy/.test(s[0].text) && redis.turnoCuentasJK === g && todos() === lun && ve(2) === mar, 'lo dice dos veces: cuenta una sola', JSON.stringify(s)); }
+{ const o = nuevo(0), lun = todos(); dia(1); const mar = todos(); escribe('usemos la de ayer'); delete redis.monedasJK; dia(2); chk(todos() === mar, 'dos dias seguidos: el segundo tocaba la del martes...'); const s = escribe('usemos la de ayer'); chk(listo(s, lun) && ve(3) === mar && ve(7) === o[(o.indexOf(mar) + 1) % o.length], '   ...y el jueves sigue tocando esa, sin saltarse ninguna', JSON.stringify(s)); }
+{ nuevo(0); dia(1); const mar = todos(), s = escribe('no usemos la de ayer'); chk(s.length === 1 && s[0].number === JID && /usemos la de ayer/.test(s[0].text) && !redis.monedasJK && todos() === mar, '"no usemos la de ayer": pregunta y no cambia nada', JSON.stringify(s)); }
+for (const t of ['Pásame la cuenta porfavor', 'Cuenta para depositar en Ecuador', 'la de ayer no cayó']) { nuevo(1); chk(escribe(t) === null, '"' + t + '" sigue como siempre'); }
+{ nuevo(0); let r = principal({ remoteJid: OTRO, remoteJidAlt: OTRO, fromMe: true, id: 'A5T9' }, { conversation: 'usemos la de ayer' }); chk(r[0].json.accionPausa === 'pausar', 'en el chat de otro cliente no es nada'); }
+{ nuevo(0); const lun = todos(); dia(1); const mar = todos(), otra = orden(hojaBase, semana).find(x => x !== lun && x !== mar), m0 = hojaBase.find(x => x.n.replace(/ /g, '') === otra); const s = escribe('usemos la que termina en ' + otra.slice(-4));
+  chk(hojaBase.filter(x => semana(x) && x.n.replace(/ /g, '').endsWith(otra.slice(-4))).length > 1 ? /cuentas así/.test(s[0].text) && s.length === 1 : listo(s, otra), 'varias que coinciden: pregunta cual', JSON.stringify(s)); }
+{ nuevo(0); const lun = todos(); dia(1); const s = escribe('usemos la de Banco Dos'); chk(!s || /No encontré|Listo|cuentas así|ya es/.test(s[0].text), 'por nombre: contesta algo claro', JSON.stringify(s)); const p = escribe('usemos la mutualista'); chk(listo(p, '3300111222') || /ya es la cuenta de hoy/.test(p[0].text), 'por banco con una sola: la pone', JSON.stringify(p));
+  const z = escribe('usemos la de Zutano'); chk(z.length === 1 && /No encontré/.test(z[0].text), 'un titular que no esta: no cambia nada', JSON.stringify(z)); const v2 = escribe('usemos la de Ana'); chk(v2.length === 1 && /cuentas así/.test(v2[0].text), 'un titular con varias: pregunta cual', JSON.stringify(v2)); }
+{ const o = nuevo(3); const jue = todos(); dia(4); const vie = todos(), s = escribe('usemos la de ayer'); chk(s.length === 2 && s[0].number === JID && /Guayaquil o Pichincha/.test(s[0].text) && s[1].number === AVISOS && todos() === vie && !redis.monedasJK && redis.turnoCuentasJK === LIM, 'viernes con la del jueves: no la pone, lo dice y avisa', JSON.stringify(s)); }
+{ nuevo(4); const vie = todos(); dia(5); const sab = todos(), s = escribe('usemos la de ayer'); chk(listo(s, vie) && todos() === vie, 'sabado con la del viernes: la pone', JSON.stringify(s)); chk(ve(6) === vie, '   ...el domingo repite la que se uso el sabado', ve(6)); chk(ve(11) === sab, '   ...y el otro viernes va la que tocaba el sabado', ve(11) + ' ' + sab); }
+{ const o = nuevo(3); const jue = todos(); dia(7); const lun2 = todos(); nuevo(4); dia(5); escribe('usemos la de ayer'); chk(ve(7) === lun2 && lun2 === o[(o.indexOf(jue) + 1) % o.length], 'repetir el sabado no mueve el orden de lunes a jueves'); }
+{ nuevo(6); const dom = todos(); dia(7); const lu = todos(), s = escribe('usemos la de ayer'); chk(listo(s, dom) && ve(8) === lu, 'lunes con la del domingo: la pone, y el martes va la que tocaba el lunes', JSON.stringify(s)); }
+{ const o = nuevo(0), lun = todos(); const s = reacciona(anota(pide()), '❌')(), n = num(s[1].text), i = o.indexOf(n); chk(n === o[(o.indexOf(lun) + 1) % 3] && ve(1) === o[(i + 1) % 3] && ve(2) === o[(i + 2) % 3], 'X: al otro dia va la que viene despues de la usada, no la repite', [lun, n, ve(1), ve(2)].join()); }
+{ nuevo(0); const lun = todos(); let id = anota(pide()); reacciona(id, '❌')(); reacciona(ultima(), '❌')(); chk(ve(1) === lun, 'dos X en un dia: al otro dia tambien sigue despues de la usada'); }
+{ nuevo(0); const lun = todos(); dia(1); const mar = todos(); escribe('usemos la de ayer'); delete redis.turnoCuentasJK; redis.monedasJK = undefined; dia(2); chk(todos() === mar, 'si se borra lo guardado queda lo anotado el 29/12 (mañana sale la que tocaba)'); }
+for (const malo of ['{malo', '[]', '5', '{"corr":5}', '{"corr":{"2026-12-28":"x","hola":3,"2026-12-29":0}}']) { nuevo(2); const bien = todos(); redis.turnoCuentasJK = malo; const conSeed = malo.includes('hola') ? bien : (() => { delete redis.turnoCuentasJK; const t = todos(); redis.turnoCuentasJK = malo; return t; })(); chk(todos() === conSeed, 'guardado dañado (' + malo + '): el turno normal', todos()); }
+{ nuevo(0); const lun = todos(); dia(1); turnoLee = 'mal'; const g = redis.turnoCuentasJK, s = escribe('usemos la de ayer'); chk(redis.turnoCuentasJK === g && s.length > 0 && !s.some(x => /Mañana sigue el orden/.test(x.text) && !redis.monedasJK), 'si no se puede leer el turno no se escribe encima', JSON.stringify(s)); }
+for (const [q, f0] of [['Google', () => { google = 'error'; }], ['leer Redis', () => { redisLee = 'mal'; }], ['escribir Redis', () => { redisEscribe = 'mal'; }]]) { nuevo(1); f0(); const s = escribe('usemos la de ayer'); chk(s.length >= 1 && s[0].number === JID && /No pude cambiar/.test(s[0].text) && !redis.monedasJK && redis.turnoCuentasJK === LIM, 'falla ' + q + ': no dice que cambio', JSON.stringify(s)); }
+{ nuevo(0); const lun = todos(); hoja = aCsv(hojaBase); redis['cuentaUsadaMayor:2026-12-28'] = 'banco uno ahorro|1100111222'; dia(1); const s = escribe('usemos la de ayer'); chk(listo(s, '1100111222'), 'la de ayer es la que se le paso a ella, aunque hoy cambien la hoja', JSON.stringify(s)); }
+{ nuevo(0); dia(1); redis['cuentaUsadaMayor:2026-12-28'] = 'banco apagado|9900111222'; const s = escribe('usemos la de ayer'); chk(s.length === 2 && /ya no está disponible/.test(s[0].text) && s[1].number === AVISOS && !redis.monedasJK, 'si la de ayer ya esta en NO: lo dice y avisa', JSON.stringify(s)); }
+{ limpio(); dia(0); const c = { Pais: 'Ecuador', Metodo: 'Banco Dos Ahorro', Datos: HOY }; const datos = { 'Cuando lo Llama el Bot': [{ json: { body: { data: { key: { remoteJid: JID } } } } }], 'Code in JavaScript': [{ json: { modo: 'mayor', cuentas: [c] } }], 'Separar Respuesta': [{ json: { output: HOY } }] };
+  const r = new Function('$', '$input', js(IA, 'Cuenta para Verificar'))(n => ({ first: () => datos[n][0], all: () => datos[n] }), { all: () => [{ json: { key: { id: '3EB0U' } } }] }); chk(r.length === 2 && r[1].json.clave === 'cuentaUsadaMayor:2026-12-28' && r[1].json.valor === 'banco dos ahorro|2200111222', 'al pasarle la cuenta queda anotada como la usada ese dia', JSON.stringify(r)); }
+// "hoy pasa la..." en el grupo de ordenes
+const AV = leer('workflow_avisos_cuentas.json'), AFn = Object.getPrototypeOf(async function(){}).constructor, sinB = s => s;
+const ordena = async texto => { const T = { 'Redis Leer Monedas': [{ monedas: redis.monedasJK }], 'Redis Leer Turno Cuentas': [turnoLee === 'bien' ? { turno: redis.turnoCuentasJK } : { error: 'x' }], 'Redis Leer Cuenta de Ayer': [{ usada: null }], 'Consultar Cuentas': [{ data: hoja }], 'Consultar Tasas': [{ data: '' }], 'Pedidos de Moneda': [{}] };
+  const cor = async (n, e) => (await new AFn('$input', '$', '$getWorkflowStaticData', nodo(AV, n).parameters.jsCode)({ first: () => ({ json: e }), all: () => [{ json: e }] }, k => { if (!T[k]) throw new Error('no corrio ' + k); const i = T[k].map(json => ({ json })); return { first: () => i[0], all: () => i }; }, () => ({})) || []).map(i => i.json);
+  T['Entender Pedido'] = await cor('Entender Pedido', { texto, msgId: 'M1', jid: AVISOS }); const r = (await cor('Armar Respuesta', {}))[0]; if (r.guardar) redis.monedasJK = r.guardar; if (r.guardarTurno) redis.turnoCuentasJK = r.guardarTurno; return r; };
+{ nuevo(0); const lun = todos(), m0 = hojaBase.find(x => x.n.replace(/ /g, '') === lun); dia(1); const mar = todos(); chk((await ordena('hoy pasa la que termina en ' + lun)).guardarTurno && todos() === lun, '"hoy pasa la..." en ordenes, que resulta ser la de ayer');
+  chk(JSON.parse(redis.turnoCuentasJK).corr['2026-12-29'] === 1 && ve(2) === mar, '   ...cuenta como repetir: mañana va la que tocaba hoy', redis.turnoCuentasJK);
+  dia(1); redis.monedasJK = JSON.stringify({ dia: '2026-12-29', m: {}, cuentas: { ecuador: { id: 'x' } } }); const q = await ordena('hoy pasa la que toca'); chk(q.guardar && JSON.parse(redis.turnoCuentasJK).corr['2026-12-29'] === 0 && todos() === mar && ve(2) !== mar, '"hoy pasa la que toca" ese mismo dia lo borra: mañana sigue la otra', redis.turnoCuentasJK); }
+{ const o = nuevo(0), lun = todos(); dia(1); const mar = todos(), otra = o.find(x => x !== lun && x !== mar), r = await ordena('hoy pasa la que termina en ' + otra); chk(todos() === otra && JSON.parse(redis.turnoCuentasJK).corr['2026-12-29'] === 0 && !/misma de ayer/.test(r.texto), 'otra cualquiera a mano: no atrasa nada', r.texto); }
+{ nuevo(0); const lun = todos(); dia(1); turnoLee = 'mal'; const r = await ordena('hoy pasa la que termina en ' + lun); chk(r.guardar && !r.guardarTurno, 'si no se puede leer el turno, pone la cuenta y no escribe encima del turno'); turnoLee = 'bien'; }
+{ nuevo(0); const id = Object.keys(JSON.parse((await ordena('hoy pasa la mutualista')).guardar)); const v0 = JSON.parse(redis.monedasJK); reacciona(anota(pide()), '❌')(); chk(todos() !== '3300111222' && JSON.parse(redis.turnoCuentasJK).corr['2026-12-28'] !== undefined, 'X a una puesta a mano: sigue la otra y queda anotado'); }
+{ const PO = leer('workflow_poner_cuenta_hoy.json'), F2 = hojaBase.map((x, i) => ({ row_number: i + 2, Pais: x.pais, Metodo: x.metodo, Disponible: x.si, Datos: enHoja(x.n), Notas: '', Tipo: x.tipo }));
+  const fila2 = () => F2.find(f => f.row_number === new Function('$', '$input', nodo(PO, 'Calcular Cambio').parameters.jsCode.replace(/\nconst filas = \$input[\s\S]*$/, '\nreturn filaDeHoy($input);'))(() => ({ first: () => ({ json: { turno: redis.turnoCuentasJK } }) }), F2)); let bien = true;
+  for (const t of [LIM, JSON.stringify({ corr: { '2026-12-28': 1, '2026-12-29': 1 } }), JSON.stringify({ corr: { '2026-12-30': -1, '2027-01-02': 1 }, fijas: { '2027-01-02': 'banco pichincha corriente|7711222333' } })]) for (let d = 0; d < 21; d++){ limpio(); redis.turnoCuentasJK = t; dia(d); if (num(fila2().Datos) !== todos()) bien = 'dia ' + d + ' ' + num(fila2().Datos) + ' ' + todos(); }
+  chk(bien === true, '21 dias con dias repetidos: todos los bots y "Poner la cuenta de Ecuador" dan la misma', bien); }
+{ limpio(); delete redis.turnoCuentasJK; dia(5); const a = cliente('detal'); redis.turnoCuentasJK = JSON.stringify({ corr: { '2026-12-28': 5 } }); chk(a === cliente('detal'), 'el detal no cambia'); }
+for (const w of [OP, IA, AV, MAY]) { const g = nodo(w, 'Redis Leer Turno Cuentas'); chk(g.parameters.key === 'turnoCuentasJK' && g.parameters.propertyName === 'turno' && g.onError === 'continueRegularOutput' && g.alwaysOutputData === true, w.name + ': lee el turno y si Redis falla sigue'); }
+for (const w of [OP, AV]) { const g = nodo(w, 'Redis Guardar Turno').parameters; chk(g.key === 'turnoCuentasJK' && !g.expire, w.name + ': el turno se guarda sin vencimiento'); }
+
 reloj = LUN;
 
 console.log('=== conexiones ===');

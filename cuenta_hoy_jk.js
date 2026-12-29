@@ -46,6 +46,34 @@ function dichoCuentaHoy(texto){
   if (dia === 'manana') return { duda: 'Solo puedo cambiar la cuenta del mismo día. Escríbemelo mañana: *hoy pasa la…*' };
   return quitar ? { quitar: true, pais } : { pais, buscar };
 }
+// ===== "ESTA NO, USEMOS LA DE AYER" (Kelvin, 29/12) ===== lo que Carolina (o Kelvin en ese chat) escribe por privado, con o sin citar la cuenta.
+// { ayer: true }, { buscar: ['internacional'] } (por banco o titular; la fila la busca "Grupos de Operadoras") o { duda: true } ("no usemos la de
+// ayer"); rechaza = ademas dijo que la de ahora no va. null = no era esto y sigue como siempre ("Pásame la cuenta por favor").
+function pideCuentaPrivadoJK(texto){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 160 || /[?¿$]/.test(crudo)) return null;
+  // "no," con coma (o en su propio renglon) rechaza la de ahora; "no usemos la de ayer" es otra cosa
+  const s = llanoMonedaJK(crudo.replace(/^\s*no\s*[,.;:\n]+/i, 'esta no ')).replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|porfa|por favor)\s+)+/, '');
+  if (/\bdetal\b/.test(s) || new RegExp('\\b(?:' + PAISES_CUENTA_JK.replace('ecuador|', '') + ')\\b').test(s)) return null;
+  const NO = '(?:no )?(?:esta|esa|ese|este) (?:cuenta )?(?:ya )?no(?: (?:sirve|va|es))?', con = (r, rechaza) => rechaza ? Object.assign(r, { rechaza: true }) : r;
+  const V = '(?:usemos|usamos|usa|use|usen|usar|pasa|pasame|pase|pasemos|manda|mandame|dame|da|demos|pon|ponga|pongamos|deja|deje|dejemos|repite|repitamos|repetimos|repetir|quiero|(?:sigamos|seguimos|vamos|quedemos) con)';
+  const AYER = '(?:la (?:misma )?(?:cuenta )?|(?:la )?misma (?:cuenta )?)(?:(?:que usamos|que usaste|que pasaste|que pasamos) |de |del dia de )ayer';
+  const m = s.match(new RegExp('\\b' + V + ' (?:hoy |otra vez |de nuevo |mejor )?' + AYER + '\\b'));
+  if (m){
+    const antes = s.slice(0, m.index).trim(), rechaza = new RegExp('(?:^|\\b)' + NO + '\\b').test(antes);
+    return /\b(?:no|ni|nunca)$/.test(antes) && !new RegExp(NO + '$').test(antes) ? { duda: true } : con({ ayer: true }, rechaza);
+  }
+  const solo = s.match(new RegExp('^(' + NO + ' )?(?:hoy )?(?:mejor )?' + AYER + '(?: (?:hoy|mejor|porfa|por favor|gracias|otra vez|de nuevo))*$'));
+  if (solo) return con({ ayer: true }, !!solo[1]);
+  // "usemos la internacional", "esta no, pasa la de Rosita". Con pasa / dame sin rechazar la de ahora no se toma: puede ser que solo la pide.
+  const b = s.match(new RegExp('^(' + NO + ' )?(?:hoy )?(?:mejor )?(usemos|usamos|usa|use|usar|pon|pongamos|pasa|pasame|pasemos|manda|mandame|dame) (?:hoy )?(la .+)$'));
+  if (!b || (!b[1] && !/^(?:us|pon)/.test(b[2]))) return null;
+  const banco = new RegExp('\\b(?:' + BANCOS_CUENTA_JK + ')\\b').test(b[3]), deQuien = b[3].match(/^la (?:cuenta )?(?:de |a nombre de |que termina )(.+)$/);
+  if (!banco && !deQuien) return null;
+  const d = dichoCuentaHoy('hoy pasa ' + (banco ? b[3] : 'la cuenta de ' + deQuien[1]));
+  return d && d.buscar && (banco || d.buscar.length <= 3) ? con({ buscar: d.buscar }, !!b[1]) : null;
+}
 // Lo anotado hoy (hora de Ecuador); lo de otro dia no vale.
 function cuentasFijadasHoy(crudo, ahora){
   let v = crudo;

@@ -1522,6 +1522,7 @@ if (!entran.length) return [];
   }
 }
 
+__DISPONIBILIDAD__
 // ===== 2) QUIEN ESCRIBIO =====
 const dat  = (((entran[0] || {}).json || {}).body || {}).data || {};
 const llave = dat.key || {};
@@ -1683,7 +1684,6 @@ if (CUENTAS_AVISOS && esGrupo && jid === GRUPO_AVISOS_REG && !loEscribioElBot){
   let citadoC = '';
   try { const qC = ctxC.quotedMessage || {}; citadoC = String(qC.conversation || (qC.extendedTextMessage || {}).text || (qC.imageMessage || {}).caption || ''); } catch(e){}
   // (21/12) "hay usdt", "no hay bs", "usdt listo por hoy": el equipo dice que moneda hay (disponibilidad_jk.js)
-__DISPONIBILIDAD__
   const dichoC = !ctxC.stanzaId && !!texto && (!!dichoDisponibilidad(texto) || !!dichoCuentaHoy(texto));   // (22/12) o "hoy pasa la internacional de Dario" (cuenta_hoy_jk.js)
   if ((!ctxC.stanzaId && pideC) || preguntaC || dichoC) return [{ json: { accionPausa: 'cuentas', mover: !ctxC.stanzaId, texto: texto.slice(0, preguntaC ? 600 : 300), citado: citadoC.slice(0, 600), audio: !texto && !!audioC, msgId: String(llave.id || ''), jid, quien: llave.fromMe === true ? 'kelvin' : 'equipo' } }];
 }
@@ -1784,6 +1784,10 @@ if (!esGrupo && msg.reactionMessage && !loEscribioElBot && esCarolinaJK(jid, lla
   if (idCV.indexOf('3EB0') === 0) return [{ json: { accionPausa: 'cuentaVentas', stanzaId: idCV, emoji: String(msg.reactionMessage.text || '').trim(),
                                                     idReaccion: String(llave.id || ''), quien: llave.fromMe === true ? 'Kelvin' : 'Carolina', jid } }];
 }
+// (29/12) "Esta no, usemos la de ayer", escrito ahi mismo (con o sin citar): cambia la cuenta de hoy del mayor. Se entiende en pideCuentaPrivadoJK
+// (cuenta_hoy_jk.js) y lo hace "Grupos de Operadoras". No pasa por la IA (le mandaria la cuenta otra vez) ni pausa el chat si lo escribe Kelvin.
+const pideCV = !esGrupo && !loEscribioElBot && esCarolinaJK(jid, llave.remoteJidAlt) ? pideCuentaPrivadoJK(texto) : null;
+if (pideCV) return [{ json: { accionPausa: 'cuentaVentas', stanzaId: '', emoji: '', pide: pideCV, idReaccion: String(llave.id || ''), quien: llave.fromMe === true ? 'Kelvin' : 'Carolina', jid } }];
 
 if (llave.fromMe === true){
   // En los grupos no hay nada que pausar: el bot no contesta en grupos.

@@ -168,6 +168,7 @@ function correrCon(csv, iso) {
       const uno = (j) => ({ first: () => ({ json: j }), all: () => [{ json: j }] });
       if (n === 'Consultar Tasas' || _strip(n) === 'Consultar Tasas')   return uno({ data: tasas });
       if (n === 'Consultar Cuentas' || _strip(n) === 'Consultar Cuentas') return uno({ data: csv });
+      if (_strip(n) === 'Redis Leer Turno Cuentas') return uno({ turno: '{"corr":{"2026-12-29":0}}' });   // el turno sin ningun dia repetido (29/12: test_cuenta_ventas.mjs)
       if (n === 'Cuando lo Llama el Bot' || _strip(n) === 'Cuando lo Llama el Bot') return uno({ tarifaCargada: 'mayor', body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
       if (n === 'Webhook Evolution API' || _strip(n) === 'Webhook Evolution API') return uno({ body: { data: { key: { remoteJid: '584121112233@s.whatsapp.net' } } } });
       return { first: () => ({ json: {} }), all: () => [] };

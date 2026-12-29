@@ -88,6 +88,13 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
     waitBetweenTries = 1000
     alwaysOutputData = $true
   }
+  # Cuanto se atrasa el turno de las cuentas (29/12, turno_cuentas_jk.js): si un dia se repite la de ayer, el orden no se salta ninguna.
+  ,[ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = 'turnoCuentasJK'; keyType = 'string'; propertyName = 'turno'; options = @{} }
+    type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1690, 640); id = 'f8a9b0c1-6789-4d54-9e66-rgetturno001'; name = 'Redis Leer Turno Cuentas'
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true
+    credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+  }
   # La cuenta que el equipo dijo para HOY en avisos ("hoy pasa la internacional de Dario", 22/12). Lo guarda "Avisos: pasar cuentas y tasas".
   ,[ordered]@{
     parameters = [ordered]@{
@@ -423,6 +430,18 @@ const esBancoFindeEc = c => {
   return BANCOS_FINDE_EC.some(b => m.indexOf(b) !== -1);
 };
 
+// ===== EL ORDEN NO SE SALTA NINGUNA (Kelvin, 29/12; turno_cuentas_jk.js) =====
+// Si un dia se repite la de ayer, al dia siguiente toca la que tocaba ese dia: el turno se atrasa uno. Si una tuvo X y se uso la que
+// seguia, al otro dia va la que viene despues de la usada. Lunes a jueves va aparte de viernes y sabado; el domingo repite la que se
+// USO el sabado. Solo cuentan los dias ANTERIORES. Si Redis falla o viene dañado, el turno normal.
+const idCuentaJK = c => { const m = String(c.Datos || '').match(/\d[\d\s-]{4,}\d/); return normTxt(c.Metodo) + '|' + (m ? m[0].replace(/\D/g, '') : normTxt(c.Datos).slice(0, 80)); };
+const diaHoyJK = new Date(Date.now() - 5*3600000).toISOString().slice(0, 10), diaAyerJK = new Date(Date.now() - 29*3600000).toISOString().slice(0, 10);
+let turnoJK = {}, turnoEcJK = null;   // turnoEcJK = la que toca hoy por el turno, antes de lo que haya dicho el equipo
+try { const t0 = $('Redis Leer Turno Cuentas').first().json.turno, t1 = typeof t0 === 'string' ? JSON.parse(t0) : t0; if (t1 && typeof t1 === 'object') turnoJK = t1; } catch(e){}
+const corrJK = Object.assign({ '2026-12-29': 1 }, turnoJK.corr);   // el 29/12 se repitio la del 28, antes de que esto existiera
+const atrasoJK = (dias, antesDe) => Object.keys(corrJK).filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && d < antesDe && dias.indexOf(new Date(d + 'T12:00:00Z').getUTCDay()) !== -1)
+  .reduce((s, d) => s + (Number.isInteger(corrJK[d]) && Math.abs(corrJK[d]) < 100 ? corrJK[d] : 0), 0);
+
 const cuentas = [];
 const avisosCuentas = [];
 for (const k in porPais) {
@@ -433,12 +452,12 @@ for (const k in porPais) {
   if (k === 'ecuador' && !esFindeEc && modo === 'mayor' && repartoParejo) {
     const entreSemana = arr.filter(c => !esBancoFindeEc(c));
     if (entreSemana.length) arr = entreSemana;      // si todas fueran de Pichincha/Guayaquil, rotan todas
-    idxDia = semanaEc * 4 + (diaSemanaEc - 1);       // lunes..jueves = turnos seguidos
+    idxDia = semanaEc * 4 + (diaSemanaEc - 1) - atrasoJK([1, 2, 3, 4], diaHoyJK);       // lunes..jueves = turnos seguidos
   }
   if (k === 'ecuador' && esFindeEc && modo === 'mayor') {
     arr = arr.filter(esBancoFindeEc);
     if (repartoParejo) {
-      const turno = semanaEc * 2 + (diaSemanaEc === 5 ? 0 : 1);   // viernes = un turno; sabado y domingo = el siguiente
+      const turno = semanaEc * 2 + (diaSemanaEc === 5 ? 0 : 1) - atrasoJK([5, 6], diaSemanaEc === 0 ? diaAyerJK : diaHoyJK);   // viernes = un turno; sabado y domingo = el siguiente
       // Con un numero PAR de cuentas, las mismas caerian siempre en viernes (1 dia) y las otras en sabado+domingo
       // (2 dias): cada vuelta completa se corre una posicion para que se alternen.
       idxDia = (arr.length && arr.length % 2 === 0) ? turno + Math.floor(turno / arr.length) : turno;
@@ -452,14 +471,18 @@ for (const k in porPais) {
     }
   }
 
-  const idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...
+  let idx = ((idxDia % arr.length) + arr.length) % arr.length; // ciclico 0,1,2,...
+  if (k === 'ecuador' && modo === 'mayor' && repartoParejo && diaSemanaEc === 0) {   // domingo = la que se uso el sabado
+    const delSabado = arr.findIndex(c => idCuentaJK(c) === (turnoJK.fijas || {})[diaAyerJK]);
+    if (delSabado !== -1) idx = delSabado;
+  }
+  if (k === 'ecuador') turnoEcJK = arr[idx];
   cuentas.push(arr[idx]);
 }
 
 // ===== LA CUENTA QUE EL EQUIPO DIJO PARA HOY (Kelvin, 22/12) =====
 // "hoy pasa la internacional de Dario", escrito en el grupo de avisos (cuenta_hoy_jk.js), queda en Redis (monedasJK) y ese dia le
 // gana al turno, tambien en fin de semana. Solo en el MAYOR, solo ese dia y solo si la cuenta sigue en SI en la hoja; si no, el turno.
-const idCuentaJK = c => { const m = String(c.Datos || '').match(/\d[\d\s-]{4,}\d/); return normTxt(c.Metodo) + '|' + (m ? m[0].replace(/\D/g, '') : normTxt(c.Datos).slice(0, 80)); };
 if (modo === 'mayor') {
   let dichas = {};
   try {
@@ -3465,7 +3488,8 @@ $connections = [ordered]@{
       )
     )
   }
-  'Redis Leer Monedas' = [ordered]@{
+  'Redis Leer Monedas' = [ordered]@{ main = @( ,@( ,[ordered]@{ node = 'Redis Leer Turno Cuentas'; type = 'main'; index = 0 } ) ) }
+  'Redis Leer Turno Cuentas' = [ordered]@{
     main = @(
       ,@(
         ,[ordered]@{
@@ -3877,6 +3901,8 @@ const cj = $('Code in JavaScript').first().json || {};
 const deHoy = new Set((Array.isArray(cj.cuentas) ? cj.cuentas : []).map(c => cualCuentaJK(c && c.Datos)).filter(Boolean));
 const textos = $('Separar Respuesta').all();
 const salen = [];
+let usada = null;   // (29/12) la que se uso hoy, para cuando mañana digan "usemos la de ayer" (turno_cuentas_jk.js)
+const llanoCV = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 $input.all().forEach((it, i) => {
   const r = (it.json || {}).data || it.json || {};
   const id = String((r.key || {}).id || ''), texto = String(((textos[i] || {}).json || {}).output || '').trim();
@@ -3885,7 +3911,11 @@ $input.all().forEach((it, i) => {
   // vale = la cuenta del MAYOR que toca hoy. La del detal, o una vieja que la IA repitio de memoria, se anota para poder decirselo.
   const estado = !deHoy.has(num) ? 'otra' : cj.modo === 'mayor' ? 'vale' : 'detal';
   salen.push({ json: { clave: 'cuentaVentas:' + id, valor: JSON.stringify({ texto, estado, dia: hoyEcJK(), num }) } });
+  const c = estado === 'vale' && cj.cuentas.find(x => x && x.Metodo && llanoCV(x.Pais) === 'ecuador' && cualCuentaJK(x.Datos) === num);
+  const n = c && String(c.Datos).match(/\d[\d\s-]{4,}\d/);
+  if (n) usada = { json: { clave: 'cuentaUsadaMayor:' + hoyEcJK(), valor: llanoCV(c.Metodo) + '|' + n[0].replace(/\D/g, '') } };   // igual que idCuentaJK
 });
+if (usada) salen.push(usada);
 return salen;
 '@ }
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2560, -40); id = 'cv280000-0001-4a00-9c00-ctaventas001'; name = 'Cuenta para Verificar'; onError = 'continueRegularOutput'
