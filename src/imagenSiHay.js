@@ -123,10 +123,9 @@ export async function dibujarSiHay(paises, base = './') {
   const inicio = arriba + (alto - (altoCaja * filas + espacio * (filas - 1))) / 2
   const anchoCaja = (ANCHO - 88 - 20 * (columnas - 1)) / columnas
   const radio = altoCaja * 0.34
+  const lugarDe = i => [44 + Math.floor(i / filas) * (anchoCaja + 20), inicio + (i % filas) * (altoCaja + espacio)]
   lista.forEach((x, i) => {
-    const px = 44 + Math.floor(i / filas) * (anchoCaja + 20)
-    const py = inicio + (i % filas) * (altoCaja + espacio)
-    const medio = py + altoCaja / 2
+    const [px, py] = lugarDe(i)
     c.save()
     caja(px, py, anchoCaja, altoCaja, 20)
     c.clip()
@@ -135,6 +134,20 @@ export async function dibujarSiHay(paises, base = './') {
     c.fillStyle = '#35d63f'
     c.fillRect(px, py, 10, altoCaja)
     c.restore()
+  })
+
+  // Marca de agua: el logo completo (el camión entero, no solo el círculo), grande, encima de las casillas y debajo de los nombres (se ve, y deja leer)
+  if (camion) {
+    const w = 1060, h = w * camion.height / camion.width
+    c.save()
+    c.globalAlpha = 0.36
+    c.drawImage(camion, (ANCHO - w) / 2, arriba + (alto - h) / 2, w, h)
+    c.restore()
+  }
+
+  lista.forEach((x, i) => {
+    const [px, py] = lugarDe(i)
+    const medio = py + altoCaja / 2
 
     const cx = px + 30 + radio
     c.save()

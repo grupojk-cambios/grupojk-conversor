@@ -135,5 +135,5 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **¿Cayó el depósito? (detal, 28/12):** la operadora reacciona a la FOTO del depósito en TRANSFERIR Y DEPO JK y el bot marca ese comprobante en el chat del cliente: cualquier emoji = ✅; solo la X = ❌ y un mensaje.
   Lo hace `build_operadoras` (20 s por si corrige el emoji); qué comprobante es cada foto (`idFoto` en `grupoMsg:<id>`, 48 h) lo anotan `build_operacion_publicar` y `build_liberar_noche`. Prueba: `test_deposito_cayo.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
-  si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Se publica con la app. Prueba: `test_si_hay.mjs`.
+  si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.
