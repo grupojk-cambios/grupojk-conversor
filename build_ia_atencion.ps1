@@ -742,6 +742,7 @@ const MARGEN_CUADRE = 0;
 const HORAS_CORREGIR = 12;
 const ahora = Date.now();
 __HORARIO_JK__
+__FRASE_VOUCHER__
 const hor = horarioDe(ahora);
 
 let base = {};
@@ -1464,15 +1465,29 @@ if (!cuentasAhora.length && propuestaVieja.length && esAfirmacion(textoAhora)){
   }
 }
 
+// ----- la frase del voucher (frase_voucher_jk.js, 29/12): solo en el detal y con depositos en bancos de Ecuador -----
+const voucherDe = c => ((!base.modo || base.modo === 'detal') && c && !c.esEfectivo && esEcuadorJK(c.banco, monedaDeCaptura(c.texto))) ? voucherDeJK(c.texto) : null;
+const faltaLaFrase = c => { const v = voucherDe(c); return !!v && v.papel && v.frase === 'no'; };
+// La foto que manda DESPUES de pedirle la frase es el MISMO deposito, no otro (dos papeles juntos si pueden ser dos depositos seguidos).
+const mismoVoucher = (c, x) => { const v = voucherDe(c); return !!v && v.papel && faltaLaFrase(x) && mismoPapelJK(c, x); };
+// Si ya se le pidio la frase, basta el mismo monto: en el papel hay varios numeros (documento, control, cajero) y la IA no siempre lee el mismo.
+const papelPedido = (c, x) => { const v = voucherDe(c); return !!(op.faltaFrase && vigente(op.faltaFrase)) && !!v && v.papel && faltaLaFrase(x)
+  && typeof c.monto === 'number' && typeof x.monto === 'number' && Math.abs(c.monto - x.monto) < 0.01; };
+// Al grupo va la foto que ya trae la frase.
+function conLaFrase(g, c){
+  const v = voucherDe(c);
+  if (faltaLaFrase(g) && v && v.papel && v.frase !== 'no'){ g.id = c.id; g.texto = c.texto; }
+}
 const nuevas = [];
 for (let i = 0; i < capturas.length; i++){
   const c = capturas[i];
   const antes = capturas.slice(0, i).find(x => mismoDeposito(c, x));
-  if (antes){ c.clase = antes.clase; continue; }             // otra pantalla del mismo pago, en el mismo envio
+  if (antes){ c.clase = antes.clase; if (antes.clase === 'nueva') conLaFrase(antes, c); continue; }             // otra pantalla del mismo pago, en el mismo envio
   if (hechos.some(h => mismoDeposito(c, h)) || hechosTabla.some(h => mismoDepositoViejo(c, h))){ c.clase = 'repetida'; continue; }
-  const g = capturasGuardadas.find(x => mismoDeposito(c, x));
+  const g = capturasGuardadas.find(x => mismoDeposito(c, x)) || capturasGuardadas.find(x => mismoVoucher(c, x)) || capturasGuardadas.find(x => papelPedido(c, x));
   if (g){                                                    // la volvio a mandar mientras falta la cuenta
     c.clase = 'guardada';
+    conLaFrase(g, c);
     if (!g.ref && c.ref) g.ref = c.ref;
     if (!g.huella && c.huella) g.huella = c.huella;
     if (!g.banco && c.banco) g.banco = c.banco;
@@ -1572,7 +1587,7 @@ let cuadre = cuadreDe(depuradas.cuentas);
 // Dos o mas envios distintos a la MISMA cuenta (ej. $35 VIP + $60 con depositos $36 + $60 = $96):
 // si al depurar por numero de cuenta no cuadra, probamos conservando todos los envios con monto.
 // Si mando 1 solo deposito y pego la MISMA cuenta con el MISMO monto 2 veces sin aclarar, le preguntamos primero.
-let pedirConfirmarRepetida = null;
+let pedirConfirmarRepetida = null, repetidaOk = false;
 if (cuadre && !cuadre.cuadra){
   const todas = depurarCuentas(cuentaGuardada.concat(cuentasAhora), true);
   if (todas.cuentas.length > depuradas.cuentas.length){
@@ -1589,11 +1604,11 @@ if (cuadre && !cuadre.cuadra){
       const textoNormRep = String(textoAhora || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ' ');
       const aclaroMisma = /\b(misma\s+cuenta|dos\s+(envios|depositos|transferencias)|ambos\s+a\s+la\s+misma|los\s+dos\s+a\s+la\s+misma)\b/.test(textoNormRep);
       const yaPreguntoRep = !!(op.confirmarRepetida && vigente(op.confirmarRepetida));
-      const confirmoRep = aclaroMisma || (yaPreguntoRep && !cuentasAhora.length && (esAfirmacion(textoAhora) || /\b(si|sip|correcto|exacto|confirmo|afirmativo|claro|asi\s+es|van\s+los\s+dos)\b/.test(textoNormRep)));
+      const confirmoRep = (op.repetidaOk && !cuentasAhora.length) || aclaroMisma || (yaPreguntoRep && !cuentasAhora.length && (esAfirmacion(textoAhora) || /\b(si|sip|correcto|exacto|confirmo|afirmativo|claro|asi\s+es|van\s+los\s+dos)\b/.test(textoNormRep)));
       if (capturasOp.length === 1 && montoRep !== null && !confirmoRep){
         pedirConfirmarRepetida = { monto: montoRep, mensajes: todas.mensajes, moneda: cTodas.moneda };
       } else {
-        depuradas = todas; cuadre = cTodas;
+        depuradas = todas; cuadre = cTodas; repetidaOk = capturasOp.length === 1 && montoRep !== null;
       }
     }
   }
@@ -1651,7 +1666,9 @@ if (estado === 'completo'){
   } catch(e){ duda = null; }      // (si algo falla aqui, sigue como siempre: lo que no es seguro va a transferir)
   if (duda){
     const resp = pregPaisVieja ? DESTINO_DETAL.respuestaPais(textoAhora, pregPaisVieja.opciones) : null;
+    const paisYa = (op.paisOk && vigente(op.paisOk) && !cuentasAhora.length) ? String(op.paisOk.pais || '') : '';      // ya lo dijo, y faltaba la frase del voucher
     if (resp && resp.pais) paisConfirmado = resp.pais;
+    else if (paisYa) paisConfirmado = paisYa;
     else {
       estado = 'confirmar_pais';
       const dijoNo = !!(resp && (resp.no || resp.duda)) || !!(pregPaisVieja && pregPaisVieja.dijoNo);
@@ -1768,6 +1785,27 @@ if (estado === 'no_cuadra'){
          + 'y recuerdale corto que confirme los montos de ' + lasCuentas + ' o le mande ' + lasCuentas + ' con el monto correcto.');
   }
 }
+// ===== EL PAPEL DEL DEPOSITO SIN LA FRASE (29/12, Kelvin) =====
+// Un deposito en efectivo tiene que traer escrita a mano la frase (frase_voucher_jk.js). Si no la trae, el pedido se FRENA hasta que mande la
+// foto con la frase; a los 15 minutos, "Avisar deposito que no cuadra" (modo 'frase') avisa al grupo de avisos.
+const sinFrase = capturasOp.filter(faltaLaFrase);
+const fraseVieja = (op.faltaFrase && vigente(op.faltaFrase)) ? op.faltaFrase : null;
+if (estado === 'completo' && sinFrase.length) estado = 'falta_frase';
+const otraFotoSinFrase = capturas.some(c => c.clase === 'guardada' && faltaLaFrase(c));
+const nuevaSinFrase = nuevas.some(faltaLaFrase);
+const pideFrase = sinFrase.length > 0 && (estado === 'falta_frase' ? (nuevaSinFrase || otraFotoSinFrase || !fraseVieja || cuentasAhora.length > 0)
+                                                                   : (estado === 'falta_cuenta' && (nuevaSinFrase || otraFotoSinFrase)));
+const elVoucher = sinFrase.length > 1 ? 'cada voucher' : 'el voucher', laFoto = sinFrase.length > 1 ? 'mándame las fotos' : 'mándame la foto';
+const recordarFrase = 'Solo falta la foto del voucher con la frase escrita, así tal cual: ' + PIDE_FRASE_JK;
+if (estado === 'falta_frase'){
+  const frase = otraFotoSinFrase ? 'En esta foto todavía no veo la frase 🙏 Escríbela a mano en ' + elVoucher + ', así tal cual, y ' + laFoto + ' de nuevo para procesar tu remesa: ' + PIDE_FRASE_JK
+    : (nuevaSinFrase || !fraseVieja) ? 'Por favor, escribe esto en ' + elVoucher + ', así tal cual, y ' + laFoto + ' de nuevo para procesar tu remesa: ' + PIDE_FRASE_JK
+    : 'Ya tengo la cuenta 👍 ' + recordarFrase;
+  NOTA.falta_frase = pideFrase
+    ? 'ya tengo la captura y la cuenta destino, pero el papel del deposito NO trae escrita la frase obligatoria: NO se procesa todavia. Responde SOLO: "' + frase + '"'
+    : 'el pedido esta frenado hasta que el cliente mande la foto del papel del deposito con la frase escrita a mano (' + PIDE_FRASE_JK + '). NUNCA digas que ya se procesa. '
+      + 'Si pregunto otra cosa, respondelo; y recuerdale corto que la escriba y mande la foto. Si dice que no puede o que ya no tiene el papel, dile: "Un asesor lo revisa y te escribe en unos minutos 🙏"';
+}
 // Efectivo en el local (23/12, Kelvin): antes de aprobar y pasar a transferir, se pide confirmacion
 // por emoji en el grupo TRANSFERIR Y DEPO JK (cualquier emoji aprueba, ❌ cancela).
 const efectivoCap = capturasOp.find(c => c && (c.esEfectivo || /^Efectivo \(/i.test(String(c.banco || ''))));
@@ -1807,6 +1845,10 @@ if (capturasOp.some(esCapturaZelle) && !tieneRemitenteZelle()){
       : 'ya tengo la captura del deposito de Zelle y la cuenta destino de este cliente; se pasaron a operaciones, pero falta el nombre del titular que envia el Zelle. Responde SOLO: "Listo, recibido! Procesamos tu remesa enseguida ✅ Pásame porfa el nombre y apellido del titular de la cuenta desde donde enviaste el Zelle."';
   }
 }
+// El papel llego sin la frase y todavia falta la cuenta: se le piden las dos cosas de una vez.
+if (estado === 'falta_cuenta' && pideFrase) NOTA.falta_cuenta = 'ya tengo la foto del deposito, pero el papel NO trae escrita la frase obligatoria y falta la cuenta destino. '
+  + 'Si el cliente ademas pregunto otra cosa, respondelo primero. Si NO pregunto otra cosa, responde SOLO: "Recibí tu comprobante! 🙌 Por favor, escribe esto en ' + elVoucher + ', así tal cual, y ' + laFoto + ' de nuevo para procesar tu remesa: '
+  + PIDE_FRASE_JK + ' Pásame también la cuenta destino (banco, número, titular y cédula)"';
 let notaIA = NOTA[estado] ? '\n\n[ESTADO DE LA OPERACION: ' + NOTA[estado] + ']' : '';
 
 const huellaDeposito = c => ({ ref: c.ref || '', monto: (c.monto === undefined ? null : c.monto), huella: c.huella || '',
@@ -1827,14 +1869,18 @@ if (estado === 'completo' || estado === 'confirmar_efectivo'){
   // reconocerlas si las vuelve a mandar.
   const recordar = capturasGuardadas.concat(capturas.filter(c => c.clase !== 'repetida'));
   nueva.hechos = hechos.concat(recordar.map(huellaDeposito));
-} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida' || estado === 'confirmar_pais'){
+} else if (estado === 'falta_cuenta' || estado === 'confirmar_cuenta' || estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_repetida' || estado === 'confirmar_pais' || estado === 'falta_frase'){
   nueva.capturas = capturasOp.map(c => ({ id: c.id, texto: c.texto, ts: c.ts, ref: c.ref, monto: c.monto, huella: c.huella,
                                          banco: c.banco || '', destino: c.destino || '',
                                          esEfectivo: Boolean(c.esEfectivo), efectivoPersona: c.efectivoPersona || '',
                                          hasta: (typeof c.hasta === 'number') ? c.hasta : venceEn(c.ts || ahora) }));
   if (propuestaNueva) nueva.cuentaPropuesta = propuestaNueva;
   // Falta el monto, no cuadra, o cuenta repetida por confirmar: las cuentas quedan guardadas.
-  if (estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_pais') nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
+  if (estado === 'falta_monto' || estado === 'no_cuadra' || estado === 'confirmar_pais' || estado === 'falta_frase') nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
+  if (estado === 'falta_frase'){      // lo que ya confirmo no se le vuelve a preguntar cuando mande la foto
+    if (paisConfirmado) nueva.paisOk = { pais: paisConfirmado, ts: ahora, hasta: venceEn(ahora) };
+    if (repetidaOk) nueva.repetidaOk = true;
+  }
   if (estado === 'confirmar_pais' && preguntaPaisNueva) nueva.paisPregunta = preguntaPaisNueva;      // (17/12)
   if (estado === 'confirmar_repetida' && pedirConfirmarRepetida) {
     nueva.cuenta = { mensajes: pedirConfirmarRepetida.mensajes, ts: ahora, hasta: venceEn(ahora) };
@@ -1863,8 +1909,22 @@ if (estado === 'no_cuadra'){
   const datos = { token: nueva.noCuadra.ts, deposito: cuadre.deposito, suma: cuadre.suma, montos: cuadre.montos, moneda: cuadre.moneda };
   if (!noCuadraViejo) vigilarMonto = Object.assign({ modo: 'vigilar' }, datos);
   else if (escalarAhora) vigilarMonto = Object.assign({ modo: 'escalar' }, datos);
-} else if (noCuadraViejo && estado !== 'completo' && estado !== 'confirmar_pais' && nueva.capturas.length && nueva.cuenta){
+} else if (noCuadraViejo && estado !== 'completo' && estado !== 'confirmar_pais' && estado !== 'falta_frase' && nueva.capturas.length && nueva.cuenta){
   nueva.noCuadra = noCuadraViejo;      // todavia no lo arreglo (ej. le falta el monto a una, o mando una captura repetida)
+}
+// La frase del voucher: la marca dice desde cuando se le pidio; se borra sola cuando manda la foto con la frase. La PRIMERA vez se vigila.
+if (sinFrase.length && nueva.capturas.length && (fraseVieja || pideFrase)){
+  nueva.faltaFrase = fraseVieja || { ts: ahora, hasta: venceEn(ahora) };
+  if (!fraseVieja) vigilarMonto = { modo: 'frase', token: ahora, deposito: montoDeposito, moneda: monedaDep || 'USD' };
+}
+// Transferencia por la app sin la frase: pasa igual y se le deja un aviso; si ya se le habia dicho en otro envio, mas fuerte.
+// "no se ve" = esa captura no muestra el concepto: no se cuenta como reincidencia.
+let avisoFrase = '';
+if (estado === 'completo'){
+  const vs = capturasOp.map(voucherDe).filter(v => v && !v.papel);
+  const antesSinFrase = historial.some(r => r.estado !== 'cancelada' && listaDe(r.capturas).some(c => { const v = c && c.texto ? voucherDe(c) : null; return !!v && !v.papel && v.frase === 'no'; }));
+  if (vs.some(v => v.frase === 'no')) avisoFrase = antesSinFrase ? AVISO_FRASE_REINCIDE_JK : AVISO_FRASE_JK;
+  else if (vs.some(v => v.frase === 'no se ve')) avisoFrase = AVISO_FRASE_JK;
 }
 // "Verificar datos": cuando llegan los datos corregidos se arma la correccion ("Preparar Correccion" la
 // publica en transferir) y la marca se borra. Mientras no lleguen, la marca sigue (hasta HORAS_CORREGIR);
@@ -2092,7 +2152,7 @@ function preguntaDe(textos){
 const RX_SOLO = /Responde SOLO(?: esto[^":]*)?: "([\s\S]*?)"/i;
 const fraseNota = ((notaIA.match(RX_SOLO) || [])[1] || '').trim();
 let preguntaCliente = null;
-if (fraseNota && ['completo', 'confirmar_efectivo', 'correccion', 'repetido'].indexOf(estado) !== -1){
+if (fraseNota && ['completo', 'confirmar_efectivo', 'correccion', 'repetido', 'falta_frase'].indexOf(estado) !== -1){
   preguntaCliente = preguntaDe(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))));
   if (preguntaCliente){
     const como = preguntaCliente.tipo === 'tasa'
@@ -2113,6 +2173,7 @@ let siDiceRecibido = '';
 if (['completo', 'confirmar_efectivo', 'correccion'].indexOf(estado) === -1){
   const va = (contextoOperaciones.match(/Estado: (ENVIADA|EN PROCESO|EN ESPERA)/) || [])[1] || '';
   siDiceRecibido = fraseNota ? fraseNota
+    : estado === 'falta_frase' ? recordarFrase
     : va === 'EN PROCESO' ? 'Tu envío ya está en proceso 👍 Apenas salga te paso el comprobante por aquí. Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
     : va === 'EN ESPERA' ? 'Tu envío ya está anotado y se procesa ' + (hor.abierto ? 'en unos minutos' : hor.cuandoAbre) + ' 👍 Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
     : capturasOp.length ? 'Ya tengo tu comprobante 👍 Para procesarlo pásame bien los datos de la cuenta destino con su monto, porfa.'
@@ -2126,6 +2187,8 @@ return [{ json: Object.assign({}, base, {
   preguntaCliente,
   fraseNota,
   siDiceRecibido,
+  pideFrase,
+  avisoFrase,
   contextoOperaciones,
   registro,
   enEspera,
@@ -2516,7 +2579,8 @@ return [{ json: { modoPublicar: 'noche', filas } }];
 // "Avisar deposito que no cuadra":
 //   modo 'vigilar' (la PRIMERA vez): a los 5 minutos le recuerda al cliente y a los 10 avisa al grupo de
 //                                     avisos, si no lo arreglo;
-//   modo 'escalar' (el cliente dice que esta bien asi): deja un aviso en el grupo de transferir.
+//   modo 'escalar' (el cliente dice que esta bien asi): deja un aviso en el grupo de transferir;
+//   modo 'frase' (29/12, el papel del deposito sin la frase): a los 15 minutos avisa al grupo de avisos.
 // Si no hay nada que hacer, aqui termina (y no se llama a nadie).
 let ro = {};
 try { ro = $('Revisar Operacion').first().json || {}; } catch(e){ ro = {}; }
@@ -2527,7 +2591,7 @@ try { jid = String($('Cuando lo Llama el Bot').first().json.jid || ''); } catch(
 try { pushName = String($('Cuando lo Llama el Bot').first().json.body.data.pushName || '').trim(); } catch(e){}
 try { nombreCargado = String($('Cuando lo Llama el Bot').first().json.nombreCargado || '').trim(); } catch(e){}
 if (!jid) return [];
-return [{ json: { modo: v.modo === 'escalar' ? 'escalar' : 'vigilar', jid, token: v.token, nombre: nombreCargado || pushName || 'Cliente',
+return [{ json: { modo: ['escalar', 'frase'].indexOf(v.modo) !== -1 ? v.modo : 'vigilar', jid, token: v.token, nombre: nombreCargado || pushName || 'Cliente',
                   numero: jid.split('@')[0], deposito: v.deposito, suma: v.suma, montos: v.montos || [], moneda: v.moneda || 'USD' } }];
 '@
     }
@@ -3127,7 +3191,7 @@ const partir = t => {
   if (buf.length) msjs.push(buf.join('\n')); // cola sin "Tasa:" (preguntas/cierre)
   return msjs.length > 1 ? msjs : [t];
 };
-const mensajes = (texto ? partir(texto) : []).concat(cuentasAparte);
+const mensajes = (texto ? partir(texto) : []).concat(cuentasAparte, base.avisoFrase ? [String(base.avisoFrase)] : []);      // (el aviso de la frase del voucher, 29/12)
 if (mensajes.length <= 1) return [{ json: base }];
 return mensajes.map(m => ({ json: { ...base, output: m } }));
 '@
@@ -3188,9 +3252,11 @@ const envioCuentaEcuador = (numsEc.length > 0 && numsEc.some(n => outNums.indexO
   || (outN.indexOf('cuenta autorizada') !== -1 && /(pichincha|guayaquil|produbanco|pacifico)/i.test(outN));
 if (!envioCuentaEcuador) return [];
 
+__FRASE_VOUCHER__
 const aviso = '🚨 *¡IMPORTANTE! LEER ANTES DE DEPOSITAR* 🚨\n\n'
   + 'Por favor, coloca en el *motivo / concepto de pago* exactamente esto:\n'
-  + '👉 *Contactanos al 0961230380*\n\n'
+  + PIDE_FRASE_JK + '\n\n'
+  + '✍️ *Si depositas en efectivo*, escríbelo a mano en el papel antes de mandar la foto.\n\n'
   + '⚠️ *De no colocar este motivo, corres el riesgo de perder tu dinero.*';
 return [{ json: { jid, aviso } }];
 '@
@@ -3802,6 +3868,7 @@ $nodes += [ordered]@{
   parameters = [ordered]@{ jsCode = $precioJs + @'
 
 __CUENTA_VENTAS__
+__FRASE_VOUCHER__
 // Lo que de verdad se le contesta al cliente.
 const j = $input.first().json || {};
 const { intermediateSteps, recalcular, ...resto } = j;
@@ -3822,6 +3889,8 @@ if (ro.siDiceRecibido && lineas.some(confirma)){
   texto = /cuenta\s+autorizada/i.test(quedan) ? ro.siDiceRecibido + '\n' + quedan : traePrecio(quedan, false) ? quedan + '\n' + ro.siDiceRecibido : ro.siDiceRecibido;
 }
 // Pregunto algo junto con el deposito: la confirmacion no puede faltar.
+// (Ni la frase del voucher: si la IA la cambio o la olvido, va tal cual, 29/12.)
+else if (ro.pideFrase && ro.fraseNota && texto.indexOf(FRASE_JK) === -1) texto = (ro.preguntaCliente && texto ? texto + '\n' : '') + ro.fraseNota;
 else if (ro.preguntaCliente && ro.fraseNota && texto.indexOf(ro.fraseNota.slice(0, 12)) === -1) texto = (texto ? texto + '\n' : '') + ro.fraseNota;
 // Dia cerrado (29/12): a Carolina no se le pasa cuenta, salvo la que Kelvin puso hoy (cuenta_ventas_mayor.js). A los demas, igual que siempre.
 try {
@@ -3832,6 +3901,7 @@ try {
     texto = sinCuentasCerradoJK(texto, monC, $('Code in JavaScript').first().json.cuentas, ro.cuandoAbre, t => traePrecio(t, false));
   }
 } catch(e){}
+if (ro.avisoFrase) res = Object.assign({}, res, { avisoFrase: ro.avisoFrase });      // "Separar Respuesta" lo manda en un mensaje aparte
 return [{ json: texto === String(res.output || '') ? res : Object.assign({}, res, { output: texto }) }];
 '@ }
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2780, 700); id = 'e7f8a9b0-0004-4c00-8c00-respfinal001'; name = 'Respuesta Final'
@@ -3845,6 +3915,14 @@ foreach($n in $nodes){
     if(-not $n.parameters.jsCode.Contains('__HORARIO_JK__')){ throw 'Falta __HORARIO_JK__ en Revisar Operacion' }
     $n.parameters.jsCode = $n.parameters.jsCode.Replace('__HORARIO_JK__', $horarioJs)
   }
+}
+
+# ===================== LA FRASE OBLIGATORIA EN EL VOUCHER (frase_voucher_jk.js, 29/12) =====================
+$fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+foreach($nom in @('Revisar Operacion', 'Respuesta Final', 'Detectar Cuenta Ecuador')){
+  $nd = $nodes | Where-Object { $_.name -eq $nom }
+  if(-not $nd.parameters.jsCode.Contains('__FRASE_VOUCHER__')){ throw "Falta __FRASE_VOUCHER__ en $nom" }
+  $nd.parameters.jsCode = $nd.parameters.jsCode.Replace('__FRASE_VOUCHER__', $fraseJs)
 }
 
 # ===================== QUE MONEDA HAY HOY (disponibilidad_jk.js, 23/12) =====================

@@ -328,13 +328,13 @@ return [{ json: { mimetype: $json.mimetype || 'image/jpeg' }, binary: { data: { 
   },
   [ordered]@{
     parameters = [ordered]@{
-      text = 'Esta imagen la envio un cliente de una casa de cambio de remesas por WhatsApp. Clasificala y responde SOLO en JSON valido sin texto extra: {"tipo": "comprobante|cuenta|otra", "resumen": "..."}. comprobante = recibo, voucher, ticket fisico o captura de un pago/deposito/transferencia YA realizado por el cliente (incluye recibos de corresponsales como Banco del Barrio, Mi Vecino, Servipagos, depositos en ventanilla/cajero, y cualquier recibo con valor/monto, fecha/hora, transaccion o cuenta enmascarada con X o * como X000X0X93X82); el resumen DEBE ir asi, en una sola linea: "Monto: <monto con su moneda, ej. $30,00>, Moneda: <codigo de la moneda del monto: USD, VES, COP, PEN, BRL, MXN, CLP, ARS, UYU, PYG, BOB, CRC, DOP, CUP, GTQ, HNL, NIO, EUR o USDT; ojo que Colombia, Mexico, Chile, Argentina, Uruguay, Republica Dominicana y Cuba tambien usan el simbolo $>, Banco: <banco desde donde pago>, Fecha: <fecha>, Referencia: <numero de referencia, de comprobante o de transaccion>, Remitente: <nombre y apellido de quien envia el pago si aparece visible en la captura; si no se ve, no visible>". cuenta = UNICAMENTE una imagen con datos de una cuenta bancaria destino para recibir dinero (sin comprobante de pago, sin ticket de deposito ni fecha/hora de transaccion); el resumen asi: "Banco: <banco>, Cuenta: <numero>, Titular: <nombre>, Cedula: <cedula>". Si un dato no se ve, escribe "no visible". otra = cualquier otra cosa (resumen corto).'
+      text = 'Esta imagen la envio un cliente de una casa de cambio de remesas por WhatsApp. Clasificala y responde SOLO en JSON valido sin texto extra: {"tipo": "comprobante|cuenta|otra", "resumen": "..."}. comprobante = recibo, voucher, ticket fisico o captura de un pago/deposito/transferencia YA realizado por el cliente (incluye recibos de corresponsales como Banco del Barrio, Mi Vecino, Servipagos, depositos en ventanilla/cajero, y cualquier recibo con valor/monto, fecha/hora, transaccion o cuenta enmascarada con X o * como X000X0X93X82); el resumen DEBE ir asi, en una sola linea: "Monto: <monto con su moneda, ej. $30,00>, Moneda: <codigo de la moneda del monto: USD, VES, COP, PEN, BRL, MXN, CLP, ARS, UYU, PYG, BOB, CRC, DOP, CUP, GTQ, HNL, NIO, EUR o USDT; ojo que Colombia, Mexico, Chile, Argentina, Uruguay, Republica Dominicana y Cuba tambien usan el simbolo $>, Banco: <banco desde donde pago>, Fecha: <fecha>, Referencia: <numero de referencia, de comprobante o de transaccion>, Remitente: <nombre y apellido de quien envia el pago si aparece visible en la captura; si no se ve, no visible>". SOLO si es comprobante, agrega al JSON estos campos: "papel": "si" si es la foto de un papel impreso (deposito en ventanilla, cajero o corresponsal) o "no" si es una pantalla de la app o web del banco (tambien es "no" si es la foto tomada a la pantalla de un telefono o computadora); "motivo": copia tal cual lo que diga el campo motivo, concepto, descripcion, detalle, referencia escrita o comentario del pago ("vacio" si el campo sale en blanco, "no aparece" si no hay ese campo); "escrito": revisa el papel completo de arriba a abajo, tambien entre las lineas impresas, y copia tal cual TODO lo escrito a mano o agregado encima de la foto, con cualquier color, aunque este torcido o en el borde ("" si no hay nada); "legible": "si" si se lee el texto del papel, aunque falte un borde o tenga una sombra; "no" solo si esta tan borroso, tapado u oscuro que no se podria saber si tiene algo escrito a mano. Copia solo lo que de verdad se ve, no lo inventes. cuenta = UNICAMENTE una imagen con datos de una cuenta bancaria destino para recibir dinero (sin comprobante de pago, sin ticket de deposito ni fecha/hora de transaccion); el resumen asi: "Banco: <banco>, Cuenta: <numero>, Titular: <nombre>, Cedula: <cedula>". Si un dato no se ve, escribe "no visible". otra = cualquier otra cosa (resumen corto).'
       inputType = 'base64'
       modelId = [ordered]@{
         mode = 'list'
         __rl = $true
-        cachedResultName = 'gpt-4o-mini'
-        value = 'gpt-4o-mini'
+        cachedResultName = 'gpt-4o'
+        value = 'gpt-4o'
       }
       resource = 'image'
       options = @{}
@@ -364,15 +364,17 @@ return [{ json: { mimetype: $json.mimetype || 'image/jpeg' }, binary: { data: { 
   [ordered]@{
     parameters = [ordered]@{
       jsCode = @'
+__FRASE_VOUCHER__
 // Toma lo que GPT-4o leyo de la imagen y arma el texto para el flujo + guarda metadatos.
 let raw='';
 try { raw = $('Leer Imagen').item.json.content || $('Leer Imagen').item.json.text || ''; } catch(e){}
-let tipo='otra', resumen='';
+let tipo='otra', resumen='', marca='';
 try {
   let limpio = String(raw).replace(/```json/gi,'').replace(/```/g,'').trim();
   const obj = JSON.parse(limpio);
   tipo = (obj.tipo||'otra').toLowerCase();
   resumen = obj.resumen||'';
+  marca = marcaVoucherJK(obj);      // , Voucher: papel, Frase: no (frase_voucher_jk.js, 29/12)
 } catch(e){ resumen = String(raw).slice(0,200); }
 let keyId='';
 try { keyId = $('Cuando lo Llama el Bot').first().json.body.data.key.id || ''; } catch(e){}
@@ -388,7 +390,7 @@ try {
   huella = bytes.slice(0, 8).map(x => ('0' + (Number(x) & 255).toString(16)).slice(-2)).join('');
 } catch(e){ huella=''; }
 let texto='';
-if(tipo.indexOf('comprobante')>=0){ texto = '[El cliente envio un COMPROBANTE de pago. Datos leidos: ' + resumen + (huella ? ' Huella: ' + huella : '') + ']'; }
+if(tipo.indexOf('comprobante')>=0){ texto = '[El cliente envio un COMPROBANTE de pago. Datos leidos: ' + resumen + marca + (huella ? ' Huella: ' + huella : '') + ']'; }
 else if(tipo.indexOf('cuenta')>=0){ texto = '[El cliente envio una imagen con una CUENTA bancaria. Datos: ' + resumen + ']'; }
 else { texto = '[El cliente envio una imagen que no parece comprobante ni cuenta de banco]'; }
 // EL PIE DE FOTO es del cliente: muchos mandan la captura y escriben la cuenta destino en el pie de la
@@ -562,6 +564,12 @@ $connections = [ordered]@{
     )
   }
 }
+
+# La frase obligatoria en el voucher (29/12)
+$fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$txtImg = $nodes | Where-Object { $_.name -eq 'Texto de Imagen' }
+if(-not $txtImg.parameters.jsCode.Contains('__FRASE_VOUCHER__')){ throw 'Falta __FRASE_VOUCHER__ en Texto de Imagen' }
+$txtImg.parameters.jsCode = $txtImg.parameters.jsCode.Replace('__FRASE_VOUCHER__', $fraseJs)
 
 $wf = [ordered]@{
   name = 'Bot JK - Procesar Media'

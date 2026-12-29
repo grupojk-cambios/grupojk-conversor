@@ -75,7 +75,7 @@ console.log('=== 2) A LOS 10 MINUTOS: ¿AVISA AL GRUPO DE AVISOS? ===');
 {
   const r = correr('Decidir Aviso', ENTRADA, { todas: opCon(MARCA) });
   const t = (r[0] || { json: {} }).json.aviso || '';
-  chk(r.length === 1 && /NO CUADRA \(10 min sin corregir\)/.test(t), 'sigue sin arreglarlo: AVISA, diciendo hace cuanto', '-> ' + JSON.stringify(t.split('\n')[0]));
+  chk(r.length === 1 && /NO CUADRA \(30 min sin corregir\)/.test(t), 'sigue sin arreglarlo: AVISA, diciendo hace cuanto', '-> ' + JSON.stringify(t.split('\n')[0]));
   chk(/Ana Prueba \(\+593990000001\)/.test(t) && /Depósito: \$10/.test(t) && /Cuenta: \$15/.test(t) && /recordó al cliente/.test(t) && /NO se pasó a transferir/.test(t),
       'con el cliente, el deposito, la cuenta y que ya se le recordo', '-> ' + JSON.stringify(t));
   const v = correr('Decidir Aviso', ENTRADA, { todas: opCon(Object.assign({}, MARCA, { montos: [10, 5] })) });
@@ -102,12 +102,12 @@ console.log('=== 4) EL WORKFLOW ===');
   const c = vig.connections;
   const sig = (n, i) => ((c[n] && c[n].main && c[n].main[i || 0]) || []).map(x => _strip(x.node)).join(',');
   chk(sig('Cuando lo Llama el Bot') === 'Es Escalar?' && sig('Es Escalar?', 0) === 'Armar Aviso Transferir' && sig('Armar Aviso Transferir') === 'Avisar en Transferir'
-      && sig('Es Escalar?', 1) === 'Esperar 5 min', 'escalar -> aviso en transferir; si no -> vigilar');
-  chk(sig('Esperar 5 min') === 'Redis Leer Operacion' && sig('Redis Leer Operacion') === 'Decidir Recordatorio' && sig('Decidir Recordatorio') === 'Recordar al Cliente'
-      && sig('Recordar al Cliente') === 'Esperar 5 min mas' && sig('Esperar 5 min mas') === 'Redis Leer Operacion 2' && sig('Redis Leer Operacion 2') === 'Decidir Aviso'
-      && sig('Decidir Aviso') === 'Avisar al Grupo', 'vigilar: 5 min -> recordatorio -> 5 min mas -> aviso');
-  const w1 = nodoDe(vig, 'Esperar 5 min').parameters, w2 = nodoDe(vig, 'Esperar 5 min mas').parameters;
-  chk(w1.amount === 5 && w1.unit === 'minutes' && w2.amount === 5 && w2.unit === 'minutes', 'espera 5 y 5 minutos');
+      && sig('Es Escalar?', 1) === 'Es Frase?' && sig('Es Frase?', 1) === 'Esperar 10 min', 'escalar -> aviso en transferir; si no -> vigilar');
+  chk(sig('Esperar 10 min') === 'Redis Leer Operacion' && sig('Redis Leer Operacion') === 'Decidir Recordatorio' && sig('Decidir Recordatorio') === 'Recordar al Cliente'
+      && sig('Recordar al Cliente') === 'Esperar 20 min mas' && sig('Esperar 20 min mas') === 'Redis Leer Operacion 2' && sig('Redis Leer Operacion 2') === 'Decidir Aviso'
+      && sig('Decidir Aviso') === 'Avisar al Grupo', 'vigilar: 10 min -> recordatorio -> 20 min mas -> aviso');
+  const w1 = nodoDe(vig, 'Esperar 10 min').parameters, w2 = nodoDe(vig, 'Esperar 20 min mas').parameters;
+  chk(w1.amount === 10 && w1.unit === 'minutes' && w2.amount === 20 && w2.unit === 'minutes', 'espera 10 y 20 minutos');
   chk(/\$json\.modo === 'escalar'/.test(JSON.stringify(nodoDe(vig, 'Es Escalar?').parameters)), 'el IF mira el modo');
   const envios = vig.nodes.filter(n => /evolution|whatsapp|telegram|httpRequest/i.test(n.type)).map(n => n.name + ':' + n.parameters.remoteJid).sort();
   chk(JSON.stringify(envios) === JSON.stringify(['Avisar al Grupo:' + GRUPO_AVISOS, 'Avisar en Transferir:' + GRUPO_TRANSFERIR, 'Recordar al Cliente:={{ $json.jid }}']),

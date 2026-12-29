@@ -147,6 +147,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   quedó anotada el último día trabajado; si no hay ninguna o está en NO, pregunta. Si ya es la de hoy, solo la confirma. Prueba: `test_cuenta_ayer_y_cerrado.mjs`.
 - **Día cerrado y Carolina (29/12):** un día sin atención en `horario_jk.js` (no por la hora) el bot no le da la cuenta por privado ni su emoji la manda a VENTAS MAYOR, salvo la que Kelvin puso ese día. Regla SOLO en `cuenta_ventas_mayor.js` (`dichasHoyJK`, `sinCuentasCerradoJK`); la aplican
   "Respuesta Final" de `build_ia_atencion` y "Decidir Cuenta Verificada" de `build_operadoras`. Los demás clientes reciben la cuenta igual. Prueba: `test_cuenta_ayer_y_cerrado.mjs`.
+- **La frase obligatoria en el voucher (detal, bancos de Ecuador, 29/12):** "Contactanos al 0961230380" (se acepta "Contactame"). Papel de depósito en efectivo sin la frase = el pedido se FRENA (`falta_frase` en "Revisar Operacion") hasta que mande la foto
+  escrita; a los 15 min avisa en "Notificaciones Clientes" (modo `frase` de `build_vigilar_monto`). Transferencia por la app sin la frase = pasa con un aviso, más fuerte si reincide. Papel que no se lee = pasa con una nota en el grupo. Todo vive SOLO en
+  `frase_voucher_jk.js`; si cambia, se despliegan `build_media`, `build_ia_atencion`, `build_vigilar_monto`, `build_operacion_publicar` y `build_liberar_noche`. Prueba: `test_frase_voucher.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
   si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

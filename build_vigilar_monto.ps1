@@ -13,6 +13,9 @@
 #  modo 'escalar' (el cliente dijo que esta bien asi): deja un aviso en el grupo de TRANSFERIR
 #    para que lo revise un asesor (NO se transfiere).
 #
+#  modo 'frase' (29/12): el papel del deposito vino sin la frase obligatoria (frase_voucher_jk.js) y el pedido
+#    esta frenado. A los 15 min, si no mando la foto con la frase, AVISA al grupo de avisos. Al cliente no le escribe.
+#
 #  "Arreglado" = la operacion del cliente (op:<chat> en Redis) ya no tiene la marca "no cuadra" del
 #  MISMO momento (se proceso, lo corrigio o vencio), o ya paso a un asesor ('escalado').
 #
@@ -24,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 
 $MINUTOS_RECORDAR = 10                           # cuanto espera antes de recordarle al cliente
 $MINUTOS_AVISAR = 20                             # y despues cuanto mas, antes de avisar al grupo (total 30 min)
+$MINUTOS_FRASE = 15                              # la frase del voucher: cuanto espera antes de avisar al grupo
 $GRUPO_AVISOS = '120363413942097019@g.us'        # grupo "Notificaciones Clientes"
 $GRUPO_OPERACIONES = '593961230380-1601657528@g.us'   # grupo de TRANSFERIR
 
@@ -112,6 +116,27 @@ return [{ json: { aviso } }];
 '@
 $decidirAvisoCode = $decidirAvisoCode.Replace('__COMUN__', $comunJs).Replace('__MINUTOS__', [string]($MINUTOS_RECORDAR + $MINUTOS_AVISAR))
 
+# ===================== CODIGO: DECIDIR AVISO DE LA FRASE (a los 15 minutos) =====================
+$decidirFraseCode = @'
+// Si el pedido SIGUE frenado porque el papel del deposito no trae la frase, se avisa al grupo de avisos.
+__COMUN__
+let op = {};
+try {
+  const raw = $('Redis Leer Operacion 3').first().json.operacion;
+  if (raw) op = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+} catch(e){ op = {}; }
+const ff = (op && typeof op === 'object') ? op.faltaFrase : null;
+if (!ff || !ent.token || Number(ff.ts) !== Number(ent.token)) return [];
+const numero = String(ent.numero || String(ent.jid || '').split('@')[0]);
+const aviso = '⚠️ VOUCHER SIN LA FRASE (__MINUTOS__ min esperando)\n\n'
+  + 'Cliente: ' + (ent.nombre || 'Cliente') + (/^[0-9]{8,}$/.test(numero) ? ' (+' + numero + ')' : '') + '\n'
+  + 'Depósito: ' + (typeof ent.deposito === 'number' ? montoTexto(ent.deposito, ent.moneda || 'USD') : 'no se leyó el monto') + '\n\n'
+  + 'El pedido está frenado: ya se le pidió que escriba la frase en el papel y mande la foto de nuevo. '
+  + 'Si la manda, pasa solo. Si quieres pasarlo sin la frase, pásalo tú a transferir.';
+return [{ json: { aviso } }];
+'@
+$decidirFraseCode = $decidirFraseCode.Replace('__COMUN__', $comunJs).Replace('__MINUTOS__', [string]$MINUTOS_FRASE)
+
 $nota = @"
 ## Avisar depósito que no cuadra
 
@@ -121,6 +146,8 @@ Cuando el depósito del cliente **no cuadra** con la suma de sus cuentas, el bot
 
 **Escalar** (el cliente dice que está bien así): deja un aviso en el grupo de **transferir** para que lo revise un asesor.
 
+**Frase** (29/12): el papel del depósito vino sin la frase obligatoria y el pedido está frenado. A los **$MINUTOS_FRASE min**, si sigue sin mandarla, avisa al **grupo de avisos**.
+
 Lo llama el bot (nodo *Vigilar Monto*).
 "@
 
@@ -129,8 +156,8 @@ $espera2 = 'Esperar ' + $MINUTOS_AVISAR + ' min mas'
 
 $nodes = @(
   [ordered]@{
-    parameters = @{ content = $nota; height = 340; width = 520; color = 4 }
-    id = 'b7c8d9e0-1000-4f00-9b00-vigilarnota00'; name = 'Nota'; type = 'n8n-nodes-base.stickyNote'; typeVersion = 1; position = @(-40,-160)
+    parameters = @{ content = $nota; height = 400; width = 520; color = 4 }
+    id = 'b7c8d9e0-1000-4f00-9b00-vigilarnota00'; name = 'Nota'; type = 'n8n-nodes-base.stickyNote'; typeVersion = 1; position = @(-40,-300)
   },
   [ordered]@{
     parameters = @{ inputSource = 'passthrough' }
@@ -194,12 +221,39 @@ $nodes = @(
   }
 )
 
+$nodes += [ordered]@{
+  parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ `$json.modo === 'frase' }}"; value2 = '={{true}}' } ) } }
+  id = 'b7c8d9e0-1013-4f00-9b00-vigilarfrase1'; name = 'Es Frase?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(176,620)
+}
+$esperaF = 'Esperar ' + $MINUTOS_FRASE + ' min la Frase'
+$nodes += [ordered]@{
+  parameters = @{ resume = 'timeInterval'; amount = $MINUTOS_FRASE; unit = 'minutes' }
+  id = 'b7c8d9e0-1014-4f00-9b00-vigilarfrase2'; name = $esperaF; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(400,780)
+  webhookId = 'b7c8d9e0-1114-4f00-9b00-vigilarhook03'
+}
+$nodes += [ordered]@{
+  parameters = @{ operation = 'get'; key = "={{ 'op:' + `$('Cuando lo Llama el Bot').first().json.jid }}"; propertyName = 'operacion'; keyType = 'string'; options = @{} }
+  id = 'b7c8d9e0-1015-4f00-9b00-vigilarfrase3'; name = 'Redis Leer Operacion 3'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(624,780)
+  onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+}
+$nodes += [ordered]@{
+  parameters = @{ jsCode = $decidirFraseCode }
+  id = 'b7c8d9e0-1016-4f00-9b00-vigilarfrase4'; name = 'Decidir Aviso Frase'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(848,780)
+}
+
 $connections = [ordered]@{
   'Cuando lo Llama el Bot' = @{ main = @( ,@( @{ node='Es Escalar?'; type='main'; index=0 } ) ) }
   'Es Escalar?'            = @{ main = (
       @( ,@( @{ node='Armar Aviso Transferir'; type='main'; index=0 } ) ) +
+      @( ,@( @{ node='Es Frase?'; type='main'; index=0 } ) )
+    ) }
+  'Es Frase?'              = @{ main = (
+      @( ,@( @{ node=$esperaF; type='main'; index=0 } ) ) +
       @( ,@( @{ node=$espera1; type='main'; index=0 } ) )
     ) }
+  $esperaF                 = @{ main = @( ,@( @{ node='Redis Leer Operacion 3'; type='main'; index=0 } ) ) }
+  'Redis Leer Operacion 3' = @{ main = @( ,@( @{ node='Decidir Aviso Frase'; type='main'; index=0 } ) ) }
+  'Decidir Aviso Frase'    = @{ main = @( ,@( @{ node='Avisar al Grupo'; type='main'; index=0 } ) ) }
   'Armar Aviso Transferir' = @{ main = @( ,@( @{ node='Avisar en Transferir'; type='main'; index=0 } ) ) }
   $espera1                 = @{ main = @( ,@( @{ node='Redis Leer Operacion'; type='main'; index=0 } ) ) }
   'Redis Leer Operacion'   = @{ main = @( ,@( @{ node='Decidir Recordatorio'; type='main'; index=0 } ) ) }

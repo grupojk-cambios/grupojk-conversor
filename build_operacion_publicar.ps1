@@ -1435,13 +1435,17 @@ $connections['Leer Grupos de Pais'] = [ordered]@{ main = @( ,@( [ordered]@{ node
 # Nodo nuevo (28/12): una foto por cada deposito. Redis Leer ID Imagen -> Separar Fotos -> Re-descargar Imagen
 $nodes += [ordered]@{
   parameters = [ordered]@{ jsCode = @'
+__FRASE_VOUCHER__
 // Una foto por cada deposito del cliente (28/12: mando $70 y $60 para una cuenta de $130 y al grupo solo paso la primera).
 // "Revisar Operacion" ya saco las repetidas y las otras pantallas del mismo pago.
 // Si no vienen los depositos, va la ultima imagen del chat, como siempre.
 const ap = $('Cuando lo Llama el Bot').first().json || {};
-const ids = [ap.idImagen].concat(((ap.registro || {}).capturas || []).map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i);
+const capsF = (ap.registro || {}).capturas || [];
+const ids = [ap.idImagen].concat(capsF.map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i);
+// El papel que no se leyo bien va con una nota (frase_voucher_jk.js, 29/12)
+const revisar = id => capsF.some(c => c && c.id === id && notaGrupoJK(c)) ? '\n' + NOTA_GRUPO_FRASE_JK : '';
 if (!ids.length) ids.push(($input.first().json || {}).imgKeyId || '');
-return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + ap.nombreMostrar + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') }, pairedItem: { item: 0 } }));
+return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + ap.nombreMostrar + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') + revisar(idFoto) }, pairedItem: { item: 0 } }));
 '@ }
   id = 'pub22000-0050-4a00-9a00-pubsepfotos1'
   name = 'Separar Fotos'
@@ -1454,6 +1458,10 @@ return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + ap.nombreM
 $mpi = & $nodoDe 'Marcar Publicacion Imagen'
 if(($mpi.parameters.value.Split(@($fin), [StringSplitOptions]::None).Count - 1) -ne 1){ throw 'Marcar Publicacion Imagen cambio: revisar' }
 $mpi.parameters.value = $mpi.parameters.value.Replace($fin, 'json.idImagen, idFoto: ($("Separar Fotos").all()[$itemIndex] || { json: {} }).json.idFoto || "" }) }}')
+$fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$sepFotos = & $nodoDe 'Separar Fotos'
+$sepFotos.parameters.jsCode = $sepFotos.parameters.jsCode.Replace('__FRASE_VOUCHER__', $fraseJs)
+if(-not $sepFotos.parameters.jsCode.Contains('const NOTA_GRUPO_FRASE_JK')){ throw 'No quedo la frase del voucher en Separar Fotos' }
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
 $nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos)."

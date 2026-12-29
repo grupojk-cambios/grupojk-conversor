@@ -58,6 +58,7 @@ $agruparCode = @'
 // Las operaciones que llegaron fuera de horario (estado 'en_espera'), una por deposito: las cuentas
 // de un mismo deposito comparten id_msg_captura. Se publican en el orden en que llegaron.
 // Si no hay ninguna, el workflow termina aqui sin hacer nada.
+__FRASE_VOUCHER__
 const PRUEBA = __FILAS_PRUEBA__;
 // DETAL A GRUPOS DE PAIS (17/12, Kelvin): la cuenta que de noche quedo para un grupo de pais (cuentas[0].grupoPais y su
 // texto textoPais, ver "Armar Filas Noche" del bot) se publica en ESE grupo. Si el grupo no aparece en grupos_mayor, va a
@@ -80,12 +81,15 @@ const ops = [], donde = {};
 for (const r of filas){
   const clave = r.id_msg_captura || ('fila-' + r.id);
   if (donde[clave] === undefined){
+    const caps = listaDe(r.capturas);
     const w = String(r.whatsapp || '');
     donde[clave] = ops.length;
     ops.push({ jid: w.indexOf('@') !== -1 ? w : w + '@s.whatsapp.net', nombre: r.nombre_cliente || 'Cliente',
                idImagen: r.id_msg_captura || '', filas: [],
                // Todas las fotos de sus depositos (28/12), la de id_msg_captura primero
-               fotos: [r.id_msg_captura].concat(listaDe(r.capturas).map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i) });
+               fotos: [r.id_msg_captura].concat(caps.map(c => c && c.id)).filter((x, i, a) => x && a.indexOf(x) === i),
+               // El papel que no se leyo bien va con una nota (frase_voucher_jk.js, 29/12)
+               revisar: caps.filter(c => c && notaGrupoJK(c)).map(c => c.id) });
   }
   const op = ops[donde[clave]];
   const c = listaDe(r.cuentas)[0] || {};
@@ -98,7 +102,8 @@ for (const r of filas){
 }
 return ops.map(o => ({ json: o }));
 '@
-$agruparCode = $agruparCode.Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
+$fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$agruparCode = $agruparCode.Replace('__FRASE_VOUCHER__', $fraseJs).Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
 
 # ===================== CODIGO: SEPARAR FOTOS =====================
 $separarFotosCode = @'
@@ -106,7 +111,7 @@ $separarFotosCode = @'
 // El bot ya saco las repetidas y las otras pantallas del mismo pago.
 const op = $('Una por Una').first().json;
 const ids = (op.fotos && op.fotos.length) ? op.fotos : [op.idImagen || ''];
-return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + op.nombre + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') }, pairedItem: { item: 0 } }));
+return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + op.nombre + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') + ((op.revisar || []).indexOf(idFoto) !== -1 ? '\n⚠️ Revisar la frase del voucher' : '') }, pairedItem: { item: 0 } }));
 '@
 
 # ===================== CODIGO: SEPARAR CUENTAS DE LA OPERACION =====================
