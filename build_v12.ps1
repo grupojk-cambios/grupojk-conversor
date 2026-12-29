@@ -1774,6 +1774,17 @@ if (esGrupo && !img && citado){
   }
 }
 
+// ===== CAROLINA (O KELVIN) LE PONE UN EMOJI A LA CUENTA QUE LE PASO EL BOT (28/12) =====
+// Solo en el privado de Carolina y solo sobre un mensaje del BOT (id 3EB0): "Grupos de Operadoras" mira si ese mensaje era una cuenta y la
+// pasa a VENTAS MAYOR (reglas en cuenta_ventas_mayor.js). Va ANTES del bloque de fromMe: el emoji de Kelvin ahi no pausa el bot. Quitar el
+// emoji tambien se pasa (vacio), para que anule el que se puso hace unos segundos.
+__CUENTA_VENTAS__
+if (!esGrupo && msg.reactionMessage && !loEscribioElBot && esCarolinaJK(jid, llave.remoteJidAlt)){
+  const idCV = String((msg.reactionMessage.key || {}).id || '');
+  if (idCV.indexOf('3EB0') === 0) return [{ json: { accionPausa: 'cuentaVentas', stanzaId: idCV, emoji: String(msg.reactionMessage.text || '').trim(),
+                                                    idReaccion: String(llave.id || ''), quien: llave.fromMe === true ? 'Kelvin' : 'Carolina', jid } }];
+}
+
 if (llave.fromMe === true){
   // En los grupos no hay nada que pausar: el bot no contesta en grupos.
   if (esGrupo) return [];
@@ -1967,6 +1978,9 @@ $soloEstosCode = $soloEstosCode.Replace('__HORAS_PAUSA_MANUAL__', [string]$HORAS
 $soloEstosCode = $soloEstosCode.Replace('__MINUTOS_ENTRE_AVISOS__', [string]$MINUTOS_ENTRE_AVISOS)
 $soloEstosCode = $soloEstosCode.Replace('__PALABRAS_AVISO__', $PALABRAS_AVISO_JS)
 $soloEstosCode = $soloEstosCode.Replace('__REGISTRO_NUEVOS__', $(if ($REGISTRO_ACTIVO) { 'true' } else { 'false' }))
+$cuentaVentasJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cuenta_ventas_mayor.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+if (-not $soloEstosCode.Contains('__CUENTA_VENTAS__')) { throw 'Falta __CUENTA_VENTAS__ en Solo Estos Numeros' }
+$soloEstosCode = $soloEstosCode.Replace('__CUENTA_VENTAS__', $cuentaVentasJs)
 $soloEstosCode = $soloEstosCode.Replace('__GRUPO_AVISOS_REG__', $GRUPO_AVISOS).Replace('__GRUPO_ORDENES__', $GRUPO_ORDENES)
 $soloEstosCode = $soloEstosCode.Replace('__APRENDER_AVISOS__', $(if ($APRENDER_ACTIVO) { 'true' } else { 'false' }))
 $esPreguntaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'avisos_es_pregunta.js'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n").TrimEnd()
@@ -3414,6 +3428,11 @@ if ($CUENTAS_ACTIVO) {
 $routerNodoEf = $nodes | Where-Object { $_.name -eq 'Router Pausa' }
 $routerNodoEf.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-efectivo'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'efectivo'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'efectivo' }
 while ($connections['Router Pausa'].main.Count -lt 11) { $connections['Router Pausa'].main += ,@() }
+$connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='main'; index=0 } )
+
+# Salida 12 del Router Pausa ('cuentaVentas', 28/12): emoji en el privado de Carolina sobre la cuenta que le paso el bot.
+$routerNodoEf.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-cuentaventas'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'cuentaVentas'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'cuentaVentas' }
+while ($connections['Router Pausa'].main.Count -lt 12) { $connections['Router Pausa'].main += ,@() }
 $connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='main'; index=0 } )
 
 # ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====

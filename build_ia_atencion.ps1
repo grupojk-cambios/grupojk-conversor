@@ -3864,6 +3864,40 @@ foreach($nom in @('Revisar Operacion', 'Armar Filas Noche')){
   if(-not $nd -or -not $nd.parameters.jsCode.Contains('const DESTINO_DETAL = (function(){')){ throw ('No quedo DESTINO_DETAL en ' + $nom) }
 }
 
+# ===================== LA CUENTA QUE CAROLINA VERIFICA PASA A VENTAS MAYOR (28/12, cuenta_ventas_mayor.js) =====================
+# Se anota en Redis (cuentaVentas:<id del mensaje>, 48 h) la cuenta que se le acaba de mandar a Carolina. Su emoji lo atiende "Grupos de
+# Operadoras". Van ANTES del aviso de Ecuador (mas arriba en el canvas): ese espera 1 minuto y ella puede reaccionar enseguida.
+$cuentaVentasJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cuenta_ventas_mayor.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = $cuentaVentasJs + @'
+
+const llaveCV = ((($('Cuando lo Llama el Bot').first().json.body || {}).data) || {}).key || {};
+if (!esCarolinaJK(llaveCV.remoteJid, llaveCV.remoteJidAlt)) return [];
+const cj = $('Code in JavaScript').first().json || {};
+const deHoy = new Set((Array.isArray(cj.cuentas) ? cj.cuentas : []).map(c => cualCuentaJK(c && c.Datos)).filter(Boolean));
+const textos = $('Separar Respuesta').all();
+const salen = [];
+$input.all().forEach((it, i) => {
+  const r = (it.json || {}).data || it.json || {};
+  const id = String((r.key || {}).id || ''), texto = String(((textos[i] || {}).json || {}).output || '').trim();
+  if (!id || !/^\*?\s*cuenta\s+autorizada\b/i.test(texto)) return;
+  const num = cualCuentaJK(texto);
+  // vale = la cuenta del MAYOR que toca hoy. La del detal, o una vieja que la IA repitio de memoria, se anota para poder decirselo.
+  const estado = !deHoy.has(num) ? 'otra' : cj.modo === 'mayor' ? 'vale' : 'detal';
+  salen.push({ json: { clave: 'cuentaVentas:' + id, valor: JSON.stringify({ texto, estado, dia: hoyEcJK(), num }) } });
+});
+return salen;
+'@ }
+  type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2560, -40); id = 'cv280000-0001-4a00-9c00-ctaventas001'; name = 'Cuenta para Verificar'; onError = 'continueRegularOutput'
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = 172800 }
+  type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2800, -40); id = 'cv280000-0002-4a00-9c00-ctaventas002'; name = 'Redis Guardar Cuenta Verificar'
+  onError = 'continueRegularOutput'; credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+}
+$connections['Enviar texto a WhatsApp'].main = @( ,@( [ordered]@{ node = 'Cuenta para Verificar'; type = 'main'; index = 0 }, [ordered]@{ node = 'Detectar Cuenta Ecuador'; type = 'main'; index = 0 } ) )
+$connections['Cuenta para Verificar'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Redis Guardar Cuenta Verificar'; type = 'main'; index = 0 } ) ) }
+
 $wf = [ordered]@{
   name = 'Bot JK - Atencion al Cliente e IA'
   nodes = $nodes

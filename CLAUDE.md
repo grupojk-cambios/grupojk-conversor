@@ -134,6 +134,8 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   tasa ("taza") o cuándo llega, se le contesta antes de confirmar, y "Listo, recibido!" solo sale con el pedido completo ("Revisar Operacion" y "Respuesta Final" de `build_ia_atencion`). Prueba: `test_espera_y_preguntas.mjs`.
 - **¿Cayó el depósito? (detal, 28/12):** la operadora reacciona a la FOTO del depósito en TRANSFERIR Y DEPO JK y el bot marca ese comprobante en el chat del cliente: cualquier emoji = ✅; solo la X = ❌ y un mensaje.
   Lo hace `build_operadoras` (20 s por si corrige el emoji); qué comprobante es cada foto (`idFoto` en `grupoMsg:<id>`, 48 h) lo anotan `build_operacion_publicar` y `build_liberar_noche`. Prueba: `test_deposito_cayo.mjs`.
+- **Cuenta verificada → VENTAS MAYOR (28/12):** Carolina pide la cuenta por privado y, si ella (o Kelvin ahí) le pone un emoji, esa misma cuenta sale a VENTAS MAYOR, una vez por cuenta y día; solo la X = no. Espera 20 s.
+  Reglas SOLO en `cuenta_ventas_mayor.js` (su teléfono va como huella: el repo es público); lo copian `build_ia_atencion`, `build_v12` y `build_operadoras`: si cambia, se despliegan los tres. Prueba: `test_cuenta_ventas.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
   si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

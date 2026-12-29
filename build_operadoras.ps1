@@ -19,6 +19,7 @@ Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo 
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
 - **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
 - **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.
+- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = no sale y se avisa. Espera 20 segundos por si corrige.
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
 
 Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
@@ -2071,6 +2072,130 @@ $nodes += @(
 $cadenaDep = @('Redis Leer Foto Deposito', 'Redis Leer Marca Deposito', 'Evaluar Marca Deposito', 'Redis Guardar Marca Deposito', 'Esperar 20s por si Corrige',
   'Redis Releer Marca Deposito', 'Marca Deposito Vigente', 'Marcar Comprobante del Cliente', 'Solo si No Cayo', 'Avisar Deposito No Cayo')
 for ($i = 0; $i -lt $cadenaDep.Count - 1; $i++) { $connections[$cadenaDep[$i]] = [ordered]@{ main = @( ,@( [ordered]@{ node = $cadenaDep[$i + 1]; type = 'main'; index = 0 } ) ) } }
+
+# ===== LA CUENTA QUE CAROLINA VERIFICA PASA A VENTAS MAYOR (28/12, Kelvin; reglas en cuenta_ventas_mayor.js) =====
+# La cuenta la anoto "Atencion al Cliente e IA" (cuentaVentas:<id del mensaje>). Espera 20 segundos por si corrige el emoji (vale el ultimo),
+# y la marca de enviada es un INCR: aunque lleguen dos emojis a la vez, al grupo sale una sola vez por cuenta y dia. El envio al grupo NO se
+# reintenta solo (saldria doble si WhatsApp tarda en contestar): si falla, se le dice y se libera la marca.
+$cuentaVentasJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cuenta_ventas_mayor.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$evalCvCode = $cuentaVentasJs + @'
+
+const base = $('Cuando lo Llama el Bot').first().json || {};
+const leer = (n, campo) => { try { const v = ($(n).first().json || {})[campo]; return v ? (typeof v === 'string' ? JSON.parse(v) : v) : null; } catch(e){ return null; } };
+const cta = leer('Redis Leer Cuenta Verificar', 'cuentaV');
+if (!cta || !cta.texto) return [];                          // el emoji fue a otro mensaje del bot
+const emoji = String(base.emoji || '').trim();
+const que = !emoji ? 'quito' : esXJK(emoji) ? 'no' : 'si';
+const antes = leer('Redis Leer Marca Cuenta', 'marcaV');
+if (que === 'no' && antes && antes.que === 'no') return [];   // la misma X otra vez: no se repite el aviso
+const marca = { que, id: String(base.idReaccion || '') + '-' + Date.now() };
+return [{ json: { clave: 'cuentaVentasMarca:' + base.stanzaId, marca: JSON.stringify(marca), id: marca.id, que, cta, jid: base.jid, quien: base.quien,
+                  claveEnviada: 'cuentaVentasEnviada:' + cta.dia + ':' + cta.num } }];
+'@
+$decidirCvCode = $cuentaVentasJs + @'
+
+// Pasaron 20 segundos: solo sigue el ULTIMO emoji.
+const e = $('Evaluar Cuenta Verificada').first().json;
+let m = null;
+try { const v = ($('Redis Releer Marca Cuenta').first().json || {}).marcaV; m = typeof v === 'string' ? JSON.parse(v) : v; } catch(x){ m = null; }
+if (!m || m.id !== e.id || e.que === 'quito') return [];
+let salio = false;
+try { salio = Number(($('Redis Leer Cuenta Enviada').first().json || {}).enviadaV || 0) > 0; } catch(x){}
+const di = (number, text) => [{ json: { pasar: false, number, text } }];
+if (e.que === 'no'){
+  return di('120363413942097019@g.us', salio
+    ? '⚠️ ' + e.quien + ' le puso ❌ a esta cuenta, pero ya había salido a VENTAS MAYOR. Si está mala, hay que borrarla allá:\n\n' + e.cta.texto
+    : '❌ ' + e.quien + ' marcó que esta cuenta no va. No la pasé a VENTAS MAYOR:\n\n' + e.cta.texto);
+}
+if (salio) return [];
+if (e.cta.dia !== hoyEcJK()) return di(e.jid, 'Esa cuenta es de otro día, no la pasé a VENTAS MAYOR. Pídeme la de hoy 🙏');
+if (e.cta.estado === 'detal') return di(e.jid, 'Esa es la cuenta del detal, no la pasé a VENTAS MAYOR. Escribe *modo mayor* y pídeme la cuenta otra vez 🙏');
+if (e.cta.estado !== 'vale') return di(e.jid, 'Esa no es la cuenta que toca hoy, no la pasé a VENTAS MAYOR. Pídemela otra vez 🙏');
+return [{ json: { pasar: true, claveEnviada: e.claveEnviada } }];
+'@
+$primeraCvCode = @'
+// INCR devuelve { "<clave>": <valor> }: solo la PRIMERA vez se manda. Si Redis fallo, no se manda y se le dice.
+const e = $('Evaluar Cuenta Verificada').first().json;
+const veces = Number(($input.first().json || {})[e.claveEnviada]);
+if (veces > 1) return [];
+return [{ json: { listo: veces === 1, number: '120363291497664389@g.us', text: e.cta.texto } }];
+'@
+$revisarCvCode = @'
+const e = $('Evaluar Cuenta Verificada').first().json, r = ($input.first() || {}).json || {};
+const ok = !r.error && !!((r.key || (r.data || {}).key || {}).id);
+return [{ json: { ok, claveEnviada: e.claveEnviada, number: e.jid, text: ok ? 'Listo, ya la pasé ✅'
+  : '⚠️ No pude confirmar que la cuenta salió a VENTAS MAYOR. Mira en el grupo: si no está, ponle otro emoji y lo intento de nuevo.' } }];
+'@
+$cvGet = { param($id, $nombre, $clave, $prop, [int]$x) [ordered]@{
+  parameters = [ordered]@{ operation = 'get'; key = $clave; propertyName = $prop; keyType = 'string'; options = @{} }
+  id = $id; name = $nombre; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @($x, -2420); onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep } }
+$cvCode = { param($id, $nombre, $js, [int]$x) [ordered]@{ parameters = [ordered]@{ jsCode = $js }; id = $id; name = $nombre; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @($x, -2420) } }
+$cvSi = { param($id, $nombre, $valor, [int]$x) [ordered]@{ parameters = [ordered]@{ conditions = [ordered]@{ boolean = @( ,[ordered]@{ value1 = $valor; value2 = $true } ) } }
+  id = $id; name = $nombre; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @($x, -2420) } }
+$textoCv = '={{ JSON.stringify({ number: $json.number, text: $json.text }) }}'
+$nodes += @(
+  (& $cvGet 'cv280000-0011-4a00-9c00-ctaventas011' 'Redis Leer Cuenta Verificar' "={{ 'cuentaVentas:' + `$json.stanzaId }}" 'cuentaV' -1060),
+  (& $cvGet 'cv280000-0012-4a00-9c00-ctaventas012' 'Redis Leer Marca Cuenta' "={{ 'cuentaVentasMarca:' + `$('Cuando lo Llama el Bot').first().json.stanzaId }}" 'marcaV' -820),
+  (& $cvCode 'cv280000-0013-4a00-9c00-ctaventas013' 'Evaluar Cuenta Verificada' $evalCvCode -580),
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.marca }}'; keyType = 'string'; expire = $true; ttl = 172800 }
+    id = 'cv280000-0014-4a00-9c00-ctaventas014'; name = 'Redis Guardar Marca Cuenta'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(-340, -2420)
+    onError = 'continueRegularOutput'; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = [ordered]@{ amount = 20; unit = 'seconds' }
+    id = 'cv280000-0015-4a00-9c00-ctaventas015'; name = 'Esperar 20s la Cuenta'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(-100, -2420)
+    webhookId = 'cv280000-0015-4a00-9c00-ctaventas015'
+  },
+  (& $cvGet 'cv280000-0016-4a00-9c00-ctaventas016' 'Redis Releer Marca Cuenta' "={{ `$('Evaluar Cuenta Verificada').first().json.clave }}" 'marcaV' 140),
+  (& $cvGet 'cv280000-0017-4a00-9c00-ctaventas017' 'Redis Leer Cuenta Enviada' "={{ `$('Evaluar Cuenta Verificada').first().json.claveEnviada }}" 'enviadaV' 380),
+  (& $cvCode 'cv280000-0018-4a00-9c00-ctaventas018' 'Decidir Cuenta Verificada' $decidirCvCode 620),
+  (& $cvSi 'cv280000-0019-4a00-9c00-ctaventas019' '¿Pasar la Cuenta?' '={{ $json.pasar === true }}' 860),
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'incr'; key = '={{ $json.claveEnviada }}'; expire = $true; ttl = 172800 }
+    id = 'cv280000-0020-4a00-9c00-ctaventas020'; name = 'Redis Marcar Cuenta Enviada'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1100, -2420)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep
+  },
+  (& $cvCode 'cv280000-0021-4a00-9c00-ctaventas021' 'Solo la Primera Vez' $primeraCvCode 1340),
+  (& $cvSi 'cv280000-0022-4a00-9c00-ctaventas022' '¿Redis la Marcó?' '={{ $json.listo === true }}' 1580),
+  [ordered]@{
+    parameters = (& $evoDep 'sendText' $textoCv)
+    id = 'cv280000-0023-4a00-9c00-ctaventas023'; name = 'Pasar Cuenta a VENTAS MAYOR'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1820, -2420)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credEvoDep
+  },
+  (& $cvCode 'cv280000-0024-4a00-9c00-ctaventas024' 'Revisar Envio de la Cuenta' $revisarCvCode 2060),
+  (& $cvSi 'cv280000-0025-4a00-9c00-ctaventas025' '¿Salió la Cuenta?' '={{ $json.ok === true }}' 2300),
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'delete'; key = '={{ $json.claveEnviada }}' }
+    id = 'cv280000-0026-4a00-9c00-ctaventas026'; name = 'Redis Liberar Cuenta'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2540, -2260)
+    onError = 'continueRegularOutput'; credentials = $credRedisDep
+  },
+  [ordered]@{
+    parameters = (& $evoDep 'sendText' "={{ JSON.stringify({ number: `$('Revisar Envio de la Cuenta').first().json.number, text: `$('Revisar Envio de la Cuenta').first().json.text }) }}")
+    id = 'cv280000-0027-4a00-9c00-ctaventas027'; name = 'Contestar a Quien Verifico'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2780, -2420)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $credEvoDep
+  },
+  [ordered]@{
+    parameters = (& $evoDep 'sendText' $textoCv)
+    id = 'cv280000-0028-4a00-9c00-ctaventas028'; name = 'Decir que No Paso'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1100, -2260)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $credEvoDep
+  }
+)
+$cadenaCv = @('Redis Leer Cuenta Verificar', 'Redis Leer Marca Cuenta', 'Evaluar Cuenta Verificada', 'Redis Guardar Marca Cuenta', 'Esperar 20s la Cuenta', 'Redis Releer Marca Cuenta',
+  'Redis Leer Cuenta Enviada', 'Decidir Cuenta Verificada', '¿Pasar la Cuenta?', 'Redis Marcar Cuenta Enviada', 'Solo la Primera Vez', '¿Redis la Marcó?', 'Pasar Cuenta a VENTAS MAYOR', 'Revisar Envio de la Cuenta', '¿Salió la Cuenta?', 'Contestar a Quien Verifico')
+$alternaCv = @{ '¿Pasar la Cuenta?' = 'Decir que No Paso'; '¿Redis la Marcó?' = 'Revisar Envio de la Cuenta'; '¿Salió la Cuenta?' = 'Redis Liberar Cuenta' }
+for ($i = 0; $i -lt $cadenaCv.Count - 1; $i++) {
+  $ramas = @( ,@( [ordered]@{ node = $cadenaCv[$i + 1]; type = 'main'; index = 0 } ) )
+  if ($alternaCv.ContainsKey($cadenaCv[$i])) { $ramas += ,@( [ordered]@{ node = $alternaCv[$cadenaCv[$i]]; type = 'main'; index = 0 } ) }
+  $connections[$cadenaCv[$i]] = [ordered]@{ main = $ramas }
+}
+$connections['Redis Liberar Cuenta'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Contestar a Quien Verifico'; type = 'main'; index = 0 } ) ) }
+# Salida 4 del Router ('cuentaVentas')
+$routerOp = $nodes | Where-Object { $_.name -eq 'Router Operadoras' }
+$routerOp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ options = [ordered]@{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+  conditions = @( ,[ordered]@{ id = 'op-cuentaventas'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'cuentaVentas'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'cuentaVentas' }
+if ($connections['Router Operadoras'].main.Count -ne 4) { throw 'El Router Operadoras no tiene 4 salidas: revisar antes de agregar cuentaVentas.' }
+$connections['Router Operadoras'].main += ,@( [ordered]@{ node = 'Redis Leer Cuenta Verificar'; type = 'main'; index = 0 } )
 
 $wf = [ordered]@{
   name = 'Bot JK - Grupos de Operadoras'

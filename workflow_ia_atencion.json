@@ -879,6 +879,45 @@
                                    ],
                       "id":  "e7f8a9b0-0004-4c00-8c00-respfinal001",
                       "name":  "Respuesta Final"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== LA CUENTA QUE CAROLINA VERIFICA PASA A VENTAS MAYOR (Kelvin, 28/12) =====\n// Carolina le pide la cuenta al bot por su privado. Cuando ella (o Kelvin, ahi mismo) le pone un emoji a ESE mensaje, el bot manda esa\n// misma cuenta al grupo VENTAS MAYOR. Cualquier emoji = si; solo la X = no. UNICO sitio de estas reglas: lo copian build_ia_atencion\n// (anota la cuenta que paso), build_v12 (deja pasar el emoji) y build_operadoras (decide y manda). Prueba: test_cuenta_ventas.mjs.\n// El repositorio es publico: el telefono de Carolina no va escrito, solo su huella (se saca con huellaJK del numero en digitos).\nconst huellaJK = s =\u003e {\n  let a = 0xdeadbeef ^ 7, b = 0x41c6ce57 ^ 7;\n  for (const ch of String(s || \u0027\u0027)){ const c = ch.charCodeAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }\n  a = Math.imul(a ^ (a \u003e\u003e\u003e 16), 2246822507) ^ Math.imul(b ^ (b \u003e\u003e\u003e 13), 3266489909);\n  b = Math.imul(b ^ (b \u003e\u003e\u003e 16), 2246822507) ^ Math.imul(a ^ (a \u003e\u003e\u003e 13), 3266489909);\n  return (4294967296 * (2097151 \u0026 b) + (a \u003e\u003e\u003e 0)).toString(36);\n};\nconst HUELLA_CAROLINA = \u0027j7ydoxb7t9\u0027;\nconst esCarolinaJK = (...jids) =\u003e jids.some(j =\u003e /^\\d+@s\\.whatsapp\\.net$/.test(String(j || \u0027\u0027)) \u0026\u0026 huellaJK(String(j).replace(/\\D/g, \u0027\u0027)) === HUELLA_CAROLINA);\nconst hoyEcJK = () =\u003e new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);\nconst esXJK = e =\u003e /[❌✖❎🚫⛔]/u.test(String(e || \u0027\u0027));\n// Que cuenta es: su primer numero largo (aunque venga con espacios o guiones) o, si no tiene (Zelle), el correo. El primero y no cualquiera:\n// la cedula y el telefono de contacto se repiten de una cuenta a otra.\nconst cualCuentaJK = t =\u003e (String(t || \u0027\u0027).replace(/([0-9])[ .\\-](?=[0-9])/g, \u0027$1\u0027).match(/[0-9]{8,}/) || String(t || \u0027\u0027).toLowerCase().match(/[\\w.+-]+@[\\w.-]+\\w/) || [\u0027\u0027])[0];\r\nconst llaveCV = ((($(\u0027Cuando lo Llama el Bot\u0027).first().json.body || {}).data) || {}).key || {};\r\nif (!esCarolinaJK(llaveCV.remoteJid, llaveCV.remoteJidAlt)) return [];\r\nconst cj = $(\u0027Code in JavaScript\u0027).first().json || {};\r\nconst deHoy = new Set((Array.isArray(cj.cuentas) ? cj.cuentas : []).map(c =\u003e cualCuentaJK(c \u0026\u0026 c.Datos)).filter(Boolean));\r\nconst textos = $(\u0027Separar Respuesta\u0027).all();\r\nconst salen = [];\r\n$input.all().forEach((it, i) =\u003e {\r\n  const r = (it.json || {}).data || it.json || {};\r\n  const id = String((r.key || {}).id || \u0027\u0027), texto = String(((textos[i] || {}).json || {}).output || \u0027\u0027).trim();\r\n  if (!id || !/^\\*?\\s*cuenta\\s+autorizada\\b/i.test(texto)) return;\r\n  const num = cualCuentaJK(texto);\r\n  // vale = la cuenta del MAYOR que toca hoy. La del detal, o una vieja que la IA repitio de memoria, se anota para poder decirselo.\r\n  const estado = !deHoy.has(num) ? \u0027otra\u0027 : cj.modo === \u0027mayor\u0027 ? \u0027vale\u0027 : \u0027detal\u0027;\r\n  salen.push({ json: { clave: \u0027cuentaVentas:\u0027 + id, valor: JSON.stringify({ texto, estado, dia: hoyEcJK(), num }) } });\r\n});\r\nreturn salen;"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2560,
+                                       -40
+                                   ],
+                      "id":  "cv280000-0001-4a00-9c00-ctaventas001",
+                      "name":  "Cuenta para Verificar",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "set",
+                                         "key":  "={{ $json.clave }}",
+                                         "value":  "={{ $json.valor }}",
+                                         "keyType":  "string",
+                                         "expire":  true,
+                                         "ttl":  172800
+                                     },
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2800,
+                                       -40
+                                   ],
+                      "id":  "cv280000-0002-4a00-9c00-ctaventas002",
+                      "name":  "Redis Guardar Cuenta Verificar",
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
                   }
               ],
     "connections":  {
@@ -1245,6 +1284,11 @@
                                                         "main":  [
                                                                      [
                                                                          {
+                                                                             "node":  "Cuenta para Verificar",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         },
+                                                                         {
                                                                              "node":  "Detectar Cuenta Ecuador",
                                                                              "type":  "main",
                                                                              "index":  0
@@ -1295,7 +1339,18 @@
                                                                      }
                                                                  ]
                                                              ]
-                                                }
+                                                },
+                        "Cuenta para Verificar":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Redis Guardar Cuenta Verificar",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  }
                     },
     "settings":  {
                      "executionOrder":  "v1",
