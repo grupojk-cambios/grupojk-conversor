@@ -2131,6 +2131,7 @@ return [{ json: Object.assign({}, base, {
   enEspera,
   abierto: hor.abierto,
   cuandoAbre: hor.cuandoAbre,
+  noLabora: hor.noLabora,
   horarioTexto,
   horarioAtencion,
   accion,
@@ -3800,6 +3801,7 @@ $nodes += [ordered]@{
 $nodes += [ordered]@{
   parameters = [ordered]@{ jsCode = $precioJs + @'
 
+__CUENTA_VENTAS__
 // Lo que de verdad se le contesta al cliente.
 const j = $input.first().json || {};
 const { intermediateSteps, recalcular, ...resto } = j;
@@ -3821,6 +3823,15 @@ if (ro.siDiceRecibido && lineas.some(confirma)){
 }
 // Pregunto algo junto con el deposito: la confirmacion no puede faltar.
 else if (ro.preguntaCliente && ro.fraseNota && texto.indexOf(ro.fraseNota.slice(0, 12)) === -1) texto = (texto ? texto + '\n' : '') + ro.fraseNota;
+// Dia cerrado (29/12): a Carolina no se le pasa cuenta, salvo la que Kelvin puso hoy (cuenta_ventas_mayor.js). A los demas, igual que siempre.
+try {
+  const llaveC = ((($('Cuando lo Llama el Bot').first().json.body || {}).data) || {}).key || {};
+  if (ro.noLabora && esCarolinaJK(llaveC.remoteJid, llaveC.remoteJidAlt)){
+    let monC = null;
+    try { monC = $('Redis Leer Monedas').first().json.monedas; } catch(e){}
+    texto = sinCuentasCerradoJK(texto, monC, $('Code in JavaScript').first().json.cuentas, ro.cuandoAbre, t => traePrecio(t, false));
+  }
+} catch(e){}
 return [{ json: texto === String(res.output || '') ? res : Object.assign({}, res, { output: texto }) }];
 '@ }
   type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2780, 700); id = 'e7f8a9b0-0004-4c00-8c00-respfinal001'; name = 'Respuesta Final'
@@ -3901,6 +3912,9 @@ foreach($nom in @('Revisar Operacion', 'Armar Filas Noche')){
 # Se anota en Redis (cuentaVentas:<id del mensaje>, 48 h) la cuenta que se le acaba de mandar a Carolina. Su emoji lo atiende "Grupos de
 # Operadoras". Van ANTES del aviso de Ecuador (mas arriba en el canvas): ese espera 1 minuto y ella puede reaccionar enseguida.
 $cuentaVentasJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cuenta_ventas_mayor.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$respFinal = $nodes | Where-Object { $_.name -eq 'Respuesta Final' }
+if(-not $respFinal.parameters.jsCode.Contains('__CUENTA_VENTAS__')){ throw 'Falta __CUENTA_VENTAS__ en Respuesta Final' }
+$respFinal.parameters.jsCode = $respFinal.parameters.jsCode.Replace('__CUENTA_VENTAS__', $cuentaVentasJs)
 $nodes += [ordered]@{
   parameters = [ordered]@{ jsCode = $cuentaVentasJs + @'
 

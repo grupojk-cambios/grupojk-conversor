@@ -143,6 +143,10 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   `build_avisos_cuentas`, `build_operadoras` y `build_poner_cuenta_hoy` (y `build_v12` si cambia cómo se entiende). Viernes a domingo, por privado solo Guayaquil o Pichincha. Prueba: `test_cuenta_ventas.mjs`.
 - **Un día cerrado no gasta turno de cuenta (29/12):** "la de ayer" es la del último día trabajado. La regla vive SOLO en `cierres_jk.js` (va dentro del bloque "CUENTAS con ROTACION DIARIA"); su lista la escribe sola `scripts/anotar_cierres.mjs` al construir,
   desde `horario_jk.js`: no editarla ni borrar los cierres pasados. Si cambia, se despliegan los 5 que copian el bloque. Prueba: `test_cuentas_dias_cerrados.mjs`.
+- **"Usemos la cuenta de ayer" en el grupo de órdenes (29/12):** se entiende en `pideAyerOrdenesJK` (`cuenta_hoy_jk.js`; "pásame la de ayer" no: eso es pedir verla) y la pone "Armar Respuesta" de `build_avisos_cuentas`, igual que "hoy pasa la...". Solo usa la que
+  quedó anotada el último día trabajado; si no hay ninguna o está en NO, pregunta. Si ya es la de hoy, solo la confirma. Prueba: `test_cuenta_ayer_y_cerrado.mjs`.
+- **Día cerrado y Carolina (29/12):** un día sin atención en `horario_jk.js` (no por la hora) el bot no le da la cuenta por privado ni su emoji la manda a VENTAS MAYOR, salvo la que Kelvin puso ese día. Regla SOLO en `cuenta_ventas_mayor.js` (`dichasHoyJK`, `sinCuentasCerradoJK`); la aplican
+  "Respuesta Final" de `build_ia_atencion` y "Decidir Cuenta Verificada" de `build_operadoras`. Los demás clientes reciben la cuenta igual. Prueba: `test_cuenta_ayer_y_cerrado.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
   si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

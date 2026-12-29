@@ -19,7 +19,7 @@ Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo 
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
 - **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
 - **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.
-- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna.
+- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna. Un día CERRADO no sale ni se cambia ninguna, y se lo dice, salvo la que Kelvin puso ese día con "hoy pasa la...".
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
 
 Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
@@ -2113,7 +2113,8 @@ if(([regex]::Matches($bloqueCv, [regex]::Escape($eligeCv))).Count -ne 1 -or $blo
 $bloqueCv = $bloqueCv.Replace($eligeCv, $eligeCv + ' gruposHoy[k] = { lista: arr, idx };')
 $siguienteJs = (Leer-JsCv 'disponibilidad_jk.js') + "`n" + (Leer-JsCv 'cuenta_hoy_jk.js') + "`n" + (Leer-JsCv 'turno_cuentas_jk.js') + "`n" + (Leer-JsCv 'cuenta_siguiente_jk.js').Replace("`n__PARSE_CSV__", "`n" + (Cortar-Cv 'function parseCSV(text){' "`n}`n" 3)).Replace("`n__BLOQUE_CUENTAS__", "`n" + $bloqueCv)
 if($siguienteJs -match '(?m)^__[A-Z_]+__'){ throw 'Quedo un marcador sin reemplazar en la cuenta siguiente.' }
-$decidirCvCode = $cuentaVentasJs + "`n" + $siguienteJs + @'
+. (Join-Path $PSScriptRoot 'horario_jk.ps1')
+$decidirCvCode = $cuentaVentasJs + "`n" + $horarioJs + "`n" + $siguienteJs + @'
 
 // Pasaron 20 segundos: solo sigue el ULTIMO emoji.
 const e = $('Evaluar Cuenta Verificada').first().json;
@@ -2135,6 +2136,10 @@ try { mon = $('Redis Leer Monedas').first().json || {}; } catch(x){}
 const h = cuentasDelMayorJK(csv, mon.error ? null : mon.monedas, turno), sePuede = h.ok && !mon.error;
 const es = c => !!c && cualCuentaJK(c.Datos) === e.cta.num;
 const vigente = h.ecuador ? 'La de hoy es ' + nombreCuentaJK(h.ecuador) + '. Si la necesitas, pídemela 🙏' : 'Ahorita no hay cuenta de Ecuador del mayor para hoy en la hoja.';
+// Dia cerrado (29/12, cuenta_ventas_mayor.js): ni sale ni se cambia, salvo la que Kelvin puso hoy. Kelvin, en ese chat, si puede escribir cual va.
+const horCv = horarioDe(Date.now());
+if (horCv.noLabora && !(e.que === 'pide' && e.quien === 'Kelvin') && !(h.ecuador && dichasHoyJK(mon.error ? null : mon.monedas, [h.ecuador]).length))
+  return di([e.jid, diceCerradoJK(horCv.cuandoAbre, e.que === 'si' ? 'no pasé esa cuenta a VENTAS MAYOR' : 'no cambié la cuenta')]);
 if (e.que === 'pide'){
   if (!sePuede) return di([e.jid, 'No pude cambiar la cuenta. Escríbemelo otra vez en un minuto 🙏']);
   const c = cuentaPedidaJK(csv, mon.monedas, turno, usadaAyer, e.pide, Date.now());

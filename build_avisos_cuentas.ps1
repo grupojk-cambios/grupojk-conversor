@@ -341,6 +341,12 @@ const alaIA = () => {
     charla: charla.map(c => 'PREGUNTA: ' + c.q + '\nRESPUESTA: ' + c.a).join('\n') }) }];
 };
 // ===== "¿A QUE TASA VENDI EL 12 DE DICIEMBRE?" (23/12, Kelvin) ===== historial_tasas.js. Va antes que la tasa de hoy y que la IA.
+// (29/12) "Usemos la cuenta de ayer": va antes del historial de tasas ("la de ayer") y de "hoy pasa la..." (cuenta_hoy_jk.js)
+if (e.ordenes === true){
+  const ayerO = pideAyerOrdenesJK(texto, citadoP);
+  if (ayerO && ayerO.duda) return [{ json: Object.assign({}, comunP, { pedido: 'preguntar', pregunta: 'No cambié nada. ¿Cuál paso hoy? Ej.: *hoy pasa la internacional de Darío*, o *usemos la de ayer*.' }) }];
+  if (ayerO) return [{ json: Object.assign({}, comunP, { pedido: 'cuenta_hoy', pais: 'ecuador', ayer: true }) }];
+}
 if (e.ordenes === true || (!citadoP && preguntaP)){
   const ctxH = (memoria.ctxHistorial && ahora - (memoria.ctxHistorial.ts || 0) <= 10 * 60000) ? memoria.ctxHistorial : null;
   const h = citadoP && !/Tasas .*\n_Desde Ecuador/.test(citadoP) ? pideHistorialHT(texto, ahora, null) : pideHistorialHT(texto, ahora, ctxH);
@@ -713,7 +719,23 @@ __BLOQUE_CUENTAS__
       delete fijadas[p.pais];
       return [{ json: Object.assign(salida(oidoC + 'Listo ✅ La cuenta de ' + paisC + ' del mayor vuelve al turno de la hoja. Escribe *cuenta ' + paisC + ' mayor* para verla.').json, { guardar: guardar(fijadas) }, anotaTurno(may.turnoEc, 0)) }];
     }
-    const hay = buscarCuentaJK(delPais(may.cuentasTodas), p.buscar);
+    // (29/12) "usemos la de ayer": la que quedo anotada el ultimo dia trabajado. Si no hay ninguna anotada no se adivina: se pregunta.
+    let deAyer = null;
+    if (p.ayer){
+      if (jT.error) return [salida(oidoC + '⚠️ No pude ver cuál fue la de ayer. Escríbelo otra vez en un minuto.')];
+      const idA = leeTurnoJK(jT.turno).fijas[may.ultimoDia] || String(usadaAyer || ''), busca = (filas, id) => delPais(filas).find(c => may.idCuentaJK(c) === id);
+      const pide = '\nDime banco y titular. Ej.: *hoy pasa la internacional de Darío*.';
+      if (!idA){
+        const porTurno = busca(may.cuentasTodas, cuentasDelDia('mayor', mediodiaJK(may.ultimoDia)).turnoEc);
+        return [salida(oidoC + '⚠️ No tengo anotada cuál se usó ayer, así que no cambié nada.' + (porTurno ? ' Por el turno le tocaba a ' + nombreCuentaJK(porTurno) + '.' : '') + pide)];
+      }
+      deAyer = busca(may.cuentasTodas, idA);
+      if (!deAyer){
+        const enNoA = busca(may.cuentasEnNo, idA);
+        return [salida(oidoC + '⚠️ ' + (enNoA ? 'La de ayer es ' + nombreCuentaJK(enNoA) + ' y está en *NO* en la hoja' : 'La cuenta de ayer ya no está entre las de Ecuador MAYOR de la hoja') + ', así que no cambié nada.' + pide)];
+      }
+    }
+    const hay = deAyer ? [deAyer] : buscarCuentaJK(delPais(may.cuentasTodas), p.buscar);
     if (!hay.length){
       const enNo = buscarCuentaJK(delPais(may.cuentasEnNo), p.buscar);
       return [salida(oidoC + (enNo.length ? '⚠️ ' + nombreCuentaJK(enNo[0]) + ' está en *NO* en la hoja, así que no la paso. Ponla en SI y escríbemelo otra vez.'
@@ -724,6 +746,12 @@ __BLOQUE_CUENTAS__
     const idC = may.idCuentaJK(hay[0]), idas = ((fijadas[p.pais] || {}).descartadas || []);
     fijadas[p.pais] = Object.assign({ id: idC }, idas.length ? { descartadas: idas } : {});
     const repite = p.pais === 'ecuador' && !jT.error && idC !== may.turnoEc && idC === idDeAyerJK(jT.turno, usadaAyer, cuentasDelDia('mayor', mediodiaJK(may.ultimoDia)).turnoEc, may.ultimoDia);
+    const puesta = p.ayer && may.cuentas.find(c => normP(c.Pais) === 'ecuador');
+    if (puesta && may.idCuentaJK(puesta) === idC){
+      // ya es la de hoy: solo se confirma. El turno va anotado por fecha, asi que volver a escribirlo no lo corre dos veces.
+      return [{ json: Object.assign(salida(oidoC + 'Esa ya es la cuenta de hoy del mayor ✅\n' + nombreCuentaJK(hay[0]) + (repite ? '\n🔁 Es la misma de ayer. Mañana sigue el orden, con la que tocaba hoy.' : '')).json,
+        repite ? Object.assign({ guardar: guardar(fijadas) }, anotaTurno(idC, 1)) : {}) }];
+    }
     const diaC = new Date(ahoraC - 5 * 3600000).getUTCDay();
     const ojoFinde = p.pais === 'ecuador' && [0, 5, 6].indexOf(diaC) !== -1 && (!/pichincha|guayaquil/.test(normP(hay[0].Metodo)) || /mutualista/.test(normP(hay[0].Metodo)))
       ? '\n⚠️ Ojo: es fin de semana y no es de Pichincha ni Guayaquil. La paso igual porque me lo dijiste.' : '';
@@ -944,7 +972,7 @@ $nota = @'
 
 - **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" o "¿qué países están activos?" dice lo anotado y cómo está cada país en la hoja. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuántos bs queda?", "¿qué queda de usdt?" o "¿cuánto queda?" lo dicen (en cualquier orden, y solo de esa moneda). **Detal y mayor por separado (26/12):** "si hay bs solo al detal", "no hay usdt al mayor", "hay Perú al detal, al mayor no hay": vale por ese día y con cualquier moneda; "no hay ... al mayor" (o al detal) no toca la hoja. **Todas de una vez y el efectivo (28/12):** "si hay todas", "no hay ninguna", "si hay todas menos bs" (las de solo envío o solo recibir se quedan así); "si hay efectivo Venezuela" o "no hay efectivo Mérida" cambian sus filas de la hoja, y es solo del detal. A los clientes del mayor que preguntan les dice que por ahora no hay, menos el día que escriban "si hay efectivo al mayor". El saldo del sistema contable se pide con la palabra "saldo": "saldo en bs".
 - **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
-- **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. El detal no cambia.
+- **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. **"usemos la cuenta de ayer"** (o "la misma de ayer") pone la del último día trabajado, y mañana sigue la que tocaba hoy. El detal no cambia.
 - **A qué tasa se vendió un día:** "a qué tasa vendí el 12 de diciembre", "tasa de Colombia ayer", y después "¿y el 11?" o "¿y al mayor?". Sale de la tabla historial_tasas, que llena "Historial de tasas" (cada 2 horas) y el bot de tasas de Telegram. Empieza el 10/12/2026.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.

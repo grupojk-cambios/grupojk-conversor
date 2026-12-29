@@ -49,6 +49,7 @@ function dichoCuentaHoy(texto){
 // ===== "ESTA NO, USEMOS LA DE AYER" (Kelvin, 29/12) ===== lo que Carolina (o Kelvin en ese chat) escribe por privado, con o sin citar la cuenta.
 // { ayer: true }, { buscar: ['internacional'] } (por banco o titular; la fila la busca "Grupos de Operadoras") o { duda: true } ("no usemos la de
 // ayer"); rechaza = ademas dijo que la de ahora no va. null = no era esto y sigue como siempre ("Pásame la cuenta por favor").
+const AYER_CUENTA_JK = '(?:la (?:misma )?(?:cuenta )?|(?:la )?misma (?:cuenta )?)(?:(?:que usamos|que usaste|que pasaste|que pasamos) |de |del dia de )ayer';
 function pideCuentaPrivadoJK(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 160 || /[?¿$]/.test(crudo)) return null;
@@ -58,7 +59,7 @@ function pideCuentaPrivadoJK(texto){
   if (/\bdetal\b/.test(s) || new RegExp('\\b(?:' + PAISES_CUENTA_JK.replace('ecuador|', '') + ')\\b').test(s)) return null;
   const NO = '(?:no )?(?:esta|esa|ese|este) (?:cuenta )?(?:ya )?no(?: (?:sirve|va|es))?', con = (r, rechaza) => rechaza ? Object.assign(r, { rechaza: true }) : r;
   const V = '(?:usemos|usamos|usa|use|usen|usar|pasa|pasame|pase|pasemos|manda|mandame|dame|da|demos|pon|ponga|pongamos|deja|deje|dejemos|repite|repitamos|repetimos|repetir|quiero|(?:sigamos|seguimos|vamos|quedemos) con)';
-  const AYER = '(?:la (?:misma )?(?:cuenta )?|(?:la )?misma (?:cuenta )?)(?:(?:que usamos|que usaste|que pasaste|que pasamos) |de |del dia de )ayer';
+  const AYER = AYER_CUENTA_JK;
   const m = s.match(new RegExp('\\b' + V + ' (?:hoy |otra vez |de nuevo |mejor )?' + AYER + '\\b'));
   if (m){
     const antes = s.slice(0, m.index).trim(), rechaza = new RegExp('(?:^|\\b)' + NO + '\\b').test(antes);
@@ -73,6 +74,26 @@ function pideCuentaPrivadoJK(texto){
   if (!banco && !deQuien) return null;
   const d = dichoCuentaHoy('hoy pasa ' + (banco ? b[3] : 'la cuenta de ' + deQuien[1]));
   return d && d.buscar && (banco || d.buscar.length <= 3) ? con({ buscar: d.buscar }, !!b[1]) : null;
+}
+// ===== "USEMOS LA CUENTA DE AYER" EN EL GRUPO DE ORDENES (Kelvin, 29/12) ===== lo mismo, pero ahi se habla de todo: tiene que ser el mensaje
+// entero, no una pregunta ni un cuento ("ya pasé la de ayer"). "pásame / dame / la cuenta de ayer" es pedir verla: no es esto.
+// { ayer: true }, { duda: true } ("no usemos la de ayer") o null. citado = lo que cita: si no es de una cuenta, hay que decir "cuenta".
+function pideAyerOrdenesJK(texto, citado){
+  const crudo = String(texto || '').trim();
+  if (!crudo || crudo.length > 160 || /[?¿$]/.test(crudo) || /(?:pas|us|dej|mand|repet)[éí](?![a-záéíóúñ])/i.test(crudo)) return null;
+  const s = llanoMonedaJK(crudo.replace(/^\s*no\s*[,.;:\n]+/i, 'esta no ')).replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|porfa|por favor)\s+)+/, '');
+  if (/\b(?:detal|tasas?|pizarra|precios?)\b/.test(s) || new RegExp('\\b(?:' + PAISES_CUENTA_JK.replace('ecuador|', '') + ')\\b').test(s)) return null;
+  if (citado && !/cuenta/i.test(citado) && !/\bcuenta\b/.test(s)) return null;
+  const ANTES = '^((?:no )?(?:esta|esa|ese|este) (?:cuenta )?(?:ya )?no(?: (?:sirve|va|es))? )?(?:(?:para|por|solo|hoy|mejor|entonces|bueno|ahora|vamos a|hay que|quiero que) )*';
+  const V = '(?:usemos|usamos|usa|usas|use|uses|usen|usar|pasa|pasas|pase|pases|pasen|pasar|pasemos|pasamos|pasale|pasales|dale|dales|den|demos|damos|mandales|pon|ponga|pongan|pongamos|poner|va|deja|deje|dejen|dejemos|repite|repitan|repitamos|repetimos|repetir|(?:sigamos|seguimos|sigue|sigan|vamos|quedemos) con)';
+  const FIN = '(?: (?:hoy|mejor|porfa|por favor|gracias|otra vez|de nuevo|nuevamente|para|por|solo|en|al|el|mayor|de|ecuador|a los clientes))*(?: (?:que|porque|ya que|pues) .*)?$';
+  const es = f => s.match(new RegExp(ANTES + f + FIN)), r = m => m[1] ? { ayer: true, rechaza: true } : { ayer: true };
+  if (new RegExp('^(?:hoy )?(?:no|ni|nunca) (?:hoy )?' + V + ' (?:hoy )?' + AYER_CUENTA_JK + '\\b').test(s)) return { duda: true };
+  const m = es(V + ' (?:hoy |otra vez |de nuevo |mejor )?' + AYER_CUENTA_JK) || es('(?:cambia|cambien|cambiar|cambiame) la cuenta (?:de hoy )?(?:por|a) ' + AYER_CUENTA_JK) || es('la cuenta (?:de |para )hoy (?:es|va|sera|va a ser) ' + AYER_CUENTA_JK);
+  if (m) return r(m);
+  const solo = es(AYER_CUENTA_JK);      // sin verbo solo vale "la misma de ayer", "hoy la de ayer" o "esta no, la de ayer"
+  return solo && (solo[1] || /\bmisma\b/.test(s) || /^(?:mejor )?hoy\b/.test(s)) ? r(solo) : null;
 }
 // Lo anotado hoy (hora de Ecuador); lo de otro dia no vale.
 function cuentasFijadasHoy(crudo, ahora){

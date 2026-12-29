@@ -2,7 +2,7 @@
 // Datos INVENTADOS (el telefono de Carolina se cambia por uno de mentira). Correr con:  node test_cuenta_ventas.mjs
 import { readFileSync } from 'fs';
 // Las fechas de aqui van del 28/12 al 11/1 como si se trabajara todos los dias; los dias cerrados se prueban en test_cuentas_dias_cerrados.mjs
-const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, '').replace(/const CIERRES_JK = \[[^\]]*\];/g, 'const CIERRES_JK = [];'));
+const leer = f => JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, '').replace(/const CIERRES_JK = \[[^\]]*\];/g, 'const CIERRES_JK = [];').replace(/((?:'|\\u0027)20\d\d-\d\d-\d\d(?:'|\\u0027)): null/g, '$1: [9, 18]'));
 const OP = leer('workflow_operadoras.json'), IA = leer('workflow_ia_atencion.json'), BOT = leer('workflow_bot_whatsapp_v12.json');
 const REGLAS = readFileSync('cuenta_ventas_mayor.js', 'utf8').replace(/\r/g, '').trimEnd();
 const JID = '593990000001@s.whatsapp.net', OTRO = '593990000002@s.whatsapp.net', VENTAS = '120363291497664389@g.us', AVISOS = '120363413942097019@g.us';
