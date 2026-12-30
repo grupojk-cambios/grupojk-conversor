@@ -3234,6 +3234,7 @@ return mensajes.map(m => ({ json: { ...base, output: m } }));
   ,[ordered]@{
     parameters = [ordered]@{
       jsCode = @'
+__FRASE_VOUCHER__
 // Si el bot acaba de enviar las cuentas de ECUADOR (solo detal), programa el aviso de motivo de pago 1 min despues.
 let modo = 'detal', cuentas = [], out = '', jid = '';
 try { const cj = $('Code in JavaScript').first().json || {}; modo = cj.modo || 'detal'; cuentas = Array.isArray(cj.cuentas) ? cj.cuentas : []; } catch(e){}
@@ -3245,14 +3246,15 @@ if (!out || !jid) return [];
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const outN = norm(out);
 const ctaEc = cuentas.find(c => norm(c && c.Pais).indexOf('ecuador') !== -1);
-const numsEc = ctaEc ? (String(ctaEc.Datos || '').replace(/([0-9])[ .\-](?=[0-9])/g, '$1').match(/[0-9]{8,}/g) || []) : [];
+// El telefono de "MOTIVO DE PAGO: contactanos al 09..." no es la cuenta: al pedir la frase del voucher salia tambien este aviso (30/12).
+const numsEc = (ctaEc ? (String(ctaEc.Datos || '').replace(/([0-9])[ .\-](?=[0-9])/g, '$1').replace(/cont[a-záéíóú]*[ \t]+al[ \t:]*\+?[0-9]+/gi, ' ').match(/[0-9]{8,}/g) || []) : [])
+  .filter(n => FRASE_JK.replace(/\D/g, '').slice(1) !== n.slice(-9));
 const outNums = out.replace(/([0-9])[ .\-](?=[0-9])/g, '$1');
 const envioCuentaEcuador = (numsEc.length > 0 && numsEc.some(n => outNums.indexOf(n) !== -1))
   || /cuentas?\s+autorizadas?\s+para\s+ecuador/i.test(outN)
   || (outN.indexOf('cuenta autorizada') !== -1 && /(pichincha|guayaquil|produbanco|pacifico)/i.test(outN));
 if (!envioCuentaEcuador) return [];
 
-__FRASE_VOUCHER__
 const aviso = '🚨 *¡IMPORTANTE! LEER ANTES DE DEPOSITAR* 🚨\n\n'
   + 'Por favor, coloca en el *motivo / concepto de pago* exactamente esto:\n'
   + PIDE_FRASE_JK + '\n\n'

@@ -128,5 +128,12 @@ const agr = r => new Function('$', '$input', cod(noche, 'Agrupar Operaciones'))(
 const sepN = r => new Function('$', cod(noche, 'Separar Fotos'))(() => ({ first: () => ({ json: agr(r) }) }))[0].json.texto;
 chk(sepN(borrosa) === 'Cliente: Ana\n⚠️ Revisar la frase del voucher' && sepN(b) === 'Cliente: Ana', 'al abrir: igual', sepN(borrosa));
 chk(/deposita(s)? en efectivo.*a mano/.test(cod(ia, 'Detectar Cuenta Ecuador')) && cod(ia, 'Detectar Cuenta Ecuador').includes("const FRASE_JK = '" + FRASE + "'"), 'el aviso de antes de depositar habla del papel');
+// 30/12: al pedir la frase salia tambien el aviso largo, porque el telefono de la frase esta dentro del texto de la cuenta
+const DATOS = '*CUENTA AUTORIZADA USD*\nBanco Pichincha 2200000001\nBanco Guayaquil 0044000002\nTitular Empresa\nMOTIVO DE PAGO: contactanos al 0961230380';
+const largo = (output, datos = DATOS) => new Function('$', cod(ia, 'Detectar Cuenta Ecuador'))(n => ({ first: () => ({ json: n === 'Code in JavaScript' ? { modo: 'detal', cuentas: [{ Pais: 'Ecuador', Datos: datos }] }
+  : n === 'Respuesta Final' ? { output } : { body: { data: { key: { remoteJid: '593900000000@s.whatsapp.net' } } } } }) })).length;
+for (const r of [a, c, l1, l2]) chk(largo(r.fraseNota) === 0, 'al pedir la frase no sale el aviso largo', r.fraseNota);
+chk(largo(a.fraseNota, DATOS.replace('contactanos al 0961230380', '0961 230 380')) === 0, 'aunque el numero este suelto en la hoja');
+chk(largo(LISTO) === 0 && largo('Aquí tienes 👇\n' + DATOS) === 1 && largo('Deposita a la 2200000001') === 1 && largo('Guayaquil 0044 000 002') === 1, 'al pasar la cuenta si sale, como siempre');
 for (const w of [ia, med, vig, pub, noche]) for (const n of w.nodes) if (n.parameters.jsCode){ chk(!n.parameters.jsCode.includes('__FRASE_VOUCHER__'), n.name); }
 console.log(f ? 'FALLARON ' + f : 'TODO OK'); process.exit(f ? 1 : 0);
