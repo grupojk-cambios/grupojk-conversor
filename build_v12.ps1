@@ -1494,6 +1494,8 @@ if (!entran.length) return [];
 // Desde el 08/12 Evolution tambien avisa los borrados (MESSAGES_DELETE) y las ediciones (MESSAGES_EDITED): en Evolution 2.3.7 un
 // "eliminar para todos" puede llegar como una edicion vacia. NADA de eso se contesta: solo un BORRADO en un grupo del mayor se le
 // pasa a "Mayor: escuchar y registrar" (le pregunta al cliente si anulamos el pedido que borro). Todo lo demas se descarta aqui.
+// (30/12) Y si un cliente borra algo en su chat PRIVADO, "Grupos de Operadoras" lo anota (borrado:<id>): esa cuenta ya no se usa, y si ya
+// habia pasado al grupo avisa que no la paguen.
 {
   const cuerpo = ((entran[0] || {}).json || {}).body || {};
   const evento = String(cuerpo.event || '').toLowerCase().replace(/_/g, '.');
@@ -1514,6 +1516,8 @@ if (!entran.length) return [];
     if (!k) return [];
     const jidB = String(k.remoteJid || '');
     const DETAL_B = __GRUPOS_DEL_DETAL__;
+    const privadoB = jidB !== '' && jidB.indexOf('@g.us') === -1 && !/@(broadcast|newsletter)/.test(jidB);
+    if (privadoB) return (k.fromMe === true || String(k.fromMe) === 'true') ? [] : [{ json: { accionPausa: 'borrado', idBorrado: String(k.id), jid: jidB } }];
     if (jidB.indexOf('@g.us') === -1 || DETAL_B.indexOf(jidB) !== -1) return [];
     let gB = null;
     try { gB = $('Grupos Mayor').all().map(i => i.json).find(g => g && g.grupo_jid === jidB && g.activo !== false) || null; } catch(e){}
@@ -3437,6 +3441,11 @@ $connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='ma
 # Salida 12 del Router Pausa ('cuentaVentas', 28/12): emoji en el privado de Carolina sobre la cuenta que le paso el bot.
 $routerNodoEf.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-cuentaventas'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'cuentaVentas'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'cuentaVentas' }
 while ($connections['Router Pausa'].main.Count -lt 12) { $connections['Router Pausa'].main += ,@() }
+$connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='main'; index=0 } )
+
+# Salida 13 del Router Pausa ('borrado', 30/12): el cliente borro un mensaje en su chat privado.
+$routerNodoEf.parameters.rules.values += @{ conditions = @{ options = @{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }; conditions = @( @{ id = 'p-borrado'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'borrado'; operator = @{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'borrado' }
+while ($connections['Router Pausa'].main.Count -lt 13) { $connections['Router Pausa'].main += ,@() }
 $connections['Router Pausa'].main += ,@( @{ node='Ejecutar Operadoras'; type='main'; index=0 } )
 
 # ===== DETAL A GRUPOS DE PAIS (17/12, Kelvin) =====

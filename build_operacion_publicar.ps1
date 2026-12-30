@@ -340,7 +340,7 @@ return [{ json: { aviso:
 const v = $('Cuando lo Llama el Bot').first().json;
 return [{ json: {
   cuentas: [{ id: v.idCuenta || '', texto: v.datos, monto: v.monto }],
-  notas: 'Datos corregidos por el cliente (la operadora pidio: ' + (v.nota || 'verificar') + ')'
+  notas: v.fila ? 'Datos corregidos por el cliente (la cuenta anterior no va)' : 'Datos corregidos por el cliente (la operadora pidio: ' + (v.nota || 'verificar') + ')'
 } }];
 '@
     }
@@ -357,7 +357,7 @@ return [{ json: {
     parameters = [ordered]@{
       inputsToIgnore = ''
       tableId = 'transacciones_detal_por_whatsapp'
-      filterString = '={{ "id_msgs_grupo=cs." + JSON.stringify([ $("Cuando lo Llama el Bot").first().json.publicacion || "sin-dato" ]) + "&estado=in.(en_proceso,en_espera)" }}'
+      filterString = '={{ ($("Cuando lo Llama el Bot").first().json.fila ? "id=eq." + $("Cuando lo Llama el Bot").first().json.fila : "id_msgs_grupo=cs." + JSON.stringify([ $("Cuando lo Llama el Bot").first().json.publicacion || "sin-dato" ])) + "&estado=in.(en_proceso,en_espera)" }}'
       resource = 'row'
       filterType = 'string'
       operation = 'update'
@@ -955,7 +955,7 @@ const ahoraIso = new Date().toISOString();
 return separadas.map((c, i) => ({ json: Object.assign({}, base, {
   estado: 'en_proceso',
   cuentas: [Object.assign({ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) },
-                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre } : (c.pais ? { pais: c.pais } : {}))],
+                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre, grupo: c.grupo || '' } : (c.pais ? { pais: c.pais } : {}))],
   // Las fotos de los depositos van con la primera cuenta: si la operadora responde a cualquiera de ellas, es esa.
   id_msgs_grupo: [idDe(enviadas[i])].concat(i === 0 ? idFotos : []).filter(Boolean),
   fuera_de_horario: false,
@@ -1462,6 +1462,12 @@ $fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher
 $sepFotos = & $nodoDe 'Separar Fotos'
 $sepFotos.parameters.jsCode = $sepFotos.parameters.jsCode.Replace('__FRASE_VOUCHER__', $fraseJs)
 if(-not $sepFotos.parameters.jsCode.Contains('const NOTA_GRUPO_FRASE_JK')){ throw 'No quedo la frase del voucher en Separar Fotos' }
+# (30/12) El cliente corrigio la cuenta de un envio que todavia no sale (llego de noche): solo se cambia su fila, no se publica nada.
+$rp = & $nodoDe 'Router Publicacion'
+$rp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ options = [ordered]@{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+  conditions = @( ,[ordered]@{ id = 'pub-corrige-espera'; leftValue = '={{ $json.modoPublicar }}'; rightValue = 'correccion_espera'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'correccion_espera' }
+if($connections['Router Publicacion'].main.Count -ne ($rp.parameters.rules.values.Count - 1)){ throw 'Las salidas del Router Publicacion no cuadran: revisar' }
+$connections['Router Publicacion'].main += ,@( [ordered]@{ node = 'Datos Correccion Supabase'; type = 'main'; index = 0 } )
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
 $nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos)."

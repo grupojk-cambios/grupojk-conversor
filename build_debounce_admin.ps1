@@ -354,7 +354,14 @@ return [{ json: { jid: $('Prep Debounce').item.json.jid } }];
 // Junta todos los mensajes leidos de Redis en un solo texto, y conserva el id de cada uno.
 // Los ids hacen falta para citar despues el mensaje donde el cliente puso su cuenta.
 let arr = [];
-try { arr = $('Redis Leer Mensajes').item.json.mensajes; } catch(e){}
+try { arr = $('Redis Leer Mensajes').first().json.mensajes; } catch(e){}
+// (30/12) Los mensajes que el cliente BORRO mientras se esperaba no cuentan (borrado:<id>, lo anota "Grupos de Operadoras"). Si lo borrado
+// es la foto de un deposito, la foto se queda y solo se quita lo que escribio con ella. Si borro todo, no se contesta nada.
+const borrados = new Set();
+try {
+  const ids = $('Ids del Buffer').all().map(i => i.json.idRevisar);
+  $('Redis Leer Borrados').all().forEach((it, i) => { if (it.json && it.json.borrado && ids[i]) borrados.add(ids[i]); });
+} catch(e){}
 if (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];
 
 // Cada entrada es {"id":"...","texto":"..."}. Se acepta tambien el formato VIEJO (texto
@@ -371,8 +378,16 @@ for (const x of arr){
   else mensajes.push({ id: '', texto: cruda });
 }
 
+if (borrados.size){
+  for (let i = mensajes.length - 1; i >= 0; i--){
+    if (!borrados.has(mensajes[i].id)) continue;
+    const foto = mensajes[i].texto.match(/\[El cliente envio un COMPROBANTE[^\]]*\]/i);
+    if (foto) mensajes[i].texto = foto[0]; else mensajes.splice(i, 1);
+  }
+  if (!mensajes.length) return [];
+}
 const combinado = mensajes.map(m => m.texto).join('\n\n').trim() || '(sin texto)';
-return [{ json: { mensajeCombinado: combinado, mensajes } }];
+return [{ json: { mensajeCombinado: combinado, mensajes }, pairedItem: { item: 0 } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -899,6 +914,29 @@ $connections = [ordered]@{
     )
   }
 }
+
+# ===== LO QUE EL CLIENTE BORRO NO CUENTA (30/12, Kelvin) =====
+# Redis Borrar Buffer -> Ids del Buffer -> Redis Leer Borrados (uno por mensaje) -> Combinar
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = @'
+// Un renglon por cada mensaje que espero, para preguntarle a Redis si el cliente lo borro.
+let arr = [];
+try { arr = $('Redis Leer Mensajes').first().json.mensajes; } catch(e){}
+if (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];
+const ids = arr.map(x => { try { return String((typeof x === 'string' ? JSON.parse(x) : x).id || ''); } catch(e){ return ''; } }).filter((x, i, a) => x && a.indexOf(x) === i);
+return (ids.length ? ids : ['nada']).map(idRevisar => ({ json: { idRevisar }, pairedItem: { item: 0 } }));
+'@ }
+  type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1840, 300); id = 'b0300000-0001-4a00-9a00-borrado00001'; name = 'Ids del Buffer'
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ operation = 'get'; key = '={{ ''borrado:'' + $json.idRevisar }}'; keyType = 'string'; propertyName = 'borrado'; options = @{} }
+  type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2080, 300); id = 'b0300000-0002-4a00-9a00-borrado00002'; name = 'Redis Leer Borrados'
+  onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+}
+if($connections['Redis Borrar Buffer'].main[0][0].node -ne 'Combinar'){ throw 'Redis Borrar Buffer ya no va a Combinar: revisar' }
+$connections['Redis Borrar Buffer'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Ids del Buffer'; type = 'main'; index = 0 } ) ) }
+$connections['Ids del Buffer'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Redis Leer Borrados'; type = 'main'; index = 0 } ) ) }
+$connections['Redis Leer Borrados'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Combinar'; type = 'main'; index = 0 } ) ) }
 
 $wf = [ordered]@{
   name = 'Bot JK - Debounce y Admin'

@@ -288,7 +288,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Junta todos los mensajes leidos de Redis en un solo texto, y conserva el id de cada uno.\r\n// Los ids hacen falta para citar despues el mensaje donde el cliente puso su cuenta.\r\nlet arr = [];\r\ntry { arr = $(\u0027Redis Leer Mensajes\u0027).item.json.mensajes; } catch(e){}\r\nif (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];\r\n\r\n// Cada entrada es {\"id\":\"...\",\"texto\":\"...\"}. Se acepta tambien el formato VIEJO (texto\r\n// pelado): al desplegar puede haber mensajes guardados antes del cambio y no se pueden\r\n// perder.\r\nconst mensajes = [];\r\nfor (const x of arr){\r\n  if (x === undefined || x === null) continue;\r\n  if (typeof x === \u0027object\u0027){ mensajes.push({ id: x.id || \u0027\u0027, texto: String(x.texto || \u0027\u0027) }); continue; }\r\n  const cruda = String(x);\r\n  let obj = null;\r\n  try { obj = JSON.parse(cruda); } catch(e){}\r\n  if (obj \u0026\u0026 typeof obj === \u0027object\u0027 \u0026\u0026 obj.texto !== undefined) mensajes.push({ id: obj.id || \u0027\u0027, texto: String(obj.texto) });\r\n  else mensajes.push({ id: \u0027\u0027, texto: cruda });\r\n}\r\n\r\nconst combinado = mensajes.map(m =\u003e m.texto).join(\u0027\\n\\n\u0027).trim() || \u0027(sin texto)\u0027;\r\nreturn [{ json: { mensajeCombinado: combinado, mensajes } }];"
+                                         "jsCode":  "// Junta todos los mensajes leidos de Redis en un solo texto, y conserva el id de cada uno.\r\n// Los ids hacen falta para citar despues el mensaje donde el cliente puso su cuenta.\r\nlet arr = [];\r\ntry { arr = $(\u0027Redis Leer Mensajes\u0027).first().json.mensajes; } catch(e){}\r\n// (30/12) Los mensajes que el cliente BORRO mientras se esperaba no cuentan (borrado:\u003cid\u003e, lo anota \"Grupos de Operadoras\"). Si lo borrado\r\n// es la foto de un deposito, la foto se queda y solo se quita lo que escribio con ella. Si borro todo, no se contesta nada.\r\nconst borrados = new Set();\r\ntry {\r\n  const ids = $(\u0027Ids del Buffer\u0027).all().map(i =\u003e i.json.idRevisar);\r\n  $(\u0027Redis Leer Borrados\u0027).all().forEach((it, i) =\u003e { if (it.json \u0026\u0026 it.json.borrado \u0026\u0026 ids[i]) borrados.add(ids[i]); });\r\n} catch(e){}\r\nif (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];\r\n\r\n// Cada entrada es {\"id\":\"...\",\"texto\":\"...\"}. Se acepta tambien el formato VIEJO (texto\r\n// pelado): al desplegar puede haber mensajes guardados antes del cambio y no se pueden\r\n// perder.\r\nconst mensajes = [];\r\nfor (const x of arr){\r\n  if (x === undefined || x === null) continue;\r\n  if (typeof x === \u0027object\u0027){ mensajes.push({ id: x.id || \u0027\u0027, texto: String(x.texto || \u0027\u0027) }); continue; }\r\n  const cruda = String(x);\r\n  let obj = null;\r\n  try { obj = JSON.parse(cruda); } catch(e){}\r\n  if (obj \u0026\u0026 typeof obj === \u0027object\u0027 \u0026\u0026 obj.texto !== undefined) mensajes.push({ id: obj.id || \u0027\u0027, texto: String(obj.texto) });\r\n  else mensajes.push({ id: \u0027\u0027, texto: cruda });\r\n}\r\n\r\nif (borrados.size){\r\n  for (let i = mensajes.length - 1; i \u003e= 0; i--){\r\n    if (!borrados.has(mensajes[i].id)) continue;\r\n    const foto = mensajes[i].texto.match(/\\[El cliente envio un COMPROBANTE[^\\]]*\\]/i);\r\n    if (foto) mensajes[i].texto = foto[0]; else mensajes.splice(i, 1);\r\n  }\r\n  if (!mensajes.length) return [];\r\n}\r\nconst combinado = mensajes.map(m =\u003e m.texto).join(\u0027\\n\\n\u0027).trim() || \u0027(sin texto)\u0027;\r\nreturn [{ json: { mensajeCombinado: combinado, mensajes }, pairedItem: { item: 0 } }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -515,6 +515,46 @@
                                        200
                                    ],
                       "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Un renglon por cada mensaje que espero, para preguntarle a Redis si el cliente lo borro.\r\nlet arr = [];\r\ntry { arr = $(\u0027Redis Leer Mensajes\u0027).first().json.mensajes; } catch(e){}\r\nif (!Array.isArray(arr)) arr = (arr === undefined || arr === null) ? [] : [arr];\r\nconst ids = arr.map(x =\u003e { try { return String((typeof x === \u0027string\u0027 ? JSON.parse(x) : x).id || \u0027\u0027); } catch(e){ return \u0027\u0027; } }).filter((x, i, a) =\u003e x \u0026\u0026 a.indexOf(x) === i);\r\nreturn (ids.length ? ids : [\u0027nada\u0027]).map(idRevisar =\u003e ({ json: { idRevisar }, pairedItem: { item: 0 } }));"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1840,
+                                       300
+                                   ],
+                      "id":  "b0300000-0001-4a00-9a00-borrado00001",
+                      "name":  "Ids del Buffer"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027borrado:\u0027 + $json.idRevisar }}",
+                                         "keyType":  "string",
+                                         "propertyName":  "borrado",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2080,
+                                       300
+                                   ],
+                      "id":  "b0300000-0002-4a00-9a00-borrado00002",
+                      "name":  "Redis Leer Borrados",
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
                   }
               ],
     "connections":  {
@@ -637,7 +677,7 @@
                                                     "main":  [
                                                                  [
                                                                      {
-                                                                         "node":  "Combinar",
+                                                                         "node":  "Ids del Buffer",
                                                                          "type":  "main",
                                                                          "index":  0
                                                                      }
@@ -745,7 +785,29 @@
                                                                       }
                                                                   ]
                                                               ]
-                                                 }
+                                                 },
+                        "Ids del Buffer":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Redis Leer Borrados",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Redis Leer Borrados":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Combinar",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                }
                     },
     "settings":  {
                      "executionOrder":  "v1",

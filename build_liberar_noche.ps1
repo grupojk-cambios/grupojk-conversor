@@ -97,8 +97,11 @@ for (const r of filas){
   const esVip = Boolean(c.vip || /\bvip\b/i.test(String(c.texto || '')));
   // La misma cabecera que de dia: "nombre - $monto" (o "nombre - $monto VIP"); o el texto del grupo de su pais.
   const grupo = (c.grupoPais && c.textoPais) ? jidDePais(c.grupoPais) : '';
+  // (30/12) El cliente borro esta cuenta y no mando otra (lo anota "Grupos de Operadoras"): sale con el aviso.
+  const borrada = /^CUENTA BORRADA/.test(String(r.notas || ''));
   op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip, grupo, pais: c.pais || '',
                   cuenta: grupo ? String(c.textoPais) : op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
+  if (borrada){ const f = op.filas[op.filas.length - 1]; f.cuenta = '⚠️ El cliente BORRÓ esta cuenta, no pagar todavía\n' + f.cuenta; }
 }
 return ops.map(o => ({ json: o }));
 '@

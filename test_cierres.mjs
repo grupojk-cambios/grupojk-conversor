@@ -249,7 +249,7 @@ console.log('=== 9) Como quedo conectado ===');
       && saleDeb('Preparar Contexto IA').join() === 'Ejecutar IA' && sale('Cuando lo Llama el Bot').join() === 'Consultar Tasas',
       'v12 -> Ejecutar Debounce -> Preparar Contexto IA -> Ejecutar IA -> Consultar Tasas');
   chk(sale('Redis Leer Operacion').join() === 'Redis Leer Pregunta', 'Redis Leer Operacion -> Redis Leer Pregunta', '-> ' + sale('Redis Leer Operacion'));
-  chk(sale('Redis Leer Pregunta').join() === 'Consultar Operaciones WhatsApp' && sale('Consultar Operaciones WhatsApp').join() === 'Revisar Operacion',
+  chk(sale('Redis Leer Pregunta').join() === 'Ids por Revisar' && sale('Ids por Revisar').join() === 'Redis Leer Borrados' && sale('Redis Leer Borrados').join() === 'Consultar Operaciones WhatsApp' && sale('Consultar Operaciones WhatsApp').join() === 'Revisar Operacion',
       'Redis Leer Pregunta -> Consultar Operaciones WhatsApp -> Revisar Operacion');
   chk(sale('Redis Guardar Operacion')[0] === '¿Qué Responder?', 'Redis Guardar Operacion -> ¿Qué Responder?', '-> ' + sale('Redis Guardar Operacion'));
   chk(sale('¿Qué Responder?', 0).join() === 'Sticker A Su Orden', 'salida "gracias" -> Sticker A Su Orden');

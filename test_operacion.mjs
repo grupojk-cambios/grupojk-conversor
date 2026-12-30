@@ -718,7 +718,7 @@ console.log('=== 6) COMO QUEDA CABLEADO ===');
   const c = wfIa.connections;
   const sig = n => ((_getConn(c, n) && _getConn(c, n).main && _getConn(c, n).main[0]) || []).map(x => _strip(x.node)).join(',');
   chk(sig('Code in JavaScript') === 'Redis Leer Operacion', 'Code in JavaScript -> Redis Leer Operacion');
-  chk(sig('Redis Leer Operacion') === 'Redis Leer Pregunta' && sig('Redis Leer Pregunta') === 'Consultar Operaciones WhatsApp'
+  chk(sig('Redis Leer Operacion') === 'Redis Leer Pregunta' && sig('Redis Leer Pregunta') === 'Ids por Revisar' && sig('Ids por Revisar') === 'Redis Leer Borrados' && sig('Redis Leer Borrados') === 'Consultar Operaciones WhatsApp'
       && sig('Consultar Operaciones WhatsApp') === 'Revisar Operacion',
       'Redis Leer Operacion -> Leer Pregunta -> Consultar Operaciones -> Revisar Operacion');
   chk(sig('Revisar Operacion') === 'Redis Guardar Operacion', 'Revisar Operacion -> Redis Guardar Operacion');

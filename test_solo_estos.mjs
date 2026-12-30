@@ -478,7 +478,8 @@ console.log('=== MENSAJES BORRADOS (08/12): solo un borrado en un grupo del mayo
   r = evento('messages.edited', { key: { remoteJid: GM, id: 'ABC127' }, type: 14, editedMessage: { conversation: 'texto nuevo' } });
   chk(r.length === 0, 'una edicion de verdad (con texto) -> nada');
   chk(evento('messages.delete', { remoteJid: '120363000000000099@g.us', id: 'X1' }).length === 0, 'un borrado en un grupo que NO es del mayor -> nada');
-  chk(evento('messages.delete', { remoteJid: '593990000001@s.whatsapp.net', id: 'X2' }).length === 0, 'un borrado en un chat privado -> nada (el bot no contesta)');
+  r = evento('messages.delete', { remoteJid: '593990000001@s.whatsapp.net', id: 'X2' });      // (30/12, test_cuenta_borrada.mjs)
+  chk(r.length === 1 && r[0].json.accionPausa === 'borrado' && r[0].json.idBorrado === 'X2', 'un borrado en un chat privado -> se anota (el bot no contesta)', JSON.stringify(r));
   chk(evento('messages.update', { keyId: 'X3', remoteJid: GM, status: 'READ' }).length === 0, 'un "leido" -> nada');
   r = evento('messages.update', { keyId: 'X4', remoteJid: GM, status: 'DELETED' });
   chk(r.length === 1 && r[0].json.data.key.id === 'X4', 'un update con estado DELETED -> borrado');

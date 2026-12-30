@@ -272,7 +272,7 @@ console.log('=== 6) Como quedo conectado ===');
 {
   const sale = (n, i) => ((((_getConn(wfIa.connections, n) || {}).main || [])[i || 0]) || []).map(c => _strip(c.node));
   const salePub = (n, i) => ((((wfPub.connections[n] || {}).main || [])[i || 0]) || []).map(c => _strip(c.node));
-  chk(sale('Redis Leer Pregunta').join() === 'Consultar Operaciones WhatsApp', 'Redis Leer Pregunta -> Consultar Operaciones WhatsApp', '-> ' + sale('Redis Leer Pregunta'));
+  chk(sale('Redis Leer Pregunta').join() === 'Ids por Revisar' && sale('Ids por Revisar').join() === 'Redis Leer Borrados' && sale('Redis Leer Borrados').join() === 'Consultar Operaciones WhatsApp', 'Redis Leer Pregunta -> Consultar Operaciones WhatsApp', '-> ' + sale('Redis Leer Pregunta'));
   chk(sale('Consultar Operaciones WhatsApp').join() === 'Revisar Operacion', 'Consultar Operaciones WhatsApp -> Revisar Operacion');
   chk(sale('Detectar Aprobación').join() === 'Ejecutar Publicacion', 'Detectar Aprobación -> Ejecutar Publicacion');
   chk(salePub('Marcar Publicacion Cuenta').indexOf('Armar Fila Supabase') !== -1, 'Marcar Publicacion Cuenta -> Armar Fila Supabase (despues de publicar)');

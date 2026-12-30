@@ -2379,6 +2379,130 @@ $routerOp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ option
 if ($connections['Router Operadoras'].main.Count -ne 4) { throw 'El Router Operadoras no tiene 4 salidas: revisar antes de agregar cuentaVentas.' }
 $connections['Router Operadoras'].main += ,@( [ordered]@{ node = 'Redis Leer Cuenta Verificar'; type = 'main'; index = 0 } )
 
+# ===== EL CLIENTE BORRO UN MENSAJE EN SU CHAT (30/12, Kelvin) =====
+# Una clienta borro su pago movil 2 minutos antes de que pasara al grupo y se le pago ahi. Ahora: (1) se anota borrado:<id>, y "Debounce y
+# Admin" y "Atencion al Cliente e IA" ya no usan ese mensaje; (2) si era la cuenta de un envio que ya paso y no se ha pagado, se avisa en
+# su grupo que no la paguen, y lo que mande el cliente sale como DATOS CORREGIDOS (marca op.corregir); (3) si a los 2 minutos no la ha
+# mandado, se le pide. Si el envio ya se pago, o lo borrado no era una cuenta, no pasa nada.
+$credRedisBor = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+$credSupaBor = [ordered]@{ supabaseApi = [ordered]@{ id = 'JCvvp9JkZ15OpA9E'; name = 'Supabase Cambios JK' } }
+$credEvoBor = [ordered]@{ httpHeaderAuth = [ordered]@{ id = '70cMtifwmTdIqY1l'; name = 'Evolution apikey Kelvin 0380' } }
+$evaluarBorCode = @'
+// ¿Lo borrado era la cuenta de un envio que ya paso y que todavia no se ha pagado? (un renglon por cuenta de ese mensaje)
+// Si no aparece, se mira otra vez al minuto: el pedido podia estar pasando al grupo en ese momento.
+const base = $('Cuando lo Llama el Bot').first().json || {};
+const lista = v => { if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch(e){ return []; } };
+const filas = $input.all().map(i => i.json).filter(r => r && r.id && !r.error && (r.estado === 'en_proceso' || r.estado === 'en_espera')
+  && (Date.now() - (Date.parse(r.creado) || 0)) <= 24 * 3600000 && lista(r.cuentas).some(c => c && c.id === base.idBorrado));
+if (!filas.length) return $runIndex > 0 ? [] : [{ json: { buscarOtraVez: true } }];
+return filas.map(r => {
+  const c = lista(r.cuentas).find(x => x && x.id === base.idBorrado), nombre = String(r.nombre_cliente || 'Cliente');
+  const num = (String(c.texto || '').replace(/([0-9])[ .-](?=[0-9])/g, '$1').match(/[0-9]{8,}/g) || []).sort((a, b) => b.length - a.length)[0] || '';
+  return { json: { buscarOtraVez: false, fila: r.id, espera: r.estado === 'en_espera', publicacion: String(lista(r.id_msgs_grupo)[0] || ''), nombre, whatsapp: String(r.whatsapp || ''),
+    cabecera: nombre + (typeof c.monto === 'number' ? ' - $' + c.monto : ''), idCaptura: String(r.id_msg_captura || ''), datos: String(c.texto || '').slice(0, 1500), termina: num.slice(-4), total: filas.length } };
+});
+'@
+$prepararBorCode = @'
+// El aviso para el grupo donde esta esa cuenta (lo dice grupoMsg:<publicacion>; si no, transferir) y el chat del cliente.
+const base = $('Cuando lo Llama el Bot').first().json || {};
+let filas = [];                                             // de la segunda busqueda, si hubo; si no, de la primera
+for (const vuelta of [1, 0]) if (!filas.length) try { filas = $('¿Era una Cuenta que ya Pasó?').all(0, vuelta).map(i => i.json).filter(f => f && f.fila); } catch(e){}
+return $input.all().map((it, i) => {
+  const f = filas[i];
+  if (!f) return null;
+  let p = {};
+  try { const v = (it.json || {}).pubBorrada; p = (typeof v === 'string' ? JSON.parse(v) : v) || {}; } catch(e){ p = {}; }
+  const jidEv = String(base.jid || '');
+  const jid = String(p.jid || '') || (jidEv.split('@')[0].replace(/\D/g, '') === f.whatsapp ? jidEv : f.whatsapp + '@s.whatsapp.net');
+  const grupo = String(p.grupo || '');
+  const cuerpo = { number: grupo || '593961230380-1601657528@g.us',
+    text: '⚠️ *' + f.cabecera + '*: el cliente BORRÓ esta cuenta' + (f.termina ? ' (termina en ' + f.termina + ')' : '') + ', *no pagar todavía*.'
+      + (f.total > 1 ? '\nEran ' + f.total + ' cuentas en el mismo mensaje: revísalo con el cliente en su chat.' : '\nCuando mande la buena, te la paso aquí mismo.') };
+  if (f.publicacion) cuerpo.quoted = { key: { id: f.publicacion } };
+  return { json: Object.assign({}, f, { jid, grupo, cuerpo }), pairedItem: { item: i } };
+}).filter(Boolean);
+'@
+$marcarBorCode = @'
+// La marca para "Revisar Operacion": lo que mande ahora el cliente es la cuenta corregida de ESTA fila. Vale 24 horas.
+// Si en un mismo mensaje iban varias cuentas no se sabe cual corrige: lo revisa la operadora con el cliente (ya se aviso en el grupo).
+const filas = $('Preparar Cuenta Borrada').all().map(i => i.json);
+if (filas.length !== 1) return [];
+const v = filas[0];
+let op = {};
+try { const raw = $('Redis Leer Op Borrada').first().json.operacion; op = (typeof raw === 'string' ? JSON.parse(raw) : raw) || {}; } catch(e){ op = {}; }
+if (typeof op !== 'object' || Array.isArray(op)) op = {};
+const ts = Date.now();
+const yaMando = !!(op.pregCorrige && String(op.pregCorrige.fila) === String(v.fila) && ts <= (op.pregCorrige.hasta || 0));     // ya mando la otra y se le pregunto si es la correccion
+if (yaMando) return [];
+op.corregir = { ts, hasta: ts + 24 * 3600000, fila: v.fila, borrada: true, publicacion: v.publicacion, nombre: v.nombre, cabecera: v.cabecera, idCaptura: v.idCaptura, nota: '', datos: v.datos, grupo: v.grupo };
+return [{ json: { jid: v.jid, ts, operacionNueva: JSON.stringify(op) } }];
+'@
+$pedirBorCode = @'
+// Pasaron 2 minutos. Si ya mando la cuenta (la marca se borro o cambio), o si Kelvin esta atendiendo ese chat, no se le escribe.
+const m = $('Marcar Op Borrada').first().json;
+let op = {}, pausa = '';
+try { const raw = $('Redis Releer Op Borrada').first().json.operacion; op = (typeof raw === 'string' ? JSON.parse(raw) : raw) || {}; } catch(e){ op = {}; }
+try { pausa = $('Redis Leer Pausa Borrada').first().json.pausaBot || ''; } catch(e){}
+if (pausa || !op.corregir || op.corregir.ts !== m.ts) return [];
+return [{ json: { number: m.jid, text: 'Vi que borraste los datos de la cuenta 🙏 Tu envío queda detenido hasta que me los pases de nuevo (banco, número, titular y cédula), porfa.' } }];
+'@
+$enviarBor = { param($cuerpo) [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'
+  sendHeaders = $true; headerParameters = [ordered]@{ parameters = @( ,[ordered]@{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'; jsonBody = $cuerpo; options = @{} } }
+$siBor = { param($id, $valor) [ordered]@{ conditions = [ordered]@{ options = [ordered]@{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+  conditions = @( ,[ordered]@{ id = $id; leftValue = $valor; rightValue = $true; operator = [ordered]@{ operation = 'equals'; type = 'boolean' } } ); combinator = 'and' } } }
+$nodoBor = { param($n, $nombre, $tipo, $ver, $x, $y, $params, $mas)
+  $r = [ordered]@{ parameters = $params; id = ('b0300000-00{0}-4a00-9c00-borrado000{0}' -f $n); name = $nombre; type = ('n8n-nodes-base.' + $tipo); typeVersion = $ver; position = @([int]$x, [int]$y) }
+  foreach ($k in $mas.Keys) { $r[$k] = $mas[$k] }
+  $r }
+$leeBor = [ordered]@{ onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisBor }
+$guardaBor = [ordered]@{ onError = 'continueRegularOutput'; credentials = $credRedisBor }
+$enviaBor = [ordered]@{ onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $credEvoBor }
+$filtroBor = "={{ 'cuentas=cs.' + JSON.stringify([{ id: `$('Cuando lo Llama el Bot').first().json.idBorrado }]) + '&estado=in.(en_proceso,en_espera)' }}"
+$nodes += @(
+  (& $nodoBor '11' 'Redis Anotar Borrado' 'redis' 1 -1060 -3200 ([ordered]@{ operation = 'set'; key = '={{ ''borrado:'' + $json.idBorrado }}'; value = '1'; keyType = 'string'; expire = $true; ttl = 432000 }) $guardaBor),
+  (& $nodoBor '12' 'Buscar Cuenta Borrada' 'supabase' 1 -820 -3200 ([ordered]@{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_detal_por_whatsapp'; limit = 10; returnAll = $false; filterType = 'string'; filterString = $filtroBor }) ([ordered]@{ onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credSupaBor })),
+  (& $nodoBor '13' '¿Era una Cuenta que ya Pasó?' 'code' 2 -580 -3200 ([ordered]@{ jsCode = $evaluarBorCode }) @{}),
+  (& $nodoBor '14' '¿Buscar Otra Vez?' 'if' 2.2 -340 -3200 (& $siBor 'bor-otra' '={{ $json.buscarOtraVez }}') @{}),
+  (& $nodoBor '15' 'Esperar 1 min la Cuenta' 'wait' 1.1 -100 -3380 ([ordered]@{ amount = 60; unit = 'seconds' }) ([ordered]@{ webhookId = 'b0300000-0015-4a00-9c00-borrado00015' })),
+  (& $nodoBor '16' 'Redis Leer Pub Borrada' 'redis' 1 -100 -3200 ([ordered]@{ operation = 'get'; key = '={{ ''grupoMsg:'' + ($json.publicacion || ''nada'') }}'; propertyName = 'pubBorrada'; keyType = 'string'; options = @{} }) $leeBor),
+  (& $nodoBor '17' 'Preparar Cuenta Borrada' 'code' 2 140 -3200 ([ordered]@{ jsCode = $prepararBorCode }) @{}),
+  (& $nodoBor '18' '¿Ya Está en el Grupo?' 'if' 2.2 380 -3560 (& $siBor 'bor-grupo' '={{ !$json.espera }}') @{}),
+  (& $nodoBor '19' 'Avisar Cuenta Borrada' 'httpRequest' 4 620 -3560 (& $enviarBor '={{ JSON.stringify($json.cuerpo) }}') $enviaBor),
+  (& $nodoBor '20' 'Datos Cuenta Borrada' 'code' 2 380 -3380 ([ordered]@{ jsCode = "// Si nadie manda la cuenta buena, de noche sale con el aviso (Liberar operaciones de la noche mira esta nota).`nreturn `$input.all().map((i, n) => ({ json: { filaId: i.json.fila, notas: 'CUENTA BORRADA por el cliente: no pagar hasta que mande la buena' }, pairedItem: { item: n } }));" }) @{}),
+  (& $nodoBor '21' 'Anotar Borrada en Supabase' 'supabase' 1 620 -3380 ([ordered]@{ resource = 'row'; operation = 'update'; tableId = 'transacciones_detal_por_whatsapp'; filterType = 'string'; filterString = "={{ 'id=eq.' + `$json.filaId + '&estado=in.(en_proceso,en_espera)' }}"; dataToSend = 'autoMapInputData'; inputsToIgnore = 'filaId' }) ([ordered]@{ onError = 'continueRegularOutput'; credentials = $credSupaBor })),
+  (& $nodoBor '22' 'Redis Leer Op Borrada' 'redis' 1 380 -3200 ([ordered]@{ operation = 'get'; key = '={{ ''op:'' + $json.jid }}'; propertyName = 'operacion'; keyType = 'string'; options = @{} }) ([ordered]@{ onError = 'continueRegularOutput'; alwaysOutputData = $true; executeOnce = $true; credentials = $credRedisBor })),
+  (& $nodoBor '23' 'Marcar Op Borrada' 'code' 2 620 -3200 ([ordered]@{ jsCode = $marcarBorCode }) @{}),
+  (& $nodoBor '24' 'Redis Guardar Op Borrada' 'redis' 1 860 -3200 ([ordered]@{ operation = 'set'; key = '={{ ''op:'' + $json.jid }}'; value = '={{ $json.operacionNueva }}'; keyType = 'string'; expire = $true; ttl = 432000 }) $guardaBor),
+  (& $nodoBor '25' 'Esperar 2 min la Buena' 'wait' 1.1 1100 -3200 ([ordered]@{ amount = 120; unit = 'seconds' }) ([ordered]@{ webhookId = 'b0300000-0025-4a00-9c00-borrado00025' })),
+  (& $nodoBor '26' 'Redis Releer Op Borrada' 'redis' 1 1340 -3200 ([ordered]@{ operation = 'get'; key = "={{ 'op:' + `$('Marcar Op Borrada').first().json.jid }}"; propertyName = 'operacion'; keyType = 'string'; options = @{} }) $leeBor),
+  (& $nodoBor '27' 'Redis Leer Pausa Borrada' 'redis' 1 1580 -3200 ([ordered]@{ operation = 'get'; key = "={{ 'pausaBot:' + `$('Marcar Op Borrada').first().json.jid }}"; propertyName = 'pausaBot'; keyType = 'string'; options = @{} }) $leeBor),
+  (& $nodoBor '28' '¿Sigue sin la Buena?' 'code' 2 1820 -3200 ([ordered]@{ jsCode = $pedirBorCode }) @{}),
+  (& $nodoBor '29' 'Pedir Cuenta al Cliente' 'httpRequest' 4 2060 -3200 (& $enviarBor '={{ JSON.stringify($json) }}') $enviaBor)
+)
+$uneBor = { param($de, $a) $r = @(); foreach ($sal in $a) { $r += ,@( $sal | ForEach-Object { [ordered]@{ node = $_; type = 'main'; index = 0 } } ) }; $connections[$de] = [ordered]@{ main = $r } }
+& $uneBor 'Redis Anotar Borrado' @( ,@('Buscar Cuenta Borrada') )
+& $uneBor 'Buscar Cuenta Borrada' @( ,@('¿Era una Cuenta que ya Pasó?') )
+& $uneBor '¿Era una Cuenta que ya Pasó?' @( ,@('¿Buscar Otra Vez?') )
+& $uneBor '¿Buscar Otra Vez?' @( @('Esperar 1 min la Cuenta'), @('Redis Leer Pub Borrada') )
+& $uneBor 'Esperar 1 min la Cuenta' @( ,@('Buscar Cuenta Borrada') )
+& $uneBor 'Redis Leer Pub Borrada' @( ,@('Preparar Cuenta Borrada') )
+# El orden importa: la rama que espera 2 minutos va de ultima (y mas abajo en el canvas), o el aviso al grupo saldria tarde.
+& $uneBor 'Preparar Cuenta Borrada' @( ,@('¿Ya Está en el Grupo?', 'Datos Cuenta Borrada', 'Redis Leer Op Borrada') )
+& $uneBor '¿Ya Está en el Grupo?' @( ,@('Avisar Cuenta Borrada') )
+& $uneBor 'Datos Cuenta Borrada' @( ,@('Anotar Borrada en Supabase') )
+& $uneBor 'Redis Leer Op Borrada' @( ,@('Marcar Op Borrada') )
+& $uneBor 'Marcar Op Borrada' @( ,@('Redis Guardar Op Borrada') )
+& $uneBor 'Redis Guardar Op Borrada' @( ,@('Esperar 2 min la Buena') )
+& $uneBor 'Esperar 2 min la Buena' @( ,@('Redis Releer Op Borrada') )
+& $uneBor 'Redis Releer Op Borrada' @( ,@('Redis Leer Pausa Borrada') )
+& $uneBor 'Redis Leer Pausa Borrada' @( ,@('¿Sigue sin la Buena?') )
+& $uneBor '¿Sigue sin la Buena?' @( ,@('Pedir Cuenta al Cliente') )
+# Salida 5 del Router ('borrado')
+$routerOp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ options = [ordered]@{ typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+  conditions = @( ,[ordered]@{ id = 'op-borrado'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'borrado'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'borrado' }
+if ($connections['Router Operadoras'].main.Count -ne 5) { throw 'El Router Operadoras no tiene 5 salidas: revisar antes de agregar borrado.' }
+$connections['Router Operadoras'].main += ,@( [ordered]@{ node = 'Redis Anotar Borrado'; type = 'main'; index = 0 } )
+
 $wf = [ordered]@{
   name = 'Bot JK - Grupos de Operadoras'
   nodes = $nodes

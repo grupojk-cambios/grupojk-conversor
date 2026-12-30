@@ -760,13 +760,26 @@ try {
 if (!op || typeof op !== 'object') op = {};
 // Lo pendiente vale MINUTOS_PENDIENTE. Si llego fuera de horario, vale hasta MINUTOS_PENDIENTE
 // despues de abrir (una captura de las 11 pm espera la cuenta hasta las 11 am). Se guarda en 'hasta'.
+// (30/12) Lo que el cliente BORRO no se usa: ni lo que acaba de mandar ni la cuenta que estaba guardada. De la foto de un deposito solo se
+// quita lo que escribio con ella.
+const borrados = new Set();
+try {
+  const ids = $('Ids por Revisar').all().map(i => i.json.idRevisar);
+  $('Redis Leer Borrados').all().forEach((it, i) => { if (it.json && it.json.borrado && ids[i]) borrados.add(ids[i]); });
+} catch(e){}
+const sinBorrar = l => (Array.isArray(l) ? l : []).filter(m => !(m && m.id && borrados.has(m.id)));
+if (borrados.size) mensajes = mensajes.map(m => {
+  if (!m || !borrados.has(m.id)) return m;
+  const foto = String(m.texto || '').match(/\[El cliente envio un COMPROBANTE[^\]]*\]/i);
+  return foto ? Object.assign({}, m, { texto: foto[0] }) : null;
+}).filter(Boolean);
 const vigente = x => !!x && typeof x.ts === 'number'
   && ((typeof x.hasta === 'number') ? ahora <= x.hasta : (ahora - x.ts) <= MINUTOS_PENDIENTE * 60000);
 function venceEn(ts){
   const h = horarioDe(ts), base = ts + MINUTOS_PENDIENTE * 60000;
   return h.abierto ? base : Math.max(base, h.proximaApertura + MINUTOS_PENDIENTE * 60000);
 }
-let cuentaGuardada = (op.cuenta && vigente(op.cuenta) && Array.isArray(op.cuenta.mensajes)) ? op.cuenta.mensajes : [];
+let cuentaGuardada = (op.cuenta && vigente(op.cuenta) && Array.isArray(op.cuenta.mensajes)) ? sinBorrar(op.cuenta.mensajes) : [];
 const capturasGuardadas = Array.isArray(op.capturas) ? op.capturas.filter(vigente) : [];
 const hechos = Array.isArray(op.hechos) ? op.hechos.filter(h => h && (ahora - (h.ts || 0)) <= HORAS_RECORDAR * 3600000) : [];
 
@@ -1428,7 +1441,7 @@ for (const m of mensajes){
 // esperando guardada), tambien un texto con palabras de cuenta o banco, pero nunca una pregunta.
 // La operadora pidio VERIFICAR los datos de una cuenta de este cliente (nodo "Marcar Corregir Datos"):
 // lo que mande ahora con datos de cuenta es la correccion, aunque no traiga captura (ver 'correccion').
-const corregir = (op.corregir && typeof op.corregir.ts === 'number' && (ahora - op.corregir.ts) <= HORAS_CORREGIR * 3600000) ? op.corregir : null;
+const corregir = (op.corregir && typeof op.corregir.ts === 'number' && (typeof op.corregir.hasta === 'number' ? ahora <= op.corregir.hasta : (ahora - op.corregir.ts) <= HORAS_CORREGIR * 3600000)) ? op.corregir : null;
 const hayCaptura = capturas.length > 0 || capturasGuardadas.length > 0;
 const cuentasAhora = [];
 for (const m of mensajes){
@@ -1631,10 +1644,56 @@ const cuentasDep = depuradas.cuentas;
 const sinMonto = cuentasDep.filter(c => c.monto === null).length;
 const faltaMonto = cuentasDep.length > 1 ? sinMonto > 0 : (cuentasDep.length === 1 && sinMonto === 1 && montoDeposito === null);
 
+// ===== EL CLIENTE CORRIGE LA CUENTA DE UN ENVIO QUE YA PASO (30/12, Kelvin) =====
+// Una clienta borro su pago movil, mando la cuenta buena 5 minutos despues, y el bot le pidio "la captura" como si fuera otro envio.
+//   - borro la cuenta ("Grupos de Operadoras" dejo la marca op.corregir con la fila de Supabase): lo que mande ahora es la correccion.
+//   - no la borro, pero manda otra cuenta a los pocos minutos y todavia no se ha pagado: se le pregunta si es para corregir.
+// Si mientras tanto ya se pago, NO se pasa otra cuenta al grupo (se pagaria dos veces): lo revisa un asesor.
+const MINUTOS_CORRIGE = 30, HORAS_PREGUNTA_CORREGIR = 2;
+const filaViva = r => !!r && (r.estado === 'en_proceso' || r.estado === 'en_espera');
+const buscaFila = id => historial.find(r => String(r.id) === String(id)) || null;
+const corrigeFila = r => {
+  const c = listaDe(r.cuentas)[0] || {}, nombre = String(r.nombre_cliente || 'Cliente');
+  return { fila: r.id, espera: r.estado === 'en_espera', publicacion: String(listaDe(r.id_msgs_grupo)[0] || ''), nombre, cabecera: nombre + (typeof c.monto === 'number' ? ' - $' + fmtMonto(c.monto) : ''),
+           idCaptura: String(r.id_msg_captura || ''), nota: '', datos: String(c.texto || ''), grupo: String(c.grupo || '') };
+};
+let refCorrige = corregir, textoCorrige = cuentasAhora, yaSePago = false;
+if (corregir && corregir.fila){
+  const r = buscaFila(corregir.fila);
+  if (r && filaViva(r)) refCorrige = Object.assign(corrigeFila(r), { ts: corregir.ts, hasta: corregir.hasta, borrada: true }, corregir.grupo ? { grupo: corregir.grupo } : {});
+  else if (r) yaSePago = true;
+}
+const pregCorrige = (!corregir && op.pregCorrige && vigente(op.pregCorrige) && sinBorrar(op.pregCorrige.mensajes).length) ? op.pregCorrige : null;
+const llanoAhora = String(textoAhora || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const diceCorrige = /\b(corr[ei][gj]\w*|equivo\w*|(cuenta|esa|esta|la|datos?) (es la |son los )?(correct[oa]s?|buen[oa]s?)|cambi(a|ar|ame|o|e|en) (de |la |esa )?cuenta|(esa|esta|la otra) no (es|era|va))\b/.test(llanoAhora);
+const diceOtroEnvio = /\b(otro|otra|nuevo|nueva|aparte|distint[oa])\b/.test(llanoAhora) || /^\W*no\b/.test(llanoAhora);
+const diceSi = (esAfirmacion(textoAhora) || (/^\W*(si|sip|claro|correcto|exacto|asi es)\b/.test(llanoAhora) && !/[?¿]/.test(llanoAhora) && llanoAhora.trim().split(/\s+/).length <= 5)) && !diceOtroEnvio;
+let candidata = null;
+if (!corregir && (!base.modo || base.modo === 'detal') && cuentasAhora.length && !capturasOp.length){
+  const cuentasNuevas = depurarCuentas(cuentasAhora).cuentas;
+  const u = historial.find(r => r.estado !== 'cancelada' && r.estado !== 'repetida');
+  if (cuentasNuevas.length === 1 && u && (ahora - (Date.parse(u.creado) || 0)) <= MINUTOS_CORRIGE * 60000){
+    const vivas = historial.filter(r => filaViva(r) && (u.id_msg_captura ? r.id_msg_captura === u.id_msg_captura : r.id === u.id));
+    const montoDe1 = r => (listaDe(r.cuentas)[0] || {}).monto;
+    const mismoMonto = vivas.filter(r => cuentasNuevas[0].monto !== null && montoDe1(r) === cuentasNuevas[0].monto);
+    candidata = vivas.length === 1 ? vivas[0] : (mismoMonto.length === 1 ? mismoMonto[0] : null);      // con varias cuentas y sin saber cual, sigue como siempre
+    // La misma captura con la misma cuenta es que la volvio a mandar: sigue siendo 'repetido'.
+    if (candidata && todasRepetidas && datosDe(cuentasAhora.map(m => m.texto).join('\n')).sort().join('|') === datosDe(corrigeFila(candidata).datos).sort().join('|')) candidata = null;
+  }
+}
+let contestoOtroEnvio = false;
 let estado = 'nada';
-if (todasRepetidas) estado = 'repetido';
-// Los datos corregidos que pidio la operadora: sin captura de por medio (si manda otra captura, es otra operacion).
-else if (corregir && cuentasAhora.length && !capturasOp.length) estado = 'correccion';
+// Los datos corregidos que pidio la operadora (o que el cliente borro): sin captura de por medio (si manda otra captura, es otra operacion).
+if (corregir && cuentasAhora.length && !capturasOp.length) estado = yaSePago ? 'correccion_tarde' : 'correccion';
+else if (candidata && diceCorrige){ estado = 'correccion'; refCorrige = corrigeFila(candidata); }
+else if (candidata) estado = 'confirmar_correccion';
+else if (pregCorrige && !cuentasAhora.length && !capturasOp.length && (diceCorrige || diceSi)){
+  const r = buscaFila(pregCorrige.fila);
+  textoCorrige = sinBorrar(pregCorrige.mensajes);
+  if (r && filaViva(r)){ estado = 'correccion'; refCorrige = corrigeFila(r); } else estado = 'correccion_tarde';
+}
+else if (pregCorrige && !cuentasAhora.length && !capturasOp.length && diceOtroEnvio && cuentasOp.length){ estado = 'falta_captura'; contestoOtroEnvio = true; }
+else if (todasRepetidas) estado = 'repetido';
 else if (capturasOp.length && pedirConfirmarRepetida) estado = 'confirmar_repetida';
 else if (capturasOp.length && cuentasOp.length) estado = faltaMonto ? 'falta_monto' : ((cuadre && !cuadre.cuadra) ? 'no_cuadra' : 'completo');
 else if (capturasOp.length && propuestaNueva) estado = 'confirmar_cuenta';
@@ -1693,8 +1752,18 @@ const NOTA = {
 // Los datos corregidos de la cuenta que la operadora pidio verificar: van a transferir (ver "Preparar Correccion").
 NOTA.correccion = 'el cliente mando los datos corregidos de la cuenta que la operadora pidio verificar; ya se le pasaron a la operadora. '
   + 'Responde SOLO: "Listo, recibido ✅ Ya se lo pasé a la operadora con los datos corregidos."';
+if (estado === 'correccion' && !(refCorrige && refCorrige.nota)) NOTA.correccion = 'el cliente mando la cuenta corregida de su envio; ya se cambio. Responde SOLO: "'
+  + (refCorrige && refCorrige.espera ? 'Listo, recibido ✅ Tu envío queda con la cuenta corregida."' : 'Listo, recibido ✅ Ya le pasé la cuenta corregida a la operadora."');
+NOTA.correccion_tarde = 'el cliente quiere cambiar la cuenta, pero ese envio YA se pago a la cuenta anterior. NO se vuelve a pagar: lo revisa un asesor. '
+  + 'Responde SOLO: "Ese envío ya salió a la cuenta anterior 🙏 Un asesor lo revisa y te escribe en unos minutos."';
+const PREGUNTA_CORRIGE = '¿Esta cuenta es para corregir la del envío que me acabas de pasar? Respóndeme *sí*. Si es para otro envío, mándame la captura del depósito 👍';
+NOTA.confirmar_correccion = 'el cliente mando otra cuenta a los pocos minutos de su envio, que todavia no se ha pagado. NO digas que ya se cambio ni que se procesa. Responde SOLO: "' + PREGUNTA_CORRIGE + '"';
+if (contestoOtroEnvio) NOTA.falta_captura = 'el cliente aclaro que la cuenta que mando es para OTRO envio y falta la captura de ese deposito. Si pregunto algo, respondelo; y dile corto: "Perfecto 👍 Entonces envíame la captura del depósito de ese envío"';
+if (pregCorrige) NOTA.nada = 'el cliente mando otra cuenta y todavia no aclara si es para corregir la de su envio o para otro envio. Si pregunto otra cosa, respondelo; y al final preguntale corto: "' + PREGUNTA_CORRIGE + '"';
 // Todavia no los corrige: si pregunta, que sepa que hay que revisar.
-if (corregir) NOTA.nada = 'la operadora pidio verificar los datos de una cuenta de este cliente (indico: "' + String(corregir.nota || 'verificar datos') + '") '
+if (corregir && corregir.fila) NOTA.nada = 'el cliente borro los datos de la cuenta de su envio y ese envio esta detenido hasta que los mande. Si pregunto otra cosa, respondelo; '
+  + 'y pidele corto: "Pásame de nuevo los datos de la cuenta (banco, número, titular y cédula), porfa 🙏". Si dice que la que borro estaba bien, que la mande otra vez.';
+else if (corregir) NOTA.nada = 'la operadora pidio verificar los datos de una cuenta de este cliente (indico: "' + String(corregir.nota || 'verificar datos') + '") '
   + 'y todavia no los manda corregidos. Si pregunta que esta mal o que tiene que hacer, dile corto que revise bien los datos de esa cuenta '
   + '(banco, numero de cuenta o telefono, titular y cedula) y te los mande corregidos. Si escribe otra cosa, respondele normal.';
 if (propuestaNueva) NOTA.confirmar_cuenta = 'el cliente quiere usar la misma cuenta destino de la vez pasada. Responde SOLO esto, con la cuenta copiada tal cual: "¿Te lo envío a esta cuenta? 👇\n\n' + propuestaNueva.mensajes[0].texto + '\n\nResponde *sí* para confirmar"';
@@ -1888,12 +1957,17 @@ if (estado === 'completo' || estado === 'confirmar_efectivo'){
   }
 } else if (estado === 'falta_captura'){
   nueva.cuenta = { mensajes: cuentasOp, ts: ahora, hasta: venceEn(ahora) };
-} else if (estado === 'correccion'){
+} else if (estado === 'confirmar_correccion'){
+  // Queda guardada por si es otro envio (y falta la captura), y con la pregunta hecha por si es la correccion.
+  nueva.cuenta = { mensajes: cuentasAhora, ts: ahora, hasta: venceEn(ahora) };
+  nueva.pregCorrige = { fila: candidata.id, mensajes: cuentasAhora, ts: ahora, hasta: ahora + HORAS_PREGUNTA_CORREGIR * 3600000 };
+} else if (estado === 'correccion' || estado === 'correccion_tarde'){
   // nada queda pendiente: la correccion ya se pasa a transferir
 } else {
   // repetido o nada: lo que estaba pendiente sigue pendiente
   nueva.cuenta = cuentaGuardada.length ? { mensajes: cuentaGuardada, ts: op.cuenta.ts, hasta: op.cuenta.hasta } : null;
   nueva.capturas = capturasGuardadas;
+  if (pregCorrige) nueva.pregCorrige = pregCorrige;
 }
 if (estado !== 'completo' && (vipGuardado || mencionoVip)) {
   nueva.vip = (op.vip && vigente(op.vip)) ? op.vip : { ts: ahora, hasta: venceEn(ahora) };
@@ -1931,9 +2005,11 @@ if (estado === 'completo'){
 // si en el medio se procesa otra operacion completa, tambien se borra.
 let correccion = null;
 if (estado === 'correccion'){
-  correccion = { publicacion: corregir.publicacion || '', nombre: corregir.nombre || '', cabecera: corregir.cabecera || '', idCaptura: corregir.idCaptura || '',
-                 nota: corregir.nota || '', grupo: corregir.grupo || '', idCuenta: (cuentasAhora[0] && cuentasAhora[0].id) || '', texto: cuentasAhora.map(m => m.texto).join('\n\n') };
-} else if (corregir && estado !== 'completo'){
+  const cc = refCorrige, mismos = t => datosDe(t).sort().join('|'), textoNuevo = textoCorrige.map(m => m.texto).join('\n\n');
+  correccion = { publicacion: cc.publicacion || '', nombre: cc.nombre || '', cabecera: cc.cabecera || '', idCaptura: cc.idCaptura || '',
+                 fila: cc.fila || '', espera: Boolean(cc.espera), igual: Boolean(cc.fila && cc.borrada && mismos(textoNuevo) && mismos(textoNuevo) === mismos(cc.datos)),
+                 nota: cc.nota || '', grupo: cc.grupo || '', idCuenta: (textoCorrige[0] && textoCorrige[0].id) || '', texto: textoNuevo };
+} else if (corregir && estado !== 'completo' && estado !== 'correccion_tarde'){
   nueva.corregir = corregir;
 }
 
@@ -2643,7 +2719,7 @@ return [{ json: { modo: ['escalar', 'frase'].indexOf(v.modo) !== -1 ? v.modo : '
 let ro = {};
 try { ro = $('Revisar Operacion').first().json || {}; } catch(e){ ro = {}; }
 const c = ro.correccion;
-if (!c || !c.texto || !c.publicacion) return [];
+if (!c || !c.texto || !(c.publicacion || (c.fila && c.espera))) return [];
 let jid = '';
 try { jid = String($('Cuando lo Llama el Bot').first().json.jid || ''); } catch(e){}
 if (!jid) return [];
@@ -2653,8 +2729,12 @@ const montoViejo = (String(c.cabecera || '').match(/ - \$([0-9]+(?:[.,][0-9]{1,2
 const monto = montoNuevo || montoViejo;
 const nombre = String(c.nombre || 'Cliente');
 const cabecera = montoNuevo ? (nombre + ' - $' + montoNuevo) : (c.cabecera || nombre);
-const texto = '✏️ DATOS CORREGIDOS (la operadora pidió: ' + String(c.nota || 'verificar') + ')\n' + cabecera + '\n\n' + String(c.texto).trim();
-return [{ json: { modoPublicar: 'correccion', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
+// (30/12) Si la cambio el propio cliente (la borro, o dijo que era para corregir), se dice que la anterior ya no va.
+const titulo = !c.fila ? 'DATOS CORREGIDOS (la operadora pidió: ' + String(c.nota || 'verificar') + ')'
+  : c.igual ? 'DATOS CORREGIDOS: el cliente mandó la MISMA cuenta otra vez, sí se puede pagar' : 'DATOS CORREGIDOS por el cliente: paga a ESTA, la cuenta anterior NO va';
+const texto = '✏️ ' + titulo + '\n' + cabecera + '\n\n' + String(c.texto).trim();
+// Lo que llego de noche todavia no esta en el grupo: solo se cambia la fila, y al abrir sale con la cuenta buena.
+return [{ json: { modoPublicar: c.fila && c.espera ? 'correccion_espera' : 'correccion', fila: c.fila || '', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
                   datos: String(c.texto).trim(), grupo: String(c.grupo || ''), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto } }];
 '@
     }
@@ -3987,6 +4067,31 @@ foreach($nom in @('Revisar Operacion', 'Armar Filas Noche')){
   $nd = $nodes | Where-Object { $_.name -eq $nom }
   if(-not $nd -or -not $nd.parameters.jsCode.Contains('const DESTINO_DETAL = (function(){')){ throw ('No quedo DESTINO_DETAL en ' + $nom) }
 }
+
+# ===================== LO QUE EL CLIENTE BORRO NO CUENTA (30/12, Kelvin) =====================
+# Redis Leer Pregunta -> Ids por Revisar -> Redis Leer Borrados (uno por mensaje) -> Consultar Operaciones WhatsApp (una sola vez)
+$nodes += [ordered]@{
+  parameters = [ordered]@{ jsCode = @'
+// Un renglon por cada mensaje con el que se va a trabajar (los de ahora y la cuenta guardada), para saber si el cliente lo borro.
+let msgs = [], op = {};
+try { msgs = $('Cuando lo Llama el Bot').first().json.mensajes || []; } catch(e){}
+try { const raw = $('Redis Leer Operacion').first().json.operacion; op = (typeof raw === 'string' ? JSON.parse(raw) : raw) || {}; } catch(e){ op = {}; }
+const de = x => (x && Array.isArray(x.mensajes)) ? x.mensajes : [];
+const ids = (Array.isArray(msgs) ? msgs : []).concat(de(op.cuenta), de(op.pregCorrige)).map(m => String((m && m.id) || '')).filter((x, i, a) => x && a.indexOf(x) === i);
+return (ids.length ? ids : ['nada']).map(idRevisar => ({ json: { idRevisar }, pairedItem: { item: 0 } }));
+'@ }
+  type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1456, 240); id = 'b0300000-0003-4a00-9a00-borrado00003'; name = 'Ids por Revisar'
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ operation = 'get'; key = '={{ ''borrado:'' + $json.idRevisar }}'; keyType = 'string'; propertyName = 'borrado'; options = @{} }
+  type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1680, 240); id = 'b0300000-0004-4a00-9a00-borrado00004'; name = 'Redis Leer Borrados'
+  onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = [ordered]@{ redis = [ordered]@{ id = 'SKkvpS5A65SOcmJs'; name = 'Redis memoria para Cambios JK' } }
+}
+if($connections['Redis Leer Pregunta'].main[0][0].node -ne 'Consultar Operaciones WhatsApp'){ throw 'Redis Leer Pregunta ya no va a Consultar Operaciones: revisar' }
+$connections['Redis Leer Pregunta'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Ids por Revisar'; type = 'main'; index = 0 } ) ) }
+$connections['Ids por Revisar'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Redis Leer Borrados'; type = 'main'; index = 0 } ) ) }
+$connections['Redis Leer Borrados'] = [ordered]@{ main = @( ,@( [ordered]@{ node = 'Consultar Operaciones WhatsApp'; type = 'main'; index = 0 } ) ) }
+($nodes | Where-Object { $_.name -eq 'Consultar Operaciones WhatsApp' })['executeOnce'] = $true
 
 # ===================== LA CUENTA QUE CAROLINA VERIFICA PASA A VENTAS MAYOR (28/12, cuenta_ventas_mayor.js) =====================
 # Se anota en Redis (cuentaVentas:<id del mensaje>, 48 h) la cuenta que se le acaba de mandar a Carolina. Su emoji lo atiende "Grupos de

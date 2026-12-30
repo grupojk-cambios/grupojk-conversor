@@ -171,7 +171,7 @@ console.log('=== 6) El id del mensaje con la cuenta viaja hasta el final ===');
   // "Combinar" tiene que entender el formato nuevo {id,texto} Y el viejo (texto pelado),
   // porque al desplegar puede haber mensajes guardados de antes en Redis.
   const combinar = (mensajes) => {
-    const $ = (n) => ({ item: { json: { mensajes } } });
+    const $ = (n) => ({ item: { json: { mensajes } }, first: () => ({ json: { mensajes } }), all: () => [] });
     return new Function('$', code('Combinar'))($)[0].json;
   };
 
