@@ -1101,7 +1101,9 @@ function pideCuentaDelDia(grupo, fila){
   if (/\b(esa|esta|mi|mis|su|tu|otra)\s+(cuenta|cta)\b|\b(llave|saqu\w+|cancel\w+|bloque\w+|descont\w+|equivoc\w+|mala|error|cliente|proveedor|no\s+(tengo|puedo|pas\w+)|se\s+envio|me\s+(diste|pasaste|enviaste|mandaste)|te\s+pase|ya\s+(pase|te|le))\b/.test(t)) return '';
   const PARA = '(?:para|pa)\\s+(?:\\w+\\s+)?(?:pagar\\w*|pasar\\w*|deposit\\w*|transfer\\w*|abonar\\w*|pago|abono|hoy)';
   if (/\b(debo|total|saldo|cuanto|resta)\b/.test(t) && !new RegExp('\\b(?:cuenta|cta)\\s+' + PARA).test(t)) return '';
-  const PIDE = '(?:me\\s+)?(?:pasa(?:s|n|me|nme|rme)?|pasar|da(?:me|s|n)?|manda(?:s|n|me|r|rme)?|envia(?:s|n|me|r|rme)?|indica(?:s|n|me|r)?|regala(?:me|s)?|comparte(?:me)?|facilita(?:me|s)?|necesito|quiero|cual\\s+es|a\\s+que|en\\s+que|que)';
+  // (30/12) "pásenme una cuenta", "envíeme la cuenta": las formas de usted y ustedes. "le pasé la cuenta" o "no me pasen la cuenta" no la piden.
+  const USTED = /\b(?:pas|mand|envi)é(?![a-zñ])/i.test(String(fila.texto || '').normalize('NFC')) ? '' : '(?<!\\b(?:no|se|le|les|te|lo|la|ya|no\\s+me)\\s)(?:pase(?:n|me|nme)?|mande(?:n|me|nme)?|envie(?:n|me|nme)?|den?me|den|regalenme|indiquenme|compartanme|facilitenme)|';
+  const PIDE = '(?:me\\s+)?(?:' + USTED + 'pasa(?:s|n|me|nme|rme)?|pasar|da(?:me|s|n)?|manda(?:s|n|me|r|rme)?|envia(?:s|n|me|r|rme)?|indica(?:s|n|me|r)?|regala(?:me|s)?|comparte(?:me)?|facilita(?:me|s)?|necesito|quiero|cual\\s+es|a\\s+que|en\\s+que|que)';
   if (new RegExp('\\b' + PIDE + '\\s+(?:(?:por|favor|porfa|porfavor|amigo|tu|el|numero|nro|de|la|una)\\s+){0,5}(?:cuenta|cta)\\b').test(t)) return pais;
   if (new RegExp('\\b(?:cuenta|cta)\\s+(?:' + PARA + '|del\\s+dia|de\\s+hoy|disponible)\\b').test(t)) return pais;
   return new RegExp('^(?:(?:hola|buenas?|buenos|buen|dias?|tardes?|noches?|amigo|bro)\\s+)*(?:la\\s+)?(?:cuenta|cta)(?:\\s+(?:(?:de|para|en)\\s+)?' + DE_PAIS + ')?(?:\\s+(?:para\\s+recibir|por\\s+favor|porfa|porfavor|amigo|hoy))*$').test(t) ? pais : '';

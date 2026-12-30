@@ -3297,6 +3297,15 @@ console.log('=== 21/12: EL BOT CONTESTA EN LOS GRUPOS: tasas, cotizaciones, ¿ha
     const e = alCli(real(t));
     chk(e.length === 2 && e[0].texto.includes('cuenta de ' + p + ' ') && e[1].texto.includes('000-' + num) && (e[1].texto.match(/000-/g) || []).length === 1 && !/0\.000/.test(e[1].texto), 'la cuenta de ' + p + ': "' + t + '"', '-> ' + JSON.stringify(e.map(x => x.texto)));
   }
+  // (30/12) las formas de usted y ustedes, con y sin país
+  for (const [t, p] of [['Porfa pásenme una cuenta para depositar pesos colombianos', 'Colombia'], ['Pásenme la cuenta', 'Ecuador'], ['me pasen la cuenta de Colombia por favor', 'Colombia'], ['mándenme la cuenta de Perú', 'Perú'], ['que me manden la cuenta por favor', 'Ecuador'],
+    ['envíenme la cuenta', 'Ecuador'], ['me envíen una cuenta de nequi', 'Colombia'], ['Denme la cuenta', 'Ecuador'], ['me den la cuenta para pagar', 'Ecuador'], ['regálenme una cuenta de Colombia', 'Colombia'], ['indíquenme la cuenta', 'Ecuador'], ['compártanme la cuenta de Perú', 'Perú'],
+    ['facilítenme una cuenta por favor', 'Ecuador'], ['Páseme la cuenta', 'Ecuador'], ['me pase la cuenta por favor', 'Ecuador'], ['mándeme la cuenta de Colombia', 'Colombia'], ['envíeme la cuenta', 'Ecuador'], ['Deme la cuenta para depositar', 'Ecuador']]){
+    const e = alCli(real(t));
+    chk(e.length === 2 && e[0].texto.includes('Le paso la cuenta de ' + p + ' '), 'usted / ustedes: "' + t + '" -> ' + p, '-> ' + JSON.stringify(e.map(x => x.texto)));
+  }
+  for (const t of ['ya te pasé la cuenta', 'le pasé la cuenta', 'Pasé la cuenta de Colombia', 'mandé una cuenta', 'le envié la cuenta de nequi', 'no me pasen esa cuenta', 'no me pasen la cuenta todavía', 'no manden la cuenta', 'que no se den cuenta', 'pásenme esta cuenta', 'pásenme una cuenta para enviar a Venezuela',
+    'pásenme la cuenta de Colombia o Perú', 'pásenme una cuenta para usdt', 'mándenme la cuenta de zelle']) calla(t);
   const chi = real('me pasas la cuenta de Chile');
   chk(!alCli(chi).length && chi.envios.some(e => e.jid === AVISOS && /una de Chile MAYOR/.test(e.texto)), 'Chile no esta en la hoja: al cliente nada, y avisa al equipo');
   va('me pasas la cuenta', /000-111/, 'el sabado: solo Pichincha o Guayaquil', { hora: '2026-11-28T15:00:00Z' });
