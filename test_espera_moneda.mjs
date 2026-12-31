@@ -24,9 +24,9 @@ const corr2 = async (n, d, entra, ahora) => (await new AsyncF('$', '$input', '$g
   x => { if (!(x in d)) throw new Error('nodo inesperado ' + x); return { first: () => T0(d[x])[0] || { json: {} }, all: () => T0(d[x]) }; },
   { first: () => T0(entra)[0], all: () => T0(entra) }, () => ({}), reloj(ahora)) || []).map(i => i.json);
 // Del mensaje del cliente a lo que se publica y se guarda
-function pedido(mensajes, { m = SIN_BS, ahora = DIA, filas = [], op = null, ia = 'Listo, recibido! Procesamos tu remesa enseguida ✅' } = {}){
+function pedido(mensajes, { m = SIN_BS, ahora = DIA, filas = [], op = null, ia = 'Listo, recibido! Procesamos tu remesa enseguida ✅', tasas = TASAS } = {}){
   const sd = {}, llega = { mensajes, jid: JID, mensajeCombinado: mensajes.map(x => x.texto).join('\n'), nombreCargado: 'Ana Prueba', body: { data: { key: { remoteJid: JID }, pushName: 'Ana Prueba' } } };
-  const d = { 'Consultar Tasas': [{ data: TASAS }], 'Consultar Cuentas': [{ data: 'Pais,Metodo,Disponible,Datos,Notas,Tipo\nEcuador,Banco,si,"*CUENTA AUTORIZADA*\n000-111",,' }], 'Cuando lo Llama el Bot': [llega], 'Redis Leer Monedas': [{ monedas: dicho(m, ahora) }],
+  const d = { 'Consultar Tasas': [{ data: tasas }], 'Consultar Cuentas': [{ data: 'Pais,Metodo,Disponible,Datos,Notas,Tipo\nEcuador,Banco,si,"*CUENTA AUTORIZADA*\n000-111",,' }], 'Cuando lo Llama el Bot': [llega], 'Redis Leer Monedas': [{ monedas: dicho(m, ahora) }],
     'Redis Leer Operacion': [{ operacion: op }], 'Consultar Operaciones WhatsApp': filas, 'Ids por Revisar': [], 'Redis Leer Borrados': [], 'Consultar Cliente': [{}], 'Consultar Mayorista': [{}], 'Redis Leer Modo Admin': [{}] };
   d['Code in JavaScript'] = correr(IA, 'Code in JavaScript', d, null, ahora, sd);
   const ro = correr(IA, 'Revisar Operacion', d, null, ahora, sd)[0];
@@ -95,21 +95,36 @@ const quieta = JSON.parse(JSON.stringify(n.noche[0])); delete quieta.cuentas[0].
 chk(!abrir(Object.assign({ id: 70 }, quieta)).espera, 'si ya dijeron que hay, sale normal');
 
 console.log('=== 6) "si hay bs" en el grupo de ordenes ===');
-async function dicen(texto, filas, { ahora = DIA, falla = [], supaMal } = {}){
-  const d = { 'Consultar Tasas': [{ data: TASAS }], 'Consultar Cuentas': [{ data: '' }], 'Redis Leer Monedas': [{ monedas: dicho(SIN_BS, ahora) }], 'Pedidos de Moneda': [] };
+async function dicen(texto, filas, { ahora = DIA, falla = [], supaMal, tasas = TASAS } = {}){
+  const d = { 'Consultar Tasas': [{ data: tasas }], 'Consultar Cuentas': [{ data: '' }], 'Redis Leer Monedas': [{ monedas: dicho(SIN_BS, ahora) }], 'Pedidos de Moneda': [] };
   d['Entender Pedido'] = await corr2('Entender Pedido', d, [{ texto, msgId: 'M', jid: ORD, ordenes: true }], ahora);
   if (!d['Entender Pedido'].length) return null;
   if (d['Entender Pedido'][0].pedido === 'preguntaIA') return null;
   const r = d['Armar Respuesta'] = await corr2('Armar Respuesta', d, [{}], ahora);
   if (!r.length) throw new Error(texto + JSON.stringify(d['Entender Pedido']));
   const nada = { avisar: r[0].avisar, texto: r[0].texto, clientes: [], notas: [], quedan: filas };
-  if (!(r[0].avisar || []).length) return nada;
+  if (!(r[0].avisar || []).length && !(r[0].avisarEfectivo || []).length) return nada;
+  d['Lo que Ya Hay'] = await corr2('Lo que Ya Hay', d, [{}], ahora);
   const arm = d['Armar Avisos'] = await corr2('Armar Avisos', d, filas.length ? filas : [{}], ahora);
   if (!arm.length) return nada;
   const quedan = filas.map(x => { const z = arm.find(q => q.filaId === x.id); return z && !supaMal ? Object.assign({}, x, { cuentas: z.cuentas }) : x; });
   const cl = d['Clientes por Avisar'] = await corr2('Clientes por Avisar', d, supaMal ? [{ error: 'x' }] : arm.map(z => ({ id: z.filaId })), ahora);
   const notas = await corr2('Notas de los Grupos', d, cl.length ? cl.map((c, i) => falla.includes(i) ? { error: 'x' } : { key: { id: 'W' + i } }) : [{ error: 'x' }], ahora);
   return { avisar: r[0].avisar, texto: r[0].texto, clientes: cl, notas, quedan };
+}
+// El reloj de cada 5 minutos: nadie dijo nada en el grupo, solo cambio la hoja. null = no llego a avisar.
+async function relojito(filas, hoja, { m = {}, ahora = DIA, redisMal } = {}){
+  const d = { 'Quiénes Esperan': filas };
+  if (!(await corr2('Está Abierto?', d, [{}], ahora)).length) return null;
+  d['¿Alguien Espera?'] = await corr2('¿Alguien Espera?', d, filas.length ? filas : [{}], ahora);
+  if (!d['¿Alguien Espera?'].length) return null;
+  d['Redis Monedas del Reloj'] = [redisMal ? { error: 'x' } : { monedas: dicho(m, ahora) }];
+  d['Lo que Ya Hay'] = await corr2('Lo que Ya Hay', d, [{ data: hoja }], ahora);
+  if (!d['Lo que Ya Hay'].length) return null;
+  const arm = d['Armar Avisos'] = await corr2('Armar Avisos', d, filas, ahora);
+  const quedan = filas.map(x => { const z = arm.find(q => q.filaId === x.id); return z ? Object.assign({}, x, { cuentas: z.cuentas }) : x; });
+  const clientes = d['Clientes por Avisar'] = await corr2('Clientes por Avisar', d, arm.map(z => ({ id: z.filaId })), ahora);
+  return { clientes, quedan, notas: await corr2('Notas de los Grupos', d, clientes.map((c, i) => ({ key: { id: 'W' + i } })), ahora) };
 }
 const luis = Object.assign({}, JSON.parse(JSON.stringify(filaA)), { id: 61, whatsapp: '593990000002', nombre_cliente: 'Luis Prueba' });
 luis.cuentas[0].monto = 10; luis.cuentas[0].esperaMoneda.jid = '593990000002@s.whatsapp.net';
@@ -138,6 +153,71 @@ chk((await dicen('si hay bs', [])).clientes.length === 0, 'si nadie esperaba, no
 console.log('=== 7) "Buen día" antes de la orden ===');
 for (const x of ['Buen día, No hay ninguna moneda', 'Buen dia no hay bs', 'Buenos días, si hay bs', 'Feliz tarde, si hay todas', 'Buen día 👋\nHay:\nColombia\nPerú', 'Buen día, no hay efectivo Venezuela']){ const r = await dicen(x, []); chk(r && /Anotado|efectivo/i.test(r.texto), x.replace(/\n/g, ' / '), r && r.texto); }
 chk(!(await dicen('Buen día', [])) && !(await dicen('Buen día a todos', [])), 'el saludo solo no es una orden');
+
+console.log('=== 8) el efectivo de Venezuela, por ciudad ===');
+const hojaE = (mer, vig, ccs, bs = 'Si') => ['Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Codigo,Moneda,Ciudades,País activo', 'Ecuador,1,0,1,0,USD,Dolares,,Si', 'Colombia,3600,5,3700,5,COP,Pesos,,Si', 'Venezuela,1000,5,1100,5,VES,Bolivares,,' + bs,
+  'Merida-Efectivo Venezuela,1,8,1,8,USD,Dolares,Merida,' + mer, 'Merida-Efectivo Venezuela,1,9,1,9,USD,Dolares,El Vigia,' + vig, 'Caracas-Efectivo Venezuela,1,7,1,7,USD,Dolares,Caracas,' + ccs].join('\n');
+const EF = ciudad => 'Efectivo ' + ciudad + '\nAna Prueba\nV 11111111\n04120000000\n20$', SIN_MER = hojaE('No', 'Si', 'Si');
+const cash = (c, tasas = SIN_MER, x = {}) => pedido(juntos(EF(c)), Object.assign({ m: {}, tasas }, x));
+const eMer = cash('en Mérida Venezuela');
+chk(eMer.respuesta === 'Recibido ✅ En este momento no tenemos efectivo en Mérida. Apenas actualicemos la tasa te informamos y procesamos tu transferencia 🙏' && !eMer.sticker, 'Mérida en "No": se le dice a quien la pidió', eMer.respuesta);
+chk(eMer.cuentas[0].cuenta.startsWith('⏳ No hay efectivo en Mérida') && eMer.filas[0].cuentas[0].esperaMoneda.id === 'EFECTIVO|Mérida', 'nota en el grupo y marca en Supabase', eMer.cuentas);
+for (const c of ['en Caracas Venezuela', 'en El Vigía Venezuela']){ const z = cash(c); chk(z.sticker && z.ro.estadoOperacion === 'completo' && !/⏳/.test(z.cuentas[0].cuenta), c + ': normal', z.respuesta); }
+chk(/efectivo en Tovar/.test(cash('en Tovar Venezuela', hojaE('No', 'No', 'Si')).respuesta), 'Tovar es del estado Mérida, y las dos filas están en No');
+chk(cash('en Tovar Venezuela').sticker, 'Tovar con El Vigía encendida: normal');
+chk(cash('en Maracaibo Venezuela').sticker, 'una ciudad que no está en la hoja: no se adivina');
+chk(/efectivo en Maracaibo|efectivo en Venezuela/.test(cash('en Maracaibo Venezuela', hojaE('No', 'No', 'No')).respuesta) || cash('en Maracaibo Venezuela', hojaE('No', 'No', 'No')).sticker, 'y con todas apagadas no se rompe');
+chk(cash('en Caracas Venezuela', SIN_MER, { m: SIN_BS }).sticker, '"no hay bs" no toca el efectivo');
+
+console.log('=== 9) no dijo la ciudad ===');
+const sinC = cash('en Venezuela');
+chk(sinC.ro.estadoOperacion === 'confirmar_pais' && /qué ciudad de Venezuela/.test(sinC.ro.notaIA) && !sinC.cuentas && sinC.op, 'se le pregunta y el pedido espera guardado', sinC.ro.notaIA);
+const sigue = (texto, tasas = SIN_MER) => pedido([{ id: 'M9', texto }], { m: {}, tasas, op: sinC.op, ahora: DIA + 60000 });
+const rM = sigue('en merida');
+chk(/no tenemos efectivo en Mérida/.test(rM.respuesta) && /Ciudad: Mérida/.test(rM.cuentas[0].cuenta), 'contesta Mérida: aviso, y la ciudad va en los datos', [rM.respuesta, rM.cuentas]);
+const rC = sigue('Caracas porfa');
+chk(rC.sticker && /Ciudad: Caracas/.test(rC.cuentas[0].cuenta) && /04120000000/.test(rC.cuentas[0].cuenta), 'contesta Caracas: sale normal', rC);
+const rS = sigue('Sabaneta');
+chk(rS.sticker && /Ciudad: Sabaneta/.test(rS.cuentas[0].cuenta), 'una ciudad que el bot no conoce también vale', rS.ro.notaIA);
+const rO = sigue('ok gracias');
+chk(rO.ro.estadoOperacion === 'confirmar_pais' && !rO.cuentas, '"ok gracias" no es una ciudad', rO.ro.estadoOperacion);
+chk(pedido(juntos(BS + '20$'), { m: {}, tasas: SIN_MER }).sticker, 'un pago móvil no pregunta ciudad');
+
+console.log('=== 10) "si hay efectivo Mérida" ===');
+const fE = (z, id) => Object.assign({ id, creado: new Date(DIA).toISOString() }, JSON.parse(JSON.stringify(z.filas[0]))), TODO_NO = hojaE('No', 'No', 'No', 'No');
+const fMer = fE(eMer, 80), fCcs = fE(cash('en Caracas Venezuela', TODO_NO.replace('Merida,No', 'Merida,Si')), 81), fBs = fE(pedido(juntos(BS + '20$'), { m: {}, tasas: TODO_NO }), 82), tresE = [fMer, fCcs, fBs];
+chk(fCcs.cuentas[0].esperaMoneda && fBs.cuentas[0].esperaMoneda, 'los tres quedaron esperando');
+const siM = await dicen('si hay efectivo Mérida', tresE, { tasas: TODO_NO });
+chk(siM.clientes.length === 1 && /Ya tenemos efectivo en Mérida/.test(siM.clientes[0].texto), 'solo al de Mérida', siM);
+chk((await dicen('no hay efectivo Mérida', tresE, { tasas: TODO_NO })).clientes.length === 0, '"no hay efectivo Mérida": a nadie');
+chk((await dicen('si hay efectivo al mayor', tresE, { tasas: TODO_NO }) || { clientes: [] }).clientes.length === 0, '"al mayor": a nadie del detal');
+const siT = await dicen('si hay efectivo Venezuela', tresE, { tasas: TODO_NO });
+chk(siT.clientes.length === 1 && /Mérida y efectivo en Caracas/.test(siT.clientes[0].texto), 'sin ciudad: a los de todas las ciudades', siT.clientes);
+
+console.log('=== 11) cambian la hoja a mano ===');
+chk(await relojito(tresE, TODO_NO) === null, 'todo en No: a nadie');
+const hM = await relojito(tresE, hojaE('Si', 'No', 'No', 'No'));
+chk(hM && hM.clientes.length === 1 && /efectivo en Mérida/.test(hM.clientes[0].texto) && hM.notas.length === 2 && hM.notas[1].number === ORD && /Le avisé a 1 cliente/.test(hM.notas[1].text), 'prenden Mérida: solo a ese, con sus notas', hM);
+chk(hM && await relojito(hM.quedan, hojaE('Si', 'No', 'No', 'No')) === null, 'a los 5 minutos no lo repite');
+const hB = await relojito(tresE, hojaE('No', 'No', 'No', 'Si'));
+chk(hB && hB.clientes.length === 1 && /Ya tenemos bolívares/.test(hB.clientes[0].texto), 'prenden Venezuela: al de los bolívares', hB);
+chk(await relojito(tresE, hojaE('No', 'No', 'No', 'Solo recibir')) === null, '"Solo recibir": a nadie');
+chk(await relojito([fBs], hojaE('No', 'No', 'No', 'Si'), { m: { Venezuela: { e: 'agotado', t: 1 } } }) === null, '"ya no hay bs por hoy" manda sobre la hoja');
+chk(await relojito([fBs], hojaE('No', 'No', 'No', 'Si'), { m: SIN_BS }) === null, 'y "no hay bs" también');
+chk(await relojito([filaA], TASAS) === null, 'el que llegó con "no hay bs" dicho y la hoja en Si, espera a que lo digan');
+chk(await relojito([fBs], hojaE('No', 'No', 'No', 'Si'), { m: { Venezuela: { e: 'no', t: 1, hoja: 'no', tHoja: DIA - 60 * 60000 } } }), 'lo apagaron por el grupo hace una hora y prenden la hoja a mano: avisa');
+chk(await relojito([fBs], hojaE('No', 'No', 'No', 'Si'), { m: { Venezuela: { e: 'no', t: 1, hoja: 'no', tHoja: DIA - 5 * 60000 } } }) === null, 'lo acaban de apagar y Google aún muestra Si: a nadie');
+chk(await relojito(tresE, '') === null && await relojito(tresE, '<html>error</html>') === null && await relojito([fBs], hojaE('No', 'No', 'No', 'Si'), { redisMal: true }) === null, 'si falla Google o Redis, no avisa');
+chk(await relojito(tresE, hojaE('Si', 'Si', 'Si', 'Si'), { ahora: DE_NOCHE }) === null, 'cerrado: no escribe');
+chk(await relojito([sinMarca], hojaE('Si', 'Si', 'Si')) === null, 'si nadie espera, ni mira la hoja');
+
+console.log('=== 12) la IA y la calculadora ===');
+const sdE = {}, ctxE = correr(IA, 'Code in JavaScript', { 'Consultar Tasas': [{ data: SIN_MER }], 'Consultar Cuentas': [{ data: '' }], 'Cuando lo Llama el Bot': [{ mensajes: [], jid: JID, mensajeCombinado: 'hola', body: { data: { key: { remoteJid: JID } } } }], 'Redis Leer Monedas': [{ monedas: dicho({}) }], 'Consultar Cliente': [{}], 'Consultar Mayorista': [{}], 'Redis Leer Modo Admin': [{}] }, null, DIA, sdE)[0];
+chk(/POR CIUDAD: hoy NO HAY en Merida\. /.test(ctxE.monedasHoyTexto), 'la IA sabe en qué ciudad no hay', ctxE.monedasHoyTexto);
+const calc = async (destino, sd = sdE) => String(await new AsyncF('query', '$getWorkflowStaticData', 'Date', cod(IA, 'Calculadora de Conversion'))({ pais_origen: 'Ecuador', pais_destino: destino, monto: 100, direccion: 'directa', modo: 'detal' }, () => sd, reloj(DIA)));
+const cM = await calc('Efectivo Venezuela Mérida'), cV = await calc('Efectivo Venezuela El Vigía'), cC = await calc('Efectivo Venezuela Caracas');
+chk(/HOY NO HAY EFECTIVO en Merida/.test(cM), 'la calculadora no cotiza Mérida', cM);
+chk(/"ok":true/.test(cV) && /"ok":true/.test(cC) && cV !== cC, 'El Vigía y Caracas sí, cada una con su tasa', [cV, cC]);
 
 console.log(f ? '\n' + f + ' FALLOS' : '\nTODO OK');
 process.exit(f ? 1 : 0);

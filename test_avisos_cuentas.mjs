@@ -318,7 +318,7 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   const pizEc = piz.replace("toLocaleDateString('es-ES', { day", "toLocaleDateString('es-ES', { timeZone: 'America/Guayaquil', day");
   chk(pizEc !== piz && armar.includes(pizEc), 'las tasas usan LA MISMA pizarra de la app (solo cambia la hora de la fecha)');
   chk(!/__[A-Z_]{4,}__/.test(JSON.stringify(wf)), 'no quedo ningun marcador __X__ sin reemplazar');
-  chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|593961230380-1601657528|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
+  chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|120363415347753453|593961230380-1601657528|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
   chk(wf.nodes.every(n => n.type !== 'n8n-nodes-base.httpRequest' || !n.credentials || n.credentials.httpHeaderAuth), 'Evolution con su credencial (sin llaves en el codigo)');
 }
 

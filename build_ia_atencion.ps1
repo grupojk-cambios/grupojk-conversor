@@ -572,14 +572,18 @@ try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Da
 // + la columna "País activo" de la hoja (23/12): lo fijo, hasta que Kelvin lo cambie. Un "No" ahi manda sobre lo dicho en el grupo.
 monedasHoy = conHojaJK(monedasHoy, paises);
 const noSeRecibe = pais => ['envio', 'cerrado'].indexOf(estadoPaisJK(monedasHoy, pais)) !== -1;
-const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : ''].filter(Boolean).join('\n');
 __ESPERA_MONEDA__
+__EFECTIVO_CIUDAD__
+const efectivoHoy = paises.filter(esEfectivoJK).map(p => ({ nombre: p.nombre, ciudades: p.ciudades || '', activo: p.activo || '' }));
+const sinEfectivoEn = efectivoApagado ? [] : efectivoHoy.filter(apagadaJK).map(lugarDeFilaJK);
+const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : sinEfectivoEn.length ? '- EFECTIVO (dolares) EN VENEZUELA, POR CIUDAD: hoy NO HAY en ' + sinEfectivoEn.join('; ') + '. Si lo quiere en una de esas, NO cotices: responde "En este momento no tenemos efectivo en <esa ciudad> 🙏". En las demas ciudades de la lista, atiende normal. Si pregunta si hay efectivo y no dijo la ciudad, preguntale en que ciudad lo recibe. Los bolivares van aparte.' : ''].filter(Boolean).join('\n');
 const sinMonedaHoy = sinMonedaHoyJK(monedasHoy, nombreMonedaJK);      // (31/12) lo que hoy no se puede enviar: lo usa "Revisar Operacion"
 const cuentasIA = cuentas.filter(c => !noSeRecibe(c.Pais));
 // Para la calculadora: { 'Chile': 'envio', ... }, con el dia (lo de ayer no vale).
 try {
   const estados = {};
-  for (const p of paises){ const e = /efectivo venezuela/i.test(p.nombre) ? (p.activo === 'no' ? 'cerrado' : p.activo) : estadoPaisJK(monedasHoy, p.nombre); if (e) estados[p.nombre] = e; }
+  for (const p of paises){ if (esEfectivoJK(p)) continue;      // va por ciudad y varias filas se llaman igual: la calculadora mira la suya (p.activo)
+    const e = estadoPaisJK(monedasHoy, p.nombre); if (e) estados[p.nombre] = e; }
   $getWorkflowStaticData('global').estadosHoy = { dia: diaIndex, estados };
 } catch(e){}
 
@@ -628,7 +632,7 @@ if (paisPorPrefijo) {
 let sessionId = '';
 try { sessionId = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 
-return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, sinMonedaHoy, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
+return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, sinMonedaHoy, efectivoHoy, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -746,6 +750,7 @@ const ahora = Date.now();
 __HORARIO_JK__
 __FRASE_VOUCHER__
 __ESPERA_MONEDA__
+__EFECTIVO_CIUDAD__
 const hor = horarioDe(ahora);
 
 let base = {};
@@ -1747,6 +1752,39 @@ if (estado === 'completo'){
   }
 }
 
+// ===== EFECTIVO EN VENEZUELA: ¿EN QUE CIUDAD? (31/12, Kelvin; efectivo_ciudad_jk.js) =====
+// Si no la dijo, se le pregunta antes de pasar el pedido (queda guardado, igual que cuando falta el pais). La que conteste se agrega a los datos.
+let preguntaCiudadNueva = null;
+if (estado === 'completo' && (!base.modo || base.modo === 'detal')) try {
+  const pregCiudad = op.ciudadPregunta && vigente(op.ciudadPregunta) ? op.ciudadPregunta : null;
+  const llanoC = String(textoAhora || '').trim();
+  let dijo = DESTINO_DETAL.ciudadEfectivo(textoAhora);
+  // Una ciudad que no esta en la lista vale tal cual si solo escribio eso ("Sabaneta").
+  if (!dijo && pregCiudad && !cuentasAhora.length && /^[a-záéíóúñü .,]{3,40}$/i.test(llanoC) && !/\b(no|si|ok|oki|okey|dale|listo|gracias|hola|buen\w*|ya|espera\w*|un|momento|favor|que|cual|cuando|cuanto|efectivo|venezuela|ahora|ahorita|aqui|mismo|igual)\b/i.test(llanoC.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) dijo = llanoC.replace(/^(?:en|es en|para|a)\s+/i, '').replace(/[.,\s]+$/, '');
+  let sinCiudad = false;
+  cuentasOp.forEach((m, i) => {
+    const t = limpiarNotasBot(m && m.texto);
+    if (!t) return;
+    for (const b of cuentasDelMensaje(t)){
+      const d = DESTINO_DETAL.destinoDeCuenta(b, t, '');
+      if (d.indexOf('EFECTIVO|') !== 0 || DESTINO_DETAL.ciudadEfectivo(b)) continue;
+      const c = d.slice(9) || dijo;
+      if (!c){ sinCiudad = true; continue; }
+      const L = b.split('\n'), k = L.findIndex(l => l.replace(/\D/g, '').length >= 7), nuevo = L.slice(0, k + 1).concat('Ciudad: ' + c, L.slice(k + 1)).join('\n');
+      // El bloque sale sin la charla de alrededor: si no esta tal cual en el mensaje, la ciudad va debajo de su renglon del telefono.
+      const texto = m.texto.indexOf(b) !== -1 ? m.texto.replace(b, () => nuevo) : k !== -1 ? m.texto.replace(L[k], () => L[k] + '\nCiudad: ' + c) : m.texto + '\nCiudad: ' + c;
+      m = cuentasOp[i] = Object.assign({}, m, { texto });
+    }
+  });
+  if (sinCiudad){
+    estado = 'confirmar_pais';
+    const pregunta = '¿En qué ciudad de Venezuela van a recibir el efectivo? 🙏';
+    preguntaCiudadNueva = { ts: pregCiudad ? pregCiudad.ts : ahora, hasta: venceEn(ahora) };
+    notaPais = !pregCiudad ? 'ya tengo la captura del deposito y los datos de quien recibe el efectivo, pero NO dijo la CIUDAD. NO se procesa todavia. Responde SOLO: "Ya tengo tu comprobante 👍 ' + pregunta + '"'
+      : 'todavia no se en que ciudad reciben el efectivo y NO se procesa hasta saberlo. Si pregunto otra cosa, respondelo; y al final preguntale corto: "' + pregunta + '"';
+  }
+} catch(e){}
+
 const NOTA = {
   completo:      'ya tengo la captura del deposito y la cuenta destino de este cliente; se pasaron a operaciones. Responde SOLO: "Listo, recibido! Procesamos tu remesa enseguida ✅"',
   falta_cuenta:  nuevas.length
@@ -1927,8 +1965,10 @@ if (estado === 'falta_cuenta' && pideFrase) NOTA.falta_cuenta = 'ya tengo la fot
 // ===== HOY NO HAY ESA MONEDA (31/12, Kelvin; espera_moneda_jk.js) =====
 // El pedido pasa igual, pero al cliente no se le dice "procesamos enseguida": se le avisa que no hay y que se le escribe cuando haya.
 const sinHoy = (!base.modo || base.modo === 'detal') && Array.isArray(base.sinMonedaHoy) ? base.sinMonedaHoy : [];
+const efHoy = (!base.modo || base.modo === 'detal') && Array.isArray(base.efectivoHoy) ? base.efectivoHoy : [];
+const sinDe = d => String(d || '').indexOf('EFECTIVO|') === 0 ? efectivoSinJK(efHoy, d.slice(9)) : buscaSinMonedaJK(sinHoy, d);
 let sinMoneda = [], fraseEspera = '';
-if (sinHoy.length) try {
+if (sinHoy.length || efHoy.some(apagadaJK)) try {
   if (estado === 'completo' || estado === 'confirmar_efectivo'){
     let destinos = [];
     for (const m of cuentasOp){
@@ -1936,9 +1976,9 @@ if (sinHoy.length) try {
       for (const b of (t ? cuentasDelMensaje(t) : [])) destinos.push(DESTINO_DETAL.destinoDeCuenta(b, t, paisConfirmado));
     }
     if (!destinos.length) destinos = [DESTINO_DETAL.destinoDeCuenta(cuentasOp.map(m => limpiarNotasBot(m && m.texto)).filter(Boolean).join('\n\n'), '', paisConfirmado)];
-    const esperan = destinos.map(d => buscaSinMonedaJK(sinHoy, d)).filter(Boolean);
+    const esperan = destinos.map(sinDe).filter(Boolean);
     if (esperan.length){
-      sinMoneda = esperan.filter((x, i, a) => a.indexOf(x) === i);
+      sinMoneda = esperan.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i);
       const dePromo = estado === 'completo' && cuadre && cuadre.ajusteNavidadVip ? 'Te lo pasamos por los ' + montoTexto(cuadre.deposito, cuadre.moneda) + ' completos con la Tasa Especial Navideña (sin comisión VIP) 🎄 ' : '';
       const titularZelle = (NOTA[estado].match(/Pásame porfa el nombre y apellido del titular[^"]*/) || [''])[0];
       fraseEspera = (estado === 'confirmar_efectivo' ? 'Listo, ya confirmo con ' + efectivoPersona + ' 👍 ' : 'Recibido ✅ ') + dePromo + fraseEsperaJK(sinMoneda, destinos.length, esperan.length) + (titularZelle ? ' ' + titularZelle : '');
@@ -1950,8 +1990,9 @@ if (sinHoy.length) try {
     const nombra = DESTINO_DETAL.paisesNombrados(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))).join('\n')).filter(p => p !== 'Ecuador');
     const suyos = historial.filter(r => r.estado !== 'cancelada' && r.estado !== 'repetida').slice(0, 5)
       .map(r => { const c = listaDe(r.cuentas)[0] || {}; return DESTINO_DETAL.destinoDeCuenta(String(c.texto || ''), '', c.pais || ''); }).filter((x, i, a) => a.indexOf(x) === i);
-    const va = nombra.length === 1 ? nombra[0] : (!nombra.length && suyos.length === 1 ? suyos[0] : ''), falta = buscaSinMonedaJK(sinHoy, va);
-    if (falta) NOTA.falta_cuenta = NOTA.falta_cuenta.replace(/"\s*$/, () => ' Si es para ' + va + ', en' + fraseEsperaJK([falta], 1, 1).slice(2) + '"');
+    const cE = /\befectivo\b/i.test(textoAhora) ? DESTINO_DETAL.ciudadEfectivo(textoAhora) : '';
+    const va = cE ? 'EFECTIVO|' + cE : nombra.length === 1 ? nombra[0] : (!nombra.length && suyos.length === 1 ? suyos[0] : ''), falta = sinDe(va);
+    if (falta) NOTA.falta_cuenta = NOTA.falta_cuenta.replace(/"\s*$/, () => ' Si es para ' + (falta.filas ? falta.nombre : va) + ', en' + fraseEsperaJK([falta], 1, 1).slice(2) + '"');
   }
 } catch(e){ sinMoneda = []; fraseEspera = ''; }
 let notaIA = NOTA[estado] ? '\n\n[ESTADO DE LA OPERACION: ' + NOTA[estado] + ']' : '';
@@ -1987,6 +2028,7 @@ if (estado === 'completo' || estado === 'confirmar_efectivo'){
     if (repetidaOk) nueva.repetidaOk = true;
   }
   if (estado === 'confirmar_pais' && preguntaPaisNueva) nueva.paisPregunta = preguntaPaisNueva;      // (17/12)
+  if (estado === 'confirmar_pais' && preguntaCiudadNueva){ nueva.ciudadPregunta = preguntaCiudadNueva; if (paisConfirmado) nueva.paisOk = { pais: paisConfirmado, ts: ahora, hasta: venceEn(ahora) }; }
   if (estado === 'confirmar_repetida' && pedirConfirmarRepetida) {
     nueva.cuenta = { mensajes: pedirConfirmarRepetida.mensajes, ts: ahora, hasta: venceEn(ahora) };
     nueva.confirmarRepetida = { ts: ahora, hasta: venceEn(ahora) };
@@ -2048,8 +2090,8 @@ if (estado === 'correccion'){
   const filaC = buscaFila(cc.fila) || historial.find(r => cc.publicacion && listaDe(r.id_msgs_grupo).indexOf(cc.publicacion) !== -1);
   let esperaMoneda = (filaC && (listaDe(filaC.cuentas)[0] || {}).esperaMoneda) || cc.esperaMoneda || null;
   try {
-    const dE = DESTINO_DETAL.destinoDeCuenta(textoNuevo, '', ''), fE = buscaSinMonedaJK(sinHoy, dE);
-    if (fE) esperaMoneda = { id: fE.id, nombre: fE.nombre }; else if (dE) esperaMoneda = null;
+    const dE = DESTINO_DETAL.destinoDeCuenta(textoNuevo, '', ''), fE = sinDe(dE);
+    if (fE) esperaMoneda = marcaEsperaJK(fE); else if (dE) esperaMoneda = null;
   } catch(e){}
   correccion = { publicacion: cc.publicacion || '', nombre: cc.nombre || '', cabecera: cc.cabecera || '', idCaptura: cc.idCaptura || '',
                  fila: cc.fila || '', espera: Boolean(cc.espera), igual: Boolean(cc.fila && cc.borrada && mismos(textoNuevo) && mismos(textoNuevo) === mismos(cc.datos)),
@@ -2165,7 +2207,7 @@ if (ultima && msUltima && (ahora - msUltima) <= DIAS_ULTIMA_OPERACION * 86400000
     txt += 'EN PROCESO (ya esta con la operadora; falta que mande el comprobante).';
   }
   // (31/12) Todavia no hay esa moneda: no decirle que ya sale.
-  const espU = delMismo.filter(r => r.estado !== 'enviada').map(r => (listaDe(r.cuentas)[0] || {}).esperaMoneda).filter(x => x && sinHoy.some(s => s.id === x.id));
+  const espU = delMismo.filter(r => r.estado !== 'enviada').map(r => (listaDe(r.cuentas)[0] || {}).esperaMoneda).filter(x => x && sinDe(x.id));
   if (espU.length){
     esperaUltima = 'En este momento no tenemos ' + nombresTxtJK(espU) + ' 🙏 Tu envío ya está anotado: apenas ' + MARCA_ESPERA_JK + ' y sale.';
     txt += ' OJO: esta ESPERANDO MONEDA, hoy no hay ' + nombresTxtJK(espU) + '. Si pregunta como va, NO digas que ya sale: responde "' + esperaUltima + '".';
@@ -2668,7 +2710,7 @@ return porPais.map((b, i) => ({ json: Object.assign({}, base, {
   estado: 'en_espera',
   cuentas: [Object.assign({ id: b.idCuenta || '', texto: b.texto, monto: b.monto, vip: Boolean(b.vip) },
                           b.grupoNombre && b.textoPais ? { pais: b.pais || '', grupoPais: b.grupoNombre, textoPais: b.textoPais } : (b.pais ? { pais: b.pais } : {}),
-                          (e => e ? { esperaMoneda: { id: e.id, nombre: e.nombre, jid } } : {})(buscaSinMonedaJK(ro.sinMoneda, b.destino)))],      // (31/12) hoy no hay esa moneda
+                          (e => e ? { esperaMoneda: marcaEsperaJK(e, jid) } : {})(buscaSinMonedaJK(ro.sinMoneda, b.destino)))],      // (31/12) hoy no hay esa moneda
   id_msgs_grupo: [],
   fuera_de_horario: true,
   publicado_en: null,
@@ -3162,7 +3204,10 @@ function construirPaises(text){
 }
 // ---- MOTOR DE CALCULO: inyectado desde src/motor.js (fuente unica, compartida con la app) ----
 __MOTOR_JK__
+__EFECTIVO_CIUDAD__
 function evMatch(evList, nq){
+  // (31/12) Primero la ciudad exacta: "Merida" y "El Vigia" son dos filas con el mismo nombre.
+  const deLugar = filasDeLugarJK(evList, nq.replace(/efectivo/g, ' ')); if (deLugar.length) return deLugar.find(x => !apagadaJK(x)) || deLugar[0];
   // Casar por ESTADO (ej "zulia") o por CIUDAD del campo Ciudades (ej "maracaibo" -> Zulia).
   // Soporta tanto "Efectivo Venezuela-Estado" como "Estado-Efectivo Venezuela".
   for (const x of evList) { const partes=String(x.nombre).split(/\s*-\s*/).map(s=>s.trim()).filter(Boolean); const e=norm(partes.find(s=>!/^efectivo\s+ven(ezuela)?$/i.test(s))||''); if (e && (nq===e || nq.indexOf(e)!==-1)) return x; }
@@ -3173,7 +3218,7 @@ function findPais(paises,q){ const nq=norm(q); if(!nq) return null;
   // Efectivo Venezuela (dolares en efectivo). El CSV trae varias "Efectivo Venezuela-Estado"; todas comparten tasa base en detal.
   const evList = paises.filter(x=>/efectivo venezuela/i.test(x.nombre));
   // Si menciona "efectivo" explicitamente: devolver la ubicacion que casa (estado/ciudad) o la primera.
-  if (evList.length && nq.indexOf('efectivo')!==-1) { return evMatch(evList, nq) || evList[0]; }
+  if (evList.length && nq.indexOf('efectivo')!==-1) { return evMatch(evList, nq) || evList.find(x => !apagadaJK(x)) || evList[0]; }
   // Match exacto de pais (asi "venezuela" -> bolivares VES, NO efectivo).
   let p=paises.find(x=>norm(x.nombre)===nq); if(p) return p;
   // Estado/ciudad de efectivo mencionado solo (ej "caracas", "maracaibo", "barquisimeto").
@@ -3187,10 +3232,12 @@ function compute(paises){
   if(!d) return JSON.stringify({ ok:false, error:'No encontre el pais/moneda de DESTINO: '+destinoQ+'. Pide al cliente que lo aclare.' });
   // (23/12) lo que el equipo dijo HOY: de un pais "solo envio" no se recibe, y a uno "solo recibir" no se envia
   const _eh = _safe(()=>$getWorkflowStaticData('global').estadosHoy);
-  const _est = (_eh && _eh.dia === Math.floor((Date.now() - 5*3600000) / 86400000) && _eh.estados) || {};
+  const _est = Object.assign({}, _eh && _eh.dia === Math.floor((Date.now() - 5*3600000) / 86400000) && _eh.estados);      // copia: lo de una ciudad no se queda guardado para la otra
   // (la columna "País activo" viene ya junta en estadosHoy; si no se pudo leer, vale la de la fila)
-  for(const p of [o, d]) if(!_est[p.nombre] && p.activo) _est[p.nombre] = p.activo==='no' ? 'cerrado' : p.activo;
+  for(const p of [o, d]) if(esEfectivoJK(p)) _est[p.nombre] = p.activo==='no' ? 'cerrado' : (p.activo || '');      // por ciudad: vale su fila
+  else if(!_est[p.nombre] && p.activo) _est[p.nombre] = p.activo==='no' ? 'cerrado' : p.activo;
   const _cerrado = [o, d].find(p=>_est[p.nombre]==='cerrado');
+  if(_cerrado && esEfectivoJK(_cerrado)) return JSON.stringify({ ok:false, error:'HOY NO HAY EFECTIVO en '+lugarDeFilaJK(_cerrado)+' (Venezuela). NO des tasa ni monto. Dile: "En este momento no tenemos efectivo en '+lugarDeFilaJK(_cerrado)+' 🙏"' });
   if(_cerrado) return JSON.stringify({ ok:false, error:_cerrado.nombre+' NO ESTA DISPONIBLE por ahora, ni para enviar ni para recibir. NO des tasa ni monto. Dile: "Por ahora '+_cerrado.nombre+' no está disponible 🙏"' });
   if(_est[o.nombre]==='envio') return JSON.stringify({ ok:false, error:'HOY NO RECIBIMOS dinero desde '+o.nombre+', solo enviamos hacia alla. NO des tasa ni monto. Dile: "Por ahora no estamos recibiendo desde '+o.nombre+', solo enviamos hacia allá 🙏 ¿Desde qué otro país puede enviar?"' });
   if(_est[d.nombre]==='recibo') return JSON.stringify({ ok:false, error:'HOY NO ENVIAMOS a '+d.nombre+', solo recibimos desde alla. NO des tasa ni monto. Dile: "Por ahora no estamos enviando a '+d.nombre+', solo recibimos desde allá 🙏"' });
@@ -4133,6 +4180,14 @@ $esperaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'espera_moned
 $marcaEspera = [regex]::Match($esperaJs, "(?m)^const MARCA_ESPERA_JK = '([^']+)';").Groups[1].Value
 if(-not $marcaEspera){ throw 'No encuentro MARCA_ESPERA_JK en espera_moneda_jk.js' }
 $nEspera = 0
+# El efectivo por ciudad (efectivo_ciudad_jk.js, 31/12): de que estado es cada ciudad lo sabe el mayor
+$mayorTxt = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build_mayor.ps1'), [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
+$mEstados = [regex]::Match($mayorTxt, '(?ms)^const ESTADO_DE_CIUDAD = \{.*?\};')
+if(-not $mEstados.Success){ throw 'No encuentro ESTADO_DE_CIUDAD en build_mayor.ps1' }
+$efectivoJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'efectivo_ciudad_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd().Replace('__ESTADO_DE_CIUDAD__', $mEstados.Value)
+$nEfectivo = 0
+foreach($n in $nodes){ if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__EFECTIVO_CIUDAD__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__EFECTIVO_CIUDAD__', $efectivoJs); $nEfectivo++ } }
+if($nEfectivo -ne 3){ throw "El efectivo por ciudad quedo en $nEfectivo nodos (deben ser 3)." }
 foreach($n in $nodes){
   if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__ESPERA_MONEDA__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__ESPERA_MONEDA__', $esperaJs); $nEspera++ }
   if($n.name -eq 'Respuesta Final'){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__MARCA_ESPERA__', $marcaEspera) }

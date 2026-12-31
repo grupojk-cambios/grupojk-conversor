@@ -540,6 +540,7 @@ if (p.pedido === 'preguntar') return [salida((p.audio ? '🎤 Entendí: "' + Str
 __HISTORIAL_TASAS__
 __DISPONIBILIDAD__
 __ESPERA_MONEDA__
+__LLAVE_FILA__
 // ---------- que moneda hay hoy (21/12) ----------
 if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
   const ahoraM = Date.now(), oido = p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '';
@@ -659,7 +660,7 @@ if (p.pedido === 'moneda' || p.pedido === 'moneda_ver'){
     + (cambios.some(c => !c.id) ? '\n_' + (efeMayor ? 'En la hoja es lo del detal' : 'El efectivo es solo del detal') + ', y queda así en la hoja hasta que lo cambien._' : '') : '';
   const cuerpo = (soloEfe ? notaE.trim() : p.soloHoja ? 'Ya estamos cerrados: si hay algún monto, dímelo el próximo día.'
     : 'Anotado ✅ Esto les contesto hoy a los clientes que pregunten en su grupo:\n' + lista.join('\n') + (cambios.length ? '\n_Los montos valen hasta el cierre; la hoja queda así hasta que la cambien._' : '\n_Vale hasta el cierre._') + (p.dicho.some(d => d.lado) ? '\n_Lo de detal o mayor vale solo por hoy._' : '')) + (soloEfe ? '' : notaE) + notas;
-  const j = { texto: oido + cuerpo, oido, cuerpo, cambios, msgId: p.msgId, jid: p.jid, avisar: yaHayDetalJK(p.dicho), abre: p.abre || '',
+  const j = { texto: oido + cuerpo, oido, cuerpo, cambios, msgId: p.msgId, jid: p.jid, avisar: yaHayDetalJK(p.dicho), avisarEfectivo: cambios.filter(c => !c.id && c.activo === '').map(c => llaveFilaJK({ nombre: c.pais, ciudad: c.ciudad })), abre: p.abre || '',
     guardar: JSON.stringify({ dia: new Date(ahoraM - 5 * 3600000).toISOString().slice(0, 10), m, cuentas: cuentasFijadasHoy(j0.monedas, ahoraM), efectivoMayor: efeMayor }) };
   return [{ json: j }];
 }
@@ -944,6 +945,11 @@ return salidas;
 '@
 $armarCode = $armarCode.Replace('__DISPONIBILIDAD__', (Leer-Texto 'disponibilidad_jk.js').TrimEnd() + "`n" + (Leer-Texto 'saldo_moneda.js').TrimEnd() + "`n" + (Leer-Texto 'cuenta_hoy_jk.js').TrimEnd() + "`n" + (Leer-Texto 'turno_cuentas_jk.js').TrimEnd())
 $esperaJs = (Leer-Texto 'espera_moneda_jk.js').TrimEnd()
+$GRUPO_ORDENES_JK = '120363415347753453@g.us'       # "Ordenes Para el BOT de Cambios JK" (igual que build_v12.ps1)
+# De efectivo_ciudad_jk.js solo hace falta como se nombra cada fila de la hoja (la misma llave que dejo el bot en el pedido)
+$llaveFilaJs = ((Leer-Texto 'efectivo_ciudad_jk.js').Replace("`r`n", "`n").Split("`n") | Where-Object { $_ -match '^const (llanoLugarJK|llaveFilaJK) = ' }) -join "`n"
+if($llaveFilaJs.Split("`n").Count -ne 2){ throw 'No encuentro llanoLugarJK y llaveFilaJK en efectivo_ciudad_jk.js' }
+$armarCode = $armarCode.Replace('__LLAVE_FILA__', $llaveFilaJs)
 $armarCode = $armarCode.Replace('__ESPERA_MONEDA__', $esperaJs)
 $armarCode = $armarCode.Replace('__HISTORIAL_TASAS__', $historialJs).Replace('__PARSE_CSV__', $parseCsvJs).Replace('__APP_HOJA__', $appHojaJs).Replace('__MOTOR_JK__', $motorJs)
 $armarCode = $armarCode.Replace('__FORMATEAR_TASA__', $formatearTasaJs).Replace('__PIZARRA__', $pizarraJs).Replace('__BLOQUE_CUENTAS__', $bloqueCuentasJs)
@@ -995,23 +1001,42 @@ return [{ json: { texto, msgId: a.msgId, jid: a.jid } }];
 '@
 
 # ===================== YA HAY MONEDA: AVISARLE AL CLIENTE QUE ESPERABA (31/12, espera_moneda_jk.js) =====================
+# De donde sale lo que ya hay: de lo que acaban de escribir en ordenes, o del reloj de cada 5 minutos, que mira la hoja (la cambiaron a mano).
+$estaAbiertoCode = $horarioJs + "`nreturn horarioDe(Date.now()).abierto ? [{ json: { abierto: true } }] : [];"
+$alguienEsperaCode = $esperaJs + "`n" + @'
+// Si nadie espera, termina aqui sin mirar la hoja. Lo de "ya no hay por hoy" (hoja: false) espera a que lo digan en el grupo.
+const esperan = $input.all().map(i => i.json).filter(r => r && r.id && !r.error).map(r => (cuentasDeJK(r)[0] || {}).esperaMoneda).filter(e => e && e.hoja !== false);
+return esperan.length ? [{ json: { esperan } }] : [];
+'@
+$loQueYaHayCode = $motorJs + "`n" + (Leer-Texto 'disponibilidad_jk.js').TrimEnd() + "`n" + $esperaJs + "`n" + $llaveFilaJs + "`n" + @'
+let a = null;
+try { a = $('Armar Respuesta').first().json; } catch(e){}
+if (a) return [{ json: { ids: a.avisar || [], filas: a.avisarEfectivo || [], porHoja: false, abre: a.abre || '', jid: a.jid } }];
+// El reloj: solo cuenta lo que la hoja dice claro que esta encendido. Si Google o Redis fallan, no se avisa a nadie: se vuelve a mirar en 5 minutos.
+const crudo = $('Redis Monedas del Reloj').first().json || {}, hoja = filasPaisActivoJK(String(($input.first().json || {}).data || '')).filas, ahora = Date.now();
+if (crudo.error || !hoja.length) return [];
+const sin = sinMonedaHoyJK(conHojaJK(monedasDeHoy(crudo.monedas, ahora, 'detal'), hoja, ahora), nombreMonedaJK).map(x => x.id), prende = f => f.activo !== 'no' && f.activo !== 'recibo';
+const ids = hoja.filter(f => !/efectivo/i.test(f.nombre) && prende(f)).map(f => monedasEnJK(f.nombre)[0] || f.nombre).filter((x, i, l) => l.indexOf(x) === i && sin.indexOf(x) === -1);
+const ya = { ids, filas: hoja.filter(f => /efectivo venezuela/i.test(f.nombre) && prende(f)).map(llaveFilaJK), porHoja: true, abre: '', jid: '__GRUPO_ORDENES__' };
+return $('¿Alguien Espera?').first().json.esperan.some(e => yaSirveJK(e, ya)) ? [{ json: ya }] : [];
+'@.Replace('__GRUPO_ORDENES__', $GRUPO_ORDENES_JK)
 $armarAvisosCode = $esperaJs + @'
 
 // Los pedidos del detal marcados como "espera moneda" de lo que se acaba de decir que SI hay, y que siguen sin pagar. Si no hay ninguno, termina aqui.
-const a = $('Armar Respuesta').first().json;
-return filasQueEsperanJK($input.all().map(i => i.json), a.avisar || [], Date.now()).map(f => ({ json: f, pairedItem: { item: 0 } }));
+const a = $('Lo que Ya Hay').first().json;
+return filasQueEsperanJK($input.all().map(i => i.json), a, Date.now()).map(f => ({ json: f, pairedItem: { item: 0 } }));
 '@
 $clientesAvisarCode = $esperaJs + @'
 
 // Solo las filas a las que de verdad se les quito la marca: asi nadie recibe el aviso dos veces.
-const a = $('Armar Respuesta').first().json, listas = $input.all().map(i => i.json).filter(r => r && r.id && !r.error).map(r => String(r.id));
+const a = $('Lo que Ya Hay').first().json, listas = $input.all().map(i => i.json).filter(r => r && r.id && !r.error).map(r => String(r.id));
 const filas = $('Armar Avisos').all().map(i => i.json).filter(f => listas.indexOf(String(f.filaId)) !== -1);
 return avisosDeMonedaJK(filas, a.abre).map(c => ({ json: c, pairedItem: { item: 0 } }));
 '@
 $notasGruposCode = $esperaJs + @'
 
 // Una nota en el grupo de cada pedido ("se puede pagar") y, en el de ordenes, a quien se le aviso.
-const a = $('Armar Respuesta').first().json, clientes = $('Clientes por Avisar').all().map(i => i.json).filter(c => c && c.numero);
+const a = $('Lo que Ya Hay').first().json, clientes = $('Clientes por Avisar').all().map(i => i.json).filter(c => c && c.numero);
 const salio = $input.all().map(i => !!(((i.json || {}).key || {}).id || ((((i.json || {}).data) || {}).key || {}).id));
 const ids = [].concat(...clientes.map(c => c.filas)), todas = $('Armar Avisos').all().map(i => i.json), filas = todas.filter(f => ids.indexOf(f.filaId) !== -1), sin = todas.length - filas.length;
 const resumen = [resumenAvisosJK(clientes, salio), sin ? '⚠️ ' + sin + (sin === 1 ? ' pedido que esperaba quedó' : ' pedidos que esperaban quedaron') + ' sin aviso (Supabase no contestó). Escriban otra vez *si hay* en un minuto.' : ''].filter(Boolean).join('\n');
@@ -1031,7 +1056,7 @@ $nota = @'
 
 - **Qué moneda hay hoy:** "hay usdt", "no hay bs", "usdt listo por hoy", "hay zelle hasta 500". Queda anotado hasta el cierre y el mayor les contesta con eso a los clientes que preguntan en su grupo. Con "¿qué moneda hay?" o "¿qué países están activos?" dice lo anotado y cómo está cada país en la hoja. Si se anotó un límite ("hay bs hasta 3000"), le va restando los pedidos que pasan a los grupos de ese país (bolívares: VENEZUELA y BANESCO) y dice cuánto queda; al agotarse avisa en este grupo y deja de decirles a los clientes que hay. "Entraron 4000$ de bs" se suma a lo que quedaba; "hay bs hasta 4000" lo reemplaza. "¿Cuántos bs queda?", "¿qué queda de usdt?" o "¿cuánto queda?" lo dicen (en cualquier orden, y solo de esa moneda). **Detal y mayor por separado (26/12):** "si hay bs solo al detal", "no hay usdt al mayor", "hay Perú al detal, al mayor no hay": vale por ese día y con cualquier moneda; "no hay ... al mayor" (o al detal) no toca la hoja. **Todas de una vez y el efectivo (28/12):** "si hay todas", "no hay ninguna", "si hay todas menos bs" (las de solo envío o solo recibir se quedan así); "si hay efectivo Venezuela" o "no hay efectivo Mérida" cambian sus filas de la hoja, y es solo del detal. A los clientes del mayor que preguntan les dice que por ahora no hay, menos el día que escriban "si hay efectivo al mayor". El saldo del sistema contable se pide con la palabra "saldo": "saldo en bs".
 - **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
-- **Avisar a los clientes del detal que esperaban (31/12):** si un pedido llegó cuando no había esa moneda, al decir "si hay bs" el bot le escribe a ese cliente (una sola vez, si no se ha pagado), deja "ya hay, se puede pagar" en el grupo del pedido y dice aquí a quién le avisó. "si hay bs solo al mayor" no avisa a nadie del detal.
+- **Avisar a los clientes del detal que esperaban (31/12):** si un pedido llegó cuando no había esa moneda, al decir "si hay bs" el bot le escribe a ese cliente (una sola vez, si no se ha pagado), deja "ya hay, se puede pagar" en el grupo del pedido y dice aquí a quién le avisó. "si hay bs solo al mayor" no avisa a nadie del detal. El efectivo de Venezuela va por ciudad. Si cambian la hoja a mano, el reloj **Cada 5 Minutos** (solo con la oficina abierta y solo si alguien espera) lo ve y avisa igual.
 - **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. **"usemos la cuenta de ayer"** (o "la misma de ayer") pone la del último día trabajado, y mañana sigue la que tocaba hoy. El detal no cambia.
 - **A qué tasa se vendió un día:** "a qué tasa vendí el 12 de diciembre", "tasa de Colombia ayer", y después "¿y el 11?" o "¿y al mayor?". Sale de la tabla historial_tasas, que llena "Historial de tasas" (cada 2 horas) y el bot de tasas de Telegram. Empieza el 10/12/2026.
 - **Las tasas de hoy, aunque todo esté en "No" (30/12):** "dame las tasas de hoy". Suma lo que dice la hoja en ese momento y no mira "País activo".
@@ -1273,30 +1298,53 @@ $nodes += [ordered]@{
 $nodes += [ordered]@{ parameters = @{ jsCode = $enlaceFotoCode }; id = ($P + '0049-4a00-8a00-ctaenlacefo1'); name = 'Enlace si Fallo la Foto'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3240, 1340) }
 
 # ===================== YA HAY MONEDA: LOS NODOS (31/12) =====================
+$HOJA_RELOJ = ($nodes | Where-Object { $_.name -eq 'Consultar Tasas' }).parameters
+if(-not $HOJA_RELOJ){ throw 'No encuentro Consultar Tasas' }
 # Va de ULTIMO (abajo en el canvas): primero se guarda y se contesta, despues se les escribe a los clientes, uno cada 3 segundos.
 $nodes += @(
   [ordered]@{
-    parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ (`$('Armar Respuesta').first().json.avisar || []).length > 0 && !`$('Redis Guardar Monedas').first().json.error }}"; value2 = '={{true}}' } ) } }
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ ((`$('Armar Respuesta').first().json.avisar || []).length + (`$('Armar Respuesta').first().json.avisarEfectivo || []).length) > 0 && !`$('Redis Guardar Monedas').first().json.error }}"; value2 = '={{true}}' } ) } }
     id = ($P + '0050-4a00-8a00-ctaavisarcl1'); name = '¿Avisar a Clientes?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2280, 1580)
   },
   [ordered]@{
     parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_detal_por_whatsapp'; returnAll = $true; filterType = 'string'
                     filterString = '={{ "estado=in.(en_proceso,en_espera)&creado=gte." + new Date(Date.now() - 7 * 86400000).toISOString() + "&order=creado.asc" }}' }
-    id = ($P + '0051-4a00-8a00-ctapedespera'); name = 'Pedidos que Esperan'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2520, 1580)
+    id = ($P + '0051-4a00-8a00-ctapedespera'); name = 'Pedidos que Esperan'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2760, 1580)
     executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 2000; alwaysOutputData = $true; credentials = $supaCred
   },
-  [ordered]@{ parameters = @{ jsCode = $armarAvisosCode }; id = ($P + '0052-4a00-8a00-ctaarmaravis'); name = 'Armar Avisos'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2760, 1580) },
+  [ordered]@{ parameters = @{ jsCode = $loQueYaHayCode }; id = ($P + '0058-4a00-8a00-ctaloqueyaha'); name = 'Lo que Ya Hay'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2520, 1580) },
+  # ---------- el reloj: cambiaron la hoja a mano ----------
+  [ordered]@{ parameters = @{ rule = @{ interval = @( ,@{ field = 'cronExpression'; expression = '0 */5 * * * *' } ) } }; id = ($P + '0059-4a00-8a00-ctacada5min1'); name = 'Cada 5 Minutos'; type = 'n8n-nodes-base.scheduleTrigger'; typeVersion = 1.1; position = @(1080, 1820) },
+  [ordered]@{ parameters = @{ jsCode = $estaAbiertoCode }; id = ($P + '0060-4a00-8a00-ctaabierto01'); name = 'Está Abierto?'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1320, 1820) },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_detal_por_whatsapp'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "estado=in.(en_proceso,en_espera)&creado=gte." + new Date(Date.now() - 7 * 86400000).toISOString() + "&order=creado.asc" }}' }
+    id = ($P + '0061-4a00-8a00-ctaquienes01'); name = 'Quiénes Esperan'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1560, 1820)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{ parameters = @{ jsCode = $alguienEsperaCode }; id = ($P + '0062-4a00-8a00-ctaalguien01'); name = '¿Alguien Espera?'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1800, 1820) },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = 'monedasJK'; keyType = 'string'; propertyName = 'monedas'; options = @{} }
+    id = ($P + '0063-4a00-8a00-ctamonreloj1'); name = 'Redis Monedas del Reloj'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2040, 1820)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = $HOJA_RELOJ
+    id = ($P + '0064-4a00-8a00-ctahojarelo1'); name = 'Hoja del Reloj'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2280, 1820)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 3000; alwaysOutputData = $true
+  },
+  [ordered]@{ parameters = @{ jsCode = $armarAvisosCode }; id = ($P + '0052-4a00-8a00-ctaarmaravis'); name = 'Armar Avisos'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3000, 1580) },
   [ordered]@{
     # Solo si sigue sin pagar. Lo que se guarda es la columna 'cuentas', ya sin la marca.
     parameters = @{ resource = 'row'; operation = 'update'; tableId = 'transacciones_detal_por_whatsapp'; filterType = 'string'; filterString = "={{ 'id=eq.' + `$json.filaId + '&estado=in.(en_proceso,en_espera)' }}"
                     dataToSend = 'autoMapInputData'; inputsToIgnore = 'filaId,esp,nombre,monto,numero,grupo' }
-    id = ($P + '0053-4a00-8a00-ctaquitaespe'); name = 'Quitar la Espera'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3000, 1580)
+    id = ($P + '0053-4a00-8a00-ctaquitaespe'); name = 'Quitar la Espera'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3240, 1580)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
   },
-  [ordered]@{ parameters = @{ jsCode = $clientesAvisarCode }; id = ($P + '0054-4a00-8a00-ctaclientesa'); name = 'Clientes por Avisar'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3240, 1580); alwaysOutputData = $true },
-  (& $enviar '0055-4a00-8a00-ctaavisoclie' 'Avisar al Cliente' 3480 1580 '={{ JSON.stringify({ number: $json.numero || "", text: $json.texto || "" }) }}'),
-  [ordered]@{ parameters = @{ jsCode = $notasGruposCode }; id = ($P + '0056-4a00-8a00-ctanotasgrup'); name = 'Notas de los Grupos'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3720, 1580) },
-  (& $enviar '0057-4a00-8a00-ctamandanota' 'Mandar Notas' 3960 1580 '={{ JSON.stringify({ number: $json.number, text: $json.text }) }}')
+  [ordered]@{ parameters = @{ jsCode = $clientesAvisarCode }; id = ($P + '0054-4a00-8a00-ctaclientesa'); name = 'Clientes por Avisar'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3480, 1580); alwaysOutputData = $true },
+  (& $enviar '0055-4a00-8a00-ctaavisoclie' 'Avisar al Cliente' 3720 1580 '={{ JSON.stringify({ number: $json.numero || "", text: $json.texto || "" }) }}'),
+  [ordered]@{ parameters = @{ jsCode = $notasGruposCode }; id = ($P + '0056-4a00-8a00-ctanotasgrup'); name = 'Notas de los Grupos'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3960, 1580) },
+  (& $enviar '0057-4a00-8a00-ctamandanota' 'Mandar Notas' 4200 1580 '={{ JSON.stringify({ number: $json.number, text: $json.text }) }}')
 )
 ($nodes | Where-Object { $_.name -eq 'Avisar al Cliente' }).parameters.options = @{ batching = @{ batch = @{ batchSize = 1; batchInterval = 3000 } } }
 
@@ -1343,7 +1391,14 @@ $connections = [ordered]@{
   'Revisar Hoja'           = (C 'Redis Guardar Monedas')
   'Redis Guardar Monedas'  = (C 'Confirmar Moneda')
   'Confirmar Moneda'       = @{ main = @( ,@( @{ node = 'Mensajes a Enviar'; type = 'main'; index = 0 }, @{ node = '¿Cambia el Turno?'; type = 'main'; index = 0 }, @{ node = '¿Avisar a Clientes?'; type = 'main'; index = 0 } ) ) }
-  '¿Avisar a Clientes?'    = (C2Solo 'Pedidos que Esperan')
+  '¿Avisar a Clientes?'    = (C2Solo 'Lo que Ya Hay')
+  'Lo que Ya Hay'          = (C 'Pedidos que Esperan')
+  'Cada 5 Minutos'         = (C 'Está Abierto?')
+  'Está Abierto?'          = (C 'Quiénes Esperan')
+  'Quiénes Esperan'        = (C '¿Alguien Espera?')
+  '¿Alguien Espera?'       = (C 'Redis Monedas del Reloj')
+  'Redis Monedas del Reloj' = (C 'Hoja del Reloj')
+  'Hoja del Reloj'         = (C 'Lo que Ya Hay')
   'Pedidos que Esperan'    = (C 'Armar Avisos')
   'Armar Avisos'           = (C 'Quitar la Espera')
   'Quitar la Espera'       = (C 'Clientes por Avisar')

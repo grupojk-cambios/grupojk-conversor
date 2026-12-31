@@ -52,7 +52,7 @@ function Get-DestinoDetalJs([string]$raiz, [bool]$conMotor) {
     $lector,
     $motor,
     $detal,
-    'return { decidirCuenta, destinoDeCuenta, paisesNombrados, dudaDePais, preguntaPais, respuestaPais, origenDelDeposito, textoParaPais, repartirPorPais, jidDelGrupoDetal, GRUPO_DE_PAIS_DETAL };',
+    'return { decidirCuenta, destinoDeCuenta, ciudadEfectivo, paisesNombrados, dudaDePais, preguntaPais, respuestaPais, origenDelDeposito, textoParaPais, repartirPorPais, jidDelGrupoDetal, GRUPO_DE_PAIS_DETAL };',
     '})();'
   )
   return ($partes -join "`n")

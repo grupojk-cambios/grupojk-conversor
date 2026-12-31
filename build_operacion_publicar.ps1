@@ -1482,7 +1482,7 @@ $sep.parameters.jsCode = $porMayorJs + "`n" + $esperaJs + "`n" + $sep.parameters
 // (31/12) Si hoy no hay esa moneda, sale con la nota arriba y queda marcada para avisarle al cliente cuando haya (espera_moneda_jk.js).
 repartidas = repartidas.map((b, i) => {
   const esp = buscaSinMonedaJK(ap.sinMoneda, b.destino), sale = Object.assign({}, b, b.grupo ? { copiaDetal: cuentasSep[i].cuenta, cuenta: textoGrupoPaisJK(b.textoPais, nombre) } : {});
-  return esp ? Object.assign(sale, { cuenta: NOTA_ESPERA_JK(esp) + '\n' + sale.cuenta, esperaMoneda: { id: esp.id, nombre: esp.nombre, jid: String(ap.jid || '') } }) : sale;
+  return esp ? Object.assign(sale, { cuenta: NOTA_ESPERA_JK(esp) + '\n' + sale.cuenta, esperaMoneda: marcaEsperaJK(esp, String(ap.jid || '')) }) : sale;
 });
 return repartidas.map(b => ({ json: b, pairedItem: { item: 0 } }));
 '@)

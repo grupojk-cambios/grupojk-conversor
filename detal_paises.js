@@ -109,12 +109,15 @@ function decidirCuenta(bloque, textoMensaje, confirmado){
   return { pais: null, seguro: false, por: '', grupo: '', opciones, preguntar };
 }
 
-// A que pais va, para saber si hoy hay esa moneda (31/12, espera_moneda_jk.js): el seguro, o el unico posible. '' = no se sabe, o es efectivo (va por ciudad).
+// A que pais va, para saber si hoy hay esa moneda (31/12, espera_moneda_jk.js): el seguro, o el unico posible. '' = no se sabe.
+// El efectivo en Venezuela va por ciudad: 'EFECTIVO|Mérida' ('EFECTIVO|' si no dijo la ciudad).
 function destinoDeCuenta(bloque, textoMensaje, confirmado){
-  if (/\befectivo\b/.test(minus(bloque))) return '';
   const d = decidirCuenta(bloque, textoMensaje, confirmado), p = d.pais || (d.opciones.length === 1 ? d.opciones[0] : '');
-  return /efectivo/i.test(p) ? '' : p;
+  if (p === 'Efectivo Venezuela') return 'EFECTIVO|' + (ciudadEfectivo(bloque) || ciudadEfectivo(textoMensaje));
+  return /\befectivo\b/.test(minus(bloque)) ? '' : p;
 }
+// La ciudad (o el estado) de Venezuela que dice un texto, o ''.
+function ciudadEfectivo(texto){ return lugarVeDe(String(texto || '').split('\n').map(l => l.trim()).filter(Boolean)); }
 
 // ---------- la pregunta al cliente (protocolo de pedidos 1.3) ----------
 const NOMBRE_PARA_CLIENTE = { 'USDT': 'Binance (USDT)', 'España': 'Europa (euros)' };
