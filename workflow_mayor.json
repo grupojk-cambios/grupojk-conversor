@@ -4,7 +4,7 @@
                   {
                       "parameters":  {
                                          "color":  4,
-                                         "content":  "## Mayor: escuchar, registrar y publicar RST/RCT (FASE 2)\r\nEl bot principal le pasa a este workflow cada mensaje de los **grupos del mayor** que estan en la tabla `grupos_mayor`.\r\n\r\n**Fila de arriba (Fase 1): solo entiende y registra.** Guarda una fila por mensaje en `transacciones_mayor_por_whatsapp`: quien escribio, que tipo es (beneficiario, RST, RCT, captura, pregunta...) y sus datos. El pais **nunca se asume**.\r\n\r\n**Fase 2 (los nodos de la derecha): publica los RST/RCT** del cliente en el grupo del banco (de noche, en COBRAR MAÑANA) y le contesta al cliente, segun `protocolo_rst_rct.md`. Si el banco cita la publicacion con \"Verificar\" o \"se dañó\", avisa al cliente.\r\n\r\n**Modo ENSAYO** (`$MAYOR_MODO` en `mayor_comun.ps1`): nada sale a bancos ni a clientes; cada caso se muestra como vista previa en el grupo de avisos. Modo real: solo en los grupos con `publicar = true`.\r\n\r\n**JEP**: su codigo dura 15 minutos, asi que el bot NO lo publica de inmediato: le dice al cliente \"te avisamos cuando el cobrador este en el cajero\", le pide al cobrador (en el grupo de JEP) que vaya a un cajero y avise citando el mensaje, y cuando el cobrador escribe \"listo, ya estoy aca\" le dice al cliente que haga el RST y lo envie. Solo entonces lo publica.\r\n\r\n**Largo de los codigos** (protocolo, seccion 9): Pichincha 4 digitos, Produbanco 6, Guayaquil dos de 4, Pacifico 6, Solidario 6, Bolivariano 6 u 8, JEP codigo 6 + clave de la tarjeta 4. Si el largo no es el que toca, no se publica: se le pide al cliente que lo revise.\r\n\r\n**Solidario, clave temporal**: el cobrador cita el RST en el grupo de Solidario y escribe \"temporal\"; el bot se la pide al cliente, le dice \"Ok, recibido\" y se la entrega al grupo citando el RST.\r\n\r\n**Si el cliente EDITA un mensaje** (26/11): WhatsApp manda las ediciones cifradas, asi que el bot sabe CUAL mensaje cambio pero nunca que dice ahora. Si lo editado fue un retiro o una cuenta de los ultimos 30 minutos, se le pide que lo mande de nuevo y la fila vieja queda en **verificar** (asi el reenvio no se rechaza como repetido ni se le avisa de vencimiento a un codigo que va a ser reemplazado). Editar un saludo o una foto no dispara nada.\r\n\r\n**Banco mal escrito** (26/11): si al nombre del banco le falta, le sobra o le cambia una letra (\"produbaco\", \"pichinca\"; en los nombres largos hasta dos), el bot lo reconoce pero NO lo publica: le pregunta al cliente \"¿Su retiro es de Produbanco? Responda sí o no\" y la fila queda en **confirmar_banco**. Con un \"sí\" lo publica normal; con un \"no\" le pide que lo mande de nuevo (fila en verificar). Si la palabra se parece a dos bancos, o el mensaje parece un RST (celular + código + monto) sin ningún banco, le pregunta de qué banco es y que lo mande de nuevo. Si no dice el banco pero trae **dos códigos de 4 cifras** (27/11), eso es Guayaquil: le pregunta \"¿Su retiro es de Guayaquil? Responda sí o no\". Con el \"sí\" lo publica y le deja un recordatorio: \"Por favor, siempre colócale el nombre del banco.\"; si en 7 días ya van 3 retiros suyos sin el banco: \"Es obligatorio que le coloques el nombre del banco.\" (el conteo está en Redis, `sinBanco:\u003cgrupo\u003e`).\r\n\r\n**Monto pegado al banco** (27/11): \"Pichincha 140 / 099 ... / Código ...\" -\u003e el 140 es el monto (antes los pedazos del celular lo tapaban).\r\n\r\n**Pedidos a países** (solo vista previa en avisos, aun en modo real), según `EJEMPLOS PARA EL BOT/protocolo_para_pedidos.md` (27/11): el NOMBRE del cliente arriba, en la 2da línea cómo paga (**RST** o **CUENTA**: un RST suyo de los últimos 30 min = RST; la foto de su pago = CUENTA) y debajo los datos. **BINANCE y ZELLE van en 2 mensajes**: 1) Binance: solo el destino que gana (BEP20 \u003e TRC20 \u003e correo \u003e teléfono \u003e ID; si es BEP20, otro mensaje \"BEP20\") / Zelle: los datos tal cual; 2) lo cobrado / NOMBRE / lo que se entrega, con los precios de la APP (nodo \"Leer Tasas\" = la hoja publicada + `src/motor.js`: RST, por cuenta o $1,000+). Venezuela: la cuenta debe tener 20 dígitos (si no, avisa); el Pago Móvil por ahora sí se acepta. La 2da línea (RST o CUENTA) sale de la tasa que usó el cliente, de `grupos_mayor.forma_pago` o de cómo pasa siempre la operadora a ese cliente (nodo \"Formas de Pago Vistas\").\r\n\r\n**Saldo del cliente** (Parte B, 27/11, en ensayo): cada pago (un RST completo apenas llega, o la FOTO de su pago leída con IA en \"Leer Pago\") y cada pedido en $ se anotan en `movimientos_mayor` (\"Armar Movimientos\" → \"Guardar Movimientos\"); \"Saldo del Cliente\" lee la vista `saldo_mayor` (saldo corrido + movimientos de hoy). Con el saldo del DÍA se ve si cada pedido ya está pagado o espera su pago (sticker \"esperando su pago para procesar\"), y cuando llega un pago, qué pedidos ya pasarían. Los saldos de antes los anota Kelvin a mano como \"ajuste\" (ver `sql/mayor_saldos.sql`).\r\n\r\n**Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en \"Leer Pago\") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker \"Verificando su depósito\" (fuera de horario, un texto: recibido, y cuándo se verifica). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.\r\n\r\n**Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), \"Marcar Cobro\" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe \"corte hasta aquí\" en el grupo de su banco, \"Corte del Cobrador\" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` (\"Armar Corte\" → \"Guardar Corte\"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su \"corte hasta aquí\" con **\"recibido 4100\"** (o solo \"recibido\" = el total del corte): se anota en `entregas_cobradores` (\"Armar Entrega\" → \"Guardar Entrega\") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).\r\n\r\n**Saldo disponible** (21/12): cuando una entrega de COBROS (\"-7000$ Entregado ...\") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas (\"Entrega Anotada\" → \"Armar Saldo Disponible\"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.\r\n\r\n**Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow \"Mayor: alertas de vencimiento\" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.\r\n\r\nSe ejecuta cuando el bot lo llama, **sin activarlo**. Credenciales: Redis memoria para Cambios JK, Supabase Cambios JK.\r\nSe genera con `build_mayor.ps1`. No lo edites aqui: se pisa en el proximo despliegue.",
+                                         "content":  "## Mayor: escuchar, registrar y publicar RST/RCT (FASE 2)\r\nEl bot principal le pasa a este workflow cada mensaje de los **grupos del mayor** que estan en la tabla `grupos_mayor`.\r\n\r\n**Fila de arriba (Fase 1): solo entiende y registra.** Guarda una fila por mensaje en `transacciones_mayor_por_whatsapp`: quien escribio, que tipo es (beneficiario, RST, RCT, captura, pregunta...) y sus datos. El pais **nunca se asume**.\r\n\r\n**Fase 2 (los nodos de la derecha): publica los RST/RCT** del cliente en el grupo del banco (de noche, en COBRAR MAÑANA) y le contesta al cliente, segun `protocolo_rst_rct.md`. Si el banco cita la publicacion con \"Verificar\" o \"se dañó\", avisa al cliente.\r\n\r\n**Modo ENSAYO** (`$MAYOR_MODO` en `mayor_comun.ps1`): nada sale a bancos ni a clientes; cada caso se muestra como vista previa en el grupo de avisos. Modo real: solo en los grupos con `publicar = true`.\r\n\r\n**JEP**: su codigo dura 15 minutos, asi que el bot NO lo publica de inmediato: le dice al cliente \"te avisamos cuando el cobrador este en el cajero\", le pide al cobrador (en el grupo de JEP) que vaya a un cajero y avise citando el mensaje, y cuando el cobrador escribe \"listo, ya estoy aca\" le dice al cliente que haga el RST y lo envie. Solo entonces lo publica.\r\n\r\n**Largo de los codigos** (protocolo, seccion 9): Pichincha 4 digitos, Produbanco 6, Guayaquil dos de 4, Pacifico 6, Solidario 6, Bolivariano 6 u 8, JEP codigo 6 + clave de la tarjeta 4. Si el largo no es el que toca, no se publica: se le pide al cliente que lo revise.\r\n\r\n**Solidario, clave temporal**: el cobrador cita el RST en el grupo de Solidario y escribe \"temporal\"; el bot se la pide al cliente, le dice \"Ok, recibido\" y se la entrega al grupo citando el RST.\r\n\r\n**Si el cliente EDITA un mensaje** (26/11): WhatsApp manda las ediciones cifradas, asi que el bot sabe CUAL mensaje cambio pero nunca que dice ahora. Si lo editado fue un retiro o una cuenta de los ultimos 30 minutos, se le pide que lo mande de nuevo y la fila vieja queda en **verificar** (asi el reenvio no se rechaza como repetido ni se le avisa de vencimiento a un codigo que va a ser reemplazado). Editar un saludo o una foto no dispara nada.\r\n\r\n**Banco mal escrito** (26/11): si al nombre del banco le falta, le sobra o le cambia una letra (\"produbaco\", \"pichinca\"; en los nombres largos hasta dos), el bot lo reconoce pero NO lo publica: le pregunta al cliente \"¿Su retiro es de Produbanco? Responda sí o no\" y la fila queda en **confirmar_banco**. Con un \"sí\" lo publica normal; con un \"no\" le pide que lo mande de nuevo (fila en verificar). Si la palabra se parece a dos bancos, o el mensaje parece un RST (celular + código + monto) sin ningún banco, le pregunta de qué banco es y que lo mande de nuevo. Si no dice el banco pero trae **dos códigos de 4 cifras** (27/11), eso es Guayaquil: le pregunta \"¿Su retiro es de Guayaquil? Responda sí o no\". Con el \"sí\" lo publica y le deja un recordatorio: \"Por favor, siempre colócale el nombre del banco.\"; si en 7 días ya van 3 retiros suyos sin el banco: \"Es obligatorio que le coloques el nombre del banco.\" (el conteo está en Redis, `sinBanco:\u003cgrupo\u003e`).\r\n\r\n**Monto pegado al banco** (27/11): \"Pichincha 140 / 099 ... / Código ...\" -\u003e el 140 es el monto (antes los pedazos del celular lo tapaban).\r\n\r\n**Pedidos a países** (solo vista previa en avisos, aun en modo real), según `EJEMPLOS PARA EL BOT/protocolo_para_pedidos.md` (27/11): el NOMBRE del cliente arriba, en la 2da línea cómo paga (**RST** o **CUENTA**: un RST suyo de los últimos 30 min = RST; la foto de su pago = CUENTA) y debajo los datos. **BINANCE y ZELLE van en 2 mensajes**: 1) Binance: solo el destino que gana (BEP20 \u003e TRC20 \u003e correo \u003e teléfono \u003e ID; si es BEP20, otro mensaje \"BEP20\") / Zelle: los datos tal cual; 2) lo cobrado / NOMBRE / lo que se entrega, con los precios de la APP (nodo \"Leer Tasas\" = la hoja publicada + `src/motor.js`: RST, por cuenta o $1,000+). Venezuela: la cuenta debe tener 20 dígitos (si no, avisa); el Pago Móvil por ahora sí se acepta. La 2da línea (RST o CUENTA) sale de la tasa que usó el cliente, de `grupos_mayor.forma_pago` o de cómo pasa siempre la operadora a ese cliente (nodo \"Formas de Pago Vistas\").\r\n\r\n**Saldo del cliente** (Parte B, 27/11, en ensayo): cada pago (un RST completo apenas llega, o la FOTO de su pago leída con IA en \"Leer Pago\") y cada pedido en $ se anotan en `movimientos_mayor` (\"Armar Movimientos\" → \"Guardar Movimientos\"); \"Saldo del Cliente\" lee la vista `saldo_mayor` (saldo corrido + movimientos de hoy). Con el saldo del DÍA se ve si cada pedido ya está pagado o espera su pago (sticker \"esperando su pago para procesar\"), y cuando llega un pago, qué pedidos ya pasarían. Los saldos de antes los anota Kelvin a mano como \"ajuste\" (ver `sql/mayor_saldos.sql`).\r\n\r\n**Foto del pago → Captures USDT** (08/12): la foto del pago de un cliente (leída con IA en \"Leer Pago\") en cualquier moneda (dólares, USDT, soles, Bs, pesos) se pasa al grupo **Captures USDT** con el nombre del cliente en el pie, y al cliente se le deja el sticker \"Verificando su depósito\" (fuera de horario, un texto: recibido, y cuándo se verifica). Lo que no está en dólares no se suma al saldo en $ (la moneda sale del país del banco).La misma foto mandada dos veces (misma huella) no se pasa ni se suma otra vez. En ensayo, la vista previa sale con la foto.\r\n\r\n**Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), \"Marcar Cobro\" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe \"corte hasta aquí\" en el grupo de su banco, \"Corte del Cobrador\" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` (\"Armar Corte\" → \"Guardar Corte\"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su \"corte hasta aquí\" con **\"recibido 4100\"** (o solo \"recibido\" = el total del corte): se anota en `entregas_cobradores` (\"Armar Entrega\" → \"Guardar Entrega\") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).\r\n\r\n**Cliente que cambió de número** (31/12, fila 1.1 a 1.12 de arriba): si escribe un número que no está en el grupo pero con el mismo nombre de WhatsApp que el cliente (o su operador) de ESE grupo, se le agrega el número, se atiende ese mensaje y se avisa una vez. Con otro nombre no se atiende: solo un aviso. Regla en `cambio_numero_jk.js`.\r\n\r\n**Saldo disponible** (21/12): cuando una entrega de COBROS (\"-7000$ Entregado ...\") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas (\"Entrega Anotada\" → \"Armar Saldo Disponible\"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.\r\n\r\n**Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow \"Mayor: alertas de vencimiento\" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.\r\n\r\nSe ejecuta cuando el bot lo llama, **sin activarlo**. Credenciales: Redis memoria para Cambios JK, Supabase Cambios JK.\r\nSe genera con `build_mayor.ps1`. No lo edites aqui: se pisa en el proximo despliegue.",
                                          "width":  520,
                                          "height":  720
                                      },
@@ -161,6 +161,322 @@
                                        792,
                                        880
                                    ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== CLIENTES DEL MAYOR QUE CAMBIAN DE NUMERO (31/12, Kelvin: \"que cuando los clientes cambien de numero los atienda en sus grupos\") =====\n// Vive SOLO aqui; lo copia build_mayor.ps1 (nodos \"1.1 Revisar Autor\", \"1.6 Decidir Numero\", \"1.9 Armar Aviso\" y \"1.11 Solo la Primera Vez\").\n//   - Escribe un numero que no esta en el grupo, con el MISMO nombre de WhatsApp que usa el cliente (o su operador) en ESE grupo:\n//     es la misma persona. Se agrega su numero al grupo (los de antes quedan), se atiende ese mensaje y se avisa una vez.\n//   - Con otro nombre: NO se atiende (hay dinero de por medio); se avisa una sola vez que un numero no registrado escribio ahi.\n//   - Si Kelvin quita un numero que agrego el bot, el bot no lo vuelve a agregar.\n// WhatsApp no le avisa al bot que alguien cambio de numero, y el numero interno (LID) tambien cambia: queda el nombre.\nconst CAMPOS_NUM_JK = [\u0027cliente_whatsapp\u0027, \u0027operador_extra_whatsapp\u0027, \u0027operadora_whatsapp\u0027, \u0027operadores_caja\u0027];\nconst ult9NumJK = x =\u003e String(x || \u0027\u0027).replace(/\\D/g, \u0027\u0027).slice(-9);\nconst listaNumJK = v =\u003e [].concat(v || []).join(\u0027,\u0027).split(/[,;\\s]+/).filter(Boolean);\nconst estaEnNumJK = (campo, ids) =\u003e listaNumJK(campo).some(n =\u003e ids.some(i =\u003e i \u0026\u0026 ult9NumJK(i) === ult9NumJK(n)));\n\n// \"JESÚS  Prueba 🌻\" -\u003e \"jesus prueba\"\nconst nombreNumJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFKD\u0027).replace(/\\p{M}/gu, \u0027\u0027).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, \u0027 \u0027).trim();\nconst GENERICOS_NUM_JK = (\u0027cliente clientes operador operadora operadores ventas venta cambio cambios envio envios remesa remesas giro giros casa tienda negocio \u0027\n  + \u0027whatsapp business usuario user admin administrador atencion soporte contacto personal trabajo nuevo numero telefono celular movil iphone samsung android \u0027\n  + \u0027de del la el los las al y a mi yo dios amor bendecido bendecida gracias hola pedidos pedido\u0027).split(\u0027 \u0027);\nconst COMUNES_NUM_JK = (\u0027maria jose juan luis carlos jesus ana pedro miguel angel david daniel andres jorge manuel antonio francisco rafael alejandro fernando \u0027\n  + \u0027ricardo eduardo roberto mario victor oscar javier sergio diego gabriel samuel kevin kelvin jhon john jean carmen rosa luz elena laura andrea paola diana \u0027\n  + \u0027gabriela daniela patricia sandra claudia monica veronica karina carolina katherine jessica yessica alejandra valentina sofia isabel julio julia cesar \u0027\n  + \u0027edgar franklin william wilmer alberto enrique ramon raul ivan hector pablo martin adrian nelson omar freddy edwin leonardo marcos ruben gustavo lucia \u0027\n  + \u0027marta martha gloria teresa beatriz mariana natalia adriana yolanda blanca elizabeth stephanie estefania vanessa johana joana\u0027).split(\u0027 \u0027);\n// ¿Ese nombre prueba algo? Ni vacio, ni un signo, ni generico, ni un nombre de pila solo (hay muchas Marias), ni uno del equipo.\nfunction nombreSirveJK(s){\n  if (/@(lid|s\\.whatsapp)/i.test(String(s || \u0027\u0027))) return false;\n  const n = nombreNumJK(s), p = n.split(\u0027 \u0027).filter(Boolean);\n  if ((n.match(/\\p{L}/gu) || []).length \u003c 4) return false;\n  if (/\\bjk\\b|cambiosjk|atencion al cliente|\\boperador/.test(n)) return false;\n  if (p.every(w =\u003e GENERICOS_NUM_JK.includes(w))) return false;\n  return !(p.length === 1 \u0026\u0026 COMUNES_NUM_JK.includes(p[0]));\n}\n\n// Quien escribio, SOLO si es alguien que no esta registrado en ese grupo de clientes (si no, null: todo sigue como siempre).\n// Los grupos de proveedores no entran. Tampoco cuentan stickers, reacciones, ediciones, borrados ni mensajes del sistema.\nfunction autorNuevoJK(entrada){\n  const g = (entrada \u0026\u0026 entrada.grupo) || {}, ev = (entrada \u0026\u0026 entrada.data) || {}, k = ev.key || {};\n  if (g.tipo !== \u0027cliente\u0027 || g.activo === false || g.proveedor === true || !g.grupo_jid) return null;\n  if (!k.id || k.fromMe === true || ev.borrado) return null;\n  let m = ev.message || {};\n  for (let i = 0; i \u003c 4; i++){\n    const d = (m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.documentWithCaptionMessage || {}).message;\n    if (!d) break;\n    m = d;\n  }\n  const texto = String(m.conversation || (m.extendedTextMessage || {}).text || \u0027\u0027).trim();\n  if (!texto \u0026\u0026 !m.imageMessage \u0026\u0026 !m.audioMessage \u0026\u0026 !m.videoMessage \u0026\u0026 !m.documentMessage) return null;\n  const ids = [k.participantAlt, k.participant, k.remoteJidAlt].map(x =\u003e String(x || \u0027\u0027));\n  const solo = x =\u003e String(x || \u0027\u0027).split(\u0027@\u0027)[0].split(\u0027:\u0027)[0].replace(/\\D/g, \u0027\u0027);\n  const numero = solo(ids.find(x =\u003e /@s\\.whatsapp\\.net$/.test(x))), lid = solo(ids.find(x =\u003e /@lid$/.test(x)));\n  const id = numero || lid;\n  if (id.length \u003c 9 || CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], [numero, lid]))) return null;\n  return { id, numero, lid, nombre: String(ev.pushName || \u0027\u0027).slice(0, 60), clave: g.grupo_jid + \u0027:\u0027 + ult9NumJK(id) };\n}\n\n// grupos = la tabla grupos_mayor recien leida; filas = lo guardado de ese grupo y lo que ese numero escribio en otros;\n// marca = si el bot ya habia agregado ese numero a ese grupo.\nfunction decidirNumeroJK(grupoViejo, autor, grupos, filas, marca){\n  const ids = [autor.numero, autor.lid], nada = motivo =\u003e ({ accion: \u0027nada\u0027, motivo });\n  const g = (grupos || []).find(x =\u003e x \u0026\u0026 x.grupo_jid === grupoViejo.grupo_jid);\n  if (!g || g.activo === false) return nada(\u0027no se pudo leer el grupo\u0027);\n  if (CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], ids))) return { accion: \u0027nada\u0027, motivo: \u0027ya estaba agregado\u0027, grupo: g };   // lo acaba de agregar el mensaje anterior\n  if ((grupos || []).some(x =\u003e x \u0026\u0026 x.grupo_jid !== g.grupo_jid \u0026\u0026 CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(x[c], ids)))) return nada(\u0027es de otro grupo\u0027);\n  if (marca) return nada(\u0027Kelvin lo quito\u0027);\n  if ((filas || []).some(f =\u003e f \u0026\u0026 f.error)) return nada(\u0027no se pudo leer lo guardado\u0027);\n  const guardadas = (filas || []).filter(f =\u003e f \u0026\u0026 f.grupo_jid);\n  const mio = f =\u003e !!autor.numero \u0026\u0026 ult9NumJK(f.autor_numero) === ult9NumJK(autor.numero);\n  const destinos = (grupos || []).filter(x =\u003e x \u0026\u0026 x.tipo !== \u0027cliente\u0027).map(x =\u003e x.grupo_jid);\n  if (guardadas.some(f =\u003e mio(f) \u0026\u0026 destinos.includes(f.grupo_jid))) return nada(\u0027escribe en los grupos del equipo\u0027);\n  if (!nombreSirveJK(autor.nombre)) return { accion: \u0027avisar\u0027, motivo: \u0027el nombre no prueba nada\u0027 };\n  const yo = nombreNumJK(autor.nombre), roles = new Set();\n  for (const f of guardadas){\n    if (f.grupo_jid !== g.grupo_jid || mio(f)) continue;\n    let d = f.datos; if (typeof d === \u0027string\u0027){ try { d = JSON.parse(d); } catch(e){ d = {}; } }\n    if (nombreNumJK((d || {}).autor_nombre) !== yo) continue;\n    const campo = f.autor_rol === \u0027cliente\u0027 ? \u0027cliente_whatsapp\u0027 : f.autor_rol === \u0027operador_extra\u0027 ? \u0027operador_extra_whatsapp\u0027 : \u0027\u0027;\n    // ese numero ya no esta en el grupo: su mensaje viejo no prueba nada\n    if (campo \u0026\u0026 f.autor_numero \u0026\u0026 !estaEnNumJK(g[campo], [f.autor_numero])) continue;\n    roles.add(campo || \u0027dudoso\u0027);           // Kelvin, la operadora u otro desconocido con ese mismo nombre\n  }\n  if (roles.size !== 1 || roles.has(\u0027dudoso\u0027)) return { accion: \u0027avisar\u0027, motivo: roles.size ? \u0027ese nombre lo usan varios\u0027 : \u0027otro nombre\u0027 };\n  const campo = [...roles][0], antes = String(g[campo] || \u0027\u0027);\n  if (!antes) return { accion: \u0027avisar\u0027, motivo: \u0027sin numero anterior\u0027 };\n  const despues = antes.replace(/[,;\\s]+$/, \u0027\u0027) + \u0027,\u0027 + autor.id;\n  return { accion: \u0027agregar\u0027, motivo: \u0027mismo nombre\u0027, campo, antes, despues, grupo: Object.assign({}, g, { [campo]: despues }) };\n}\n\nfunction avisoNumeroJK(accion, grupoNombre, autor, campo){\n  const datos = \u0027Grupo: \u0027 + grupoNombre + \u0027\\nNombre en WhatsApp: \u0027 + (String(autor.nombre || \u0027\u0027).trim() || \u0027(sin nombre)\u0027) + \u0027\\nNúmero: termina en \u0027 + String(autor.id).slice(-4);\n  if (accion === \u0027agregar\u0027) return \u0027📱 *CAMBIO DE NÚMERO*\\n\\n\u0027 + datos + \u0027\\n\\nTiene el mismo nombre que \u0027 + (campo === \u0027operador_extra_whatsapp\u0027 ? \u0027el operador del cliente\u0027 : \u0027el cliente\u0027)\n    + \u0027 en ese grupo: ya le agregué el número y lo estoy atendiendo. Los de antes siguen igual.\\n\\nSi no es esa persona, borra ese número en Supabase (tabla grupos_mayor, columna \u0027 + campo + \u0027) y no lo vuelvo a agregar.\u0027;\n  return \u0027⚠️ *NÚMERO NO REGISTRADO*\\n\\n\u0027 + datos + \u0027\\n\\nEscribió en ese grupo y no lo atendí, porque no sé si es el cliente.\\n\\nSi es él, agrega su número en Supabase (tabla grupos_mayor, columna cliente_whatsapp), separado con una coma. No te vuelvo a avisar de este número.\u0027;\n}\nconst entrada = $input.first().json || {};\r\nlet autorNuevo = null;\r\ntry { autorNuevo = autorNuevoJK(entrada); } catch(e){}      // si algo falla, el mensaje sigue como siempre\r\nreturn [{ json: Object.assign({}, entrada, { autorNuevo }) }];"
+                                     },
+                      "id":  "c1d2e3f4-0101-4b00-8b00-mayor0000101",
+                      "name":  "1.1 Revisar Autor",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       0,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ !!$json.autorNuevo }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c1d2e3f4-0102-4b00-8b00-mayor0000102",
+                      "name":  "1.2 Es un Numero Nuevo?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       220,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \"numAgregado:\" + $json.autorNuevo.clave }}",
+                                         "propertyName":  "agregado",
+                                         "keyType":  "string",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c1d2e3f4-0103-4b00-8b00-mayor0000103",
+                      "name":  "1.3 Leer si ya se Agrego",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       440,
+                                       -400
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "tableId":  "grupos_mayor",
+                                         "operation":  "getAll",
+                                         "returnAll":  true,
+                                         "resource":  "row",
+                                         "filterType":  "none"
+                                     },
+                      "id":  "c1d2e3f4-0104-4b00-8b00-mayor0000104",
+                      "name":  "1.4 Leer Grupos al Dia",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       660,
+                                       -400
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "row",
+                                         "operation":  "getAll",
+                                         "tableId":  "transacciones_mayor_por_whatsapp",
+                                         "returnAll":  false,
+                                         "limit":  1000,
+                                         "filterType":  "string",
+                                         "filterString":  "={{ (() =\u003e { const e = $(\"1.1 Revisar Autor\").first().json, q = String.fromCharCode(34), g = \"grupo_jid.eq.\" + q + e.grupo.grupo_jid + q; return \"or=(\" + g + (e.autorNuevo.numero ? \",autor_numero.eq.\" + e.autorNuevo.numero : \"\") + \")\u0026order=id.desc\"; })() }}"
+                                     },
+                      "id":  "c1d2e3f4-0105-4b00-8b00-mayor0000105",
+                      "name":  "1.5 Quien Usa ese Nombre",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       880,
+                                       -400
+                                   ],
+                      "executeOnce":  true,
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== CLIENTES DEL MAYOR QUE CAMBIAN DE NUMERO (31/12, Kelvin: \"que cuando los clientes cambien de numero los atienda en sus grupos\") =====\n// Vive SOLO aqui; lo copia build_mayor.ps1 (nodos \"1.1 Revisar Autor\", \"1.6 Decidir Numero\", \"1.9 Armar Aviso\" y \"1.11 Solo la Primera Vez\").\n//   - Escribe un numero que no esta en el grupo, con el MISMO nombre de WhatsApp que usa el cliente (o su operador) en ESE grupo:\n//     es la misma persona. Se agrega su numero al grupo (los de antes quedan), se atiende ese mensaje y se avisa una vez.\n//   - Con otro nombre: NO se atiende (hay dinero de por medio); se avisa una sola vez que un numero no registrado escribio ahi.\n//   - Si Kelvin quita un numero que agrego el bot, el bot no lo vuelve a agregar.\n// WhatsApp no le avisa al bot que alguien cambio de numero, y el numero interno (LID) tambien cambia: queda el nombre.\nconst CAMPOS_NUM_JK = [\u0027cliente_whatsapp\u0027, \u0027operador_extra_whatsapp\u0027, \u0027operadora_whatsapp\u0027, \u0027operadores_caja\u0027];\nconst ult9NumJK = x =\u003e String(x || \u0027\u0027).replace(/\\D/g, \u0027\u0027).slice(-9);\nconst listaNumJK = v =\u003e [].concat(v || []).join(\u0027,\u0027).split(/[,;\\s]+/).filter(Boolean);\nconst estaEnNumJK = (campo, ids) =\u003e listaNumJK(campo).some(n =\u003e ids.some(i =\u003e i \u0026\u0026 ult9NumJK(i) === ult9NumJK(n)));\n\n// \"JESÚS  Prueba 🌻\" -\u003e \"jesus prueba\"\nconst nombreNumJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFKD\u0027).replace(/\\p{M}/gu, \u0027\u0027).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, \u0027 \u0027).trim();\nconst GENERICOS_NUM_JK = (\u0027cliente clientes operador operadora operadores ventas venta cambio cambios envio envios remesa remesas giro giros casa tienda negocio \u0027\n  + \u0027whatsapp business usuario user admin administrador atencion soporte contacto personal trabajo nuevo numero telefono celular movil iphone samsung android \u0027\n  + \u0027de del la el los las al y a mi yo dios amor bendecido bendecida gracias hola pedidos pedido\u0027).split(\u0027 \u0027);\nconst COMUNES_NUM_JK = (\u0027maria jose juan luis carlos jesus ana pedro miguel angel david daniel andres jorge manuel antonio francisco rafael alejandro fernando \u0027\n  + \u0027ricardo eduardo roberto mario victor oscar javier sergio diego gabriel samuel kevin kelvin jhon john jean carmen rosa luz elena laura andrea paola diana \u0027\n  + \u0027gabriela daniela patricia sandra claudia monica veronica karina carolina katherine jessica yessica alejandra valentina sofia isabel julio julia cesar \u0027\n  + \u0027edgar franklin william wilmer alberto enrique ramon raul ivan hector pablo martin adrian nelson omar freddy edwin leonardo marcos ruben gustavo lucia \u0027\n  + \u0027marta martha gloria teresa beatriz mariana natalia adriana yolanda blanca elizabeth stephanie estefania vanessa johana joana\u0027).split(\u0027 \u0027);\n// ¿Ese nombre prueba algo? Ni vacio, ni un signo, ni generico, ni un nombre de pila solo (hay muchas Marias), ni uno del equipo.\nfunction nombreSirveJK(s){\n  if (/@(lid|s\\.whatsapp)/i.test(String(s || \u0027\u0027))) return false;\n  const n = nombreNumJK(s), p = n.split(\u0027 \u0027).filter(Boolean);\n  if ((n.match(/\\p{L}/gu) || []).length \u003c 4) return false;\n  if (/\\bjk\\b|cambiosjk|atencion al cliente|\\boperador/.test(n)) return false;\n  if (p.every(w =\u003e GENERICOS_NUM_JK.includes(w))) return false;\n  return !(p.length === 1 \u0026\u0026 COMUNES_NUM_JK.includes(p[0]));\n}\n\n// Quien escribio, SOLO si es alguien que no esta registrado en ese grupo de clientes (si no, null: todo sigue como siempre).\n// Los grupos de proveedores no entran. Tampoco cuentan stickers, reacciones, ediciones, borrados ni mensajes del sistema.\nfunction autorNuevoJK(entrada){\n  const g = (entrada \u0026\u0026 entrada.grupo) || {}, ev = (entrada \u0026\u0026 entrada.data) || {}, k = ev.key || {};\n  if (g.tipo !== \u0027cliente\u0027 || g.activo === false || g.proveedor === true || !g.grupo_jid) return null;\n  if (!k.id || k.fromMe === true || ev.borrado) return null;\n  let m = ev.message || {};\n  for (let i = 0; i \u003c 4; i++){\n    const d = (m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.documentWithCaptionMessage || {}).message;\n    if (!d) break;\n    m = d;\n  }\n  const texto = String(m.conversation || (m.extendedTextMessage || {}).text || \u0027\u0027).trim();\n  if (!texto \u0026\u0026 !m.imageMessage \u0026\u0026 !m.audioMessage \u0026\u0026 !m.videoMessage \u0026\u0026 !m.documentMessage) return null;\n  const ids = [k.participantAlt, k.participant, k.remoteJidAlt].map(x =\u003e String(x || \u0027\u0027));\n  const solo = x =\u003e String(x || \u0027\u0027).split(\u0027@\u0027)[0].split(\u0027:\u0027)[0].replace(/\\D/g, \u0027\u0027);\n  const numero = solo(ids.find(x =\u003e /@s\\.whatsapp\\.net$/.test(x))), lid = solo(ids.find(x =\u003e /@lid$/.test(x)));\n  const id = numero || lid;\n  if (id.length \u003c 9 || CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], [numero, lid]))) return null;\n  return { id, numero, lid, nombre: String(ev.pushName || \u0027\u0027).slice(0, 60), clave: g.grupo_jid + \u0027:\u0027 + ult9NumJK(id) };\n}\n\n// grupos = la tabla grupos_mayor recien leida; filas = lo guardado de ese grupo y lo que ese numero escribio en otros;\n// marca = si el bot ya habia agregado ese numero a ese grupo.\nfunction decidirNumeroJK(grupoViejo, autor, grupos, filas, marca){\n  const ids = [autor.numero, autor.lid], nada = motivo =\u003e ({ accion: \u0027nada\u0027, motivo });\n  const g = (grupos || []).find(x =\u003e x \u0026\u0026 x.grupo_jid === grupoViejo.grupo_jid);\n  if (!g || g.activo === false) return nada(\u0027no se pudo leer el grupo\u0027);\n  if (CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], ids))) return { accion: \u0027nada\u0027, motivo: \u0027ya estaba agregado\u0027, grupo: g };   // lo acaba de agregar el mensaje anterior\n  if ((grupos || []).some(x =\u003e x \u0026\u0026 x.grupo_jid !== g.grupo_jid \u0026\u0026 CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(x[c], ids)))) return nada(\u0027es de otro grupo\u0027);\n  if (marca) return nada(\u0027Kelvin lo quito\u0027);\n  if ((filas || []).some(f =\u003e f \u0026\u0026 f.error)) return nada(\u0027no se pudo leer lo guardado\u0027);\n  const guardadas = (filas || []).filter(f =\u003e f \u0026\u0026 f.grupo_jid);\n  const mio = f =\u003e !!autor.numero \u0026\u0026 ult9NumJK(f.autor_numero) === ult9NumJK(autor.numero);\n  const destinos = (grupos || []).filter(x =\u003e x \u0026\u0026 x.tipo !== \u0027cliente\u0027).map(x =\u003e x.grupo_jid);\n  if (guardadas.some(f =\u003e mio(f) \u0026\u0026 destinos.includes(f.grupo_jid))) return nada(\u0027escribe en los grupos del equipo\u0027);\n  if (!nombreSirveJK(autor.nombre)) return { accion: \u0027avisar\u0027, motivo: \u0027el nombre no prueba nada\u0027 };\n  const yo = nombreNumJK(autor.nombre), roles = new Set();\n  for (const f of guardadas){\n    if (f.grupo_jid !== g.grupo_jid || mio(f)) continue;\n    let d = f.datos; if (typeof d === \u0027string\u0027){ try { d = JSON.parse(d); } catch(e){ d = {}; } }\n    if (nombreNumJK((d || {}).autor_nombre) !== yo) continue;\n    const campo = f.autor_rol === \u0027cliente\u0027 ? \u0027cliente_whatsapp\u0027 : f.autor_rol === \u0027operador_extra\u0027 ? \u0027operador_extra_whatsapp\u0027 : \u0027\u0027;\n    // ese numero ya no esta en el grupo: su mensaje viejo no prueba nada\n    if (campo \u0026\u0026 f.autor_numero \u0026\u0026 !estaEnNumJK(g[campo], [f.autor_numero])) continue;\n    roles.add(campo || \u0027dudoso\u0027);           // Kelvin, la operadora u otro desconocido con ese mismo nombre\n  }\n  if (roles.size !== 1 || roles.has(\u0027dudoso\u0027)) return { accion: \u0027avisar\u0027, motivo: roles.size ? \u0027ese nombre lo usan varios\u0027 : \u0027otro nombre\u0027 };\n  const campo = [...roles][0], antes = String(g[campo] || \u0027\u0027);\n  if (!antes) return { accion: \u0027avisar\u0027, motivo: \u0027sin numero anterior\u0027 };\n  const despues = antes.replace(/[,;\\s]+$/, \u0027\u0027) + \u0027,\u0027 + autor.id;\n  return { accion: \u0027agregar\u0027, motivo: \u0027mismo nombre\u0027, campo, antes, despues, grupo: Object.assign({}, g, { [campo]: despues }) };\n}\n\nfunction avisoNumeroJK(accion, grupoNombre, autor, campo){\n  const datos = \u0027Grupo: \u0027 + grupoNombre + \u0027\\nNombre en WhatsApp: \u0027 + (String(autor.nombre || \u0027\u0027).trim() || \u0027(sin nombre)\u0027) + \u0027\\nNúmero: termina en \u0027 + String(autor.id).slice(-4);\n  if (accion === \u0027agregar\u0027) return \u0027📱 *CAMBIO DE NÚMERO*\\n\\n\u0027 + datos + \u0027\\n\\nTiene el mismo nombre que \u0027 + (campo === \u0027operador_extra_whatsapp\u0027 ? \u0027el operador del cliente\u0027 : \u0027el cliente\u0027)\n    + \u0027 en ese grupo: ya le agregué el número y lo estoy atendiendo. Los de antes siguen igual.\\n\\nSi no es esa persona, borra ese número en Supabase (tabla grupos_mayor, columna \u0027 + campo + \u0027) y no lo vuelvo a agregar.\u0027;\n  return \u0027⚠️ *NÚMERO NO REGISTRADO*\\n\\n\u0027 + datos + \u0027\\n\\nEscribió en ese grupo y no lo atendí, porque no sé si es el cliente.\\n\\nSi es él, agrega su número en Supabase (tabla grupos_mayor, columna cliente_whatsapp), separado con una coma. No te vuelvo a avisar de este número.\u0027;\n}\nconst e = $(\u00271.1 Revisar Autor\u0027).first().json;\r\nconst todos = n =\u003e { try { return $(n).all().map(i =\u003e i.json || {}); } catch(x){ return [{ error: true }]; } };\r\nlet marca = \u0027\u0027, r = { accion: \u0027nada\u0027, motivo: \u0027error\u0027 };\r\ntry { const m = $(\u00271.3 Leer si ya se Agrego\u0027).first().json; marca = m.error ? \u0027no se sabe\u0027 : (m.agregado || \u0027\u0027); } catch(x){}\r\ntry { r = decidirNumeroJK(e.grupo, e.autorNuevo, todos(\u00271.4 Leer Grupos al Dia\u0027), todos(\u00271.5 Quien Usa ese Nombre\u0027), marca); } catch(x){}\r\n// \"Entender Mensaje\" recibe el grupo con el numero ya agregado: asi este mismo mensaje se atiende como del cliente.\r\nreturn [{ json: { grupo: r.grupo || e.grupo, data: e.data, autorNuevo: e.autorNuevo,\r\n  cambio: { accion: r.accion, motivo: r.motivo, campo: r.campo || \u0027\u0027, antes: r.antes || \u0027\u0027, despues: r.despues || \u0027\u0027 } } }];"
+                                     },
+                      "id":  "c1d2e3f4-0106-4b00-8b00-mayor0000106",
+                      "name":  "1.6 Decidir Numero",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1100,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "version":  2,
+                                                                            "typeValidation":  "loose",
+                                                                            "leftValue":  "",
+                                                                            "caseSensitive":  true
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "num-agregar-1",
+                                                                                   "leftValue":  "={{ $json.cambio.accion }}",
+                                                                                   "rightValue":  "agregar",
+                                                                                   "operator":  {
+                                                                                                    "operation":  "equals",
+                                                                                                    "type":  "string"
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "c1d2e3f4-0107-4b00-8b00-mayor0000107",
+                      "name":  "1.7 Agregar el Numero?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1320,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "row",
+                                         "operation":  "update",
+                                         "tableId":  "grupos_mayor",
+                                         "filterType":  "manual",
+                                         "matchType":  "allFilters",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyName":  "grupo_jid",
+                                                                                "condition":  "eq",
+                                                                                "keyValue":  "={{ $json.grupo.grupo_jid }}"
+                                                                            },
+                                                                            {
+                                                                                "keyName":  "={{ $json.cambio.campo }}",
+                                                                                "condition":  "eq",
+                                                                                "keyValue":  "={{ $json.cambio.antes }}"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "dataToSend":  "defineBelow",
+                                         "fieldsUi":  {
+                                                          "fieldValues":  [
+                                                                              {
+                                                                                  "fieldId":  "={{ $json.cambio.campo }}",
+                                                                                  "fieldValue":  "={{ $json.cambio.despues }}"
+                                                                              }
+                                                                          ]
+                                                      }
+                                     },
+                      "id":  "c1d2e3f4-0108-4b00-8b00-mayor0000108",
+                      "name":  "1.8a Agregar al Grupo",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1540,
+                                       -560
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value2":  "={{true}}",
+                                                                                "value1":  "={{ $json.cambio.accion === \"avisar\" }}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "c1d2e3f4-0109-4b00-8b00-mayor0000109",
+                      "name":  "1.8b Avisar del Desconocido?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1540,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== CLIENTES DEL MAYOR QUE CAMBIAN DE NUMERO (31/12, Kelvin: \"que cuando los clientes cambien de numero los atienda en sus grupos\") =====\n// Vive SOLO aqui; lo copia build_mayor.ps1 (nodos \"1.1 Revisar Autor\", \"1.6 Decidir Numero\", \"1.9 Armar Aviso\" y \"1.11 Solo la Primera Vez\").\n//   - Escribe un numero que no esta en el grupo, con el MISMO nombre de WhatsApp que usa el cliente (o su operador) en ESE grupo:\n//     es la misma persona. Se agrega su numero al grupo (los de antes quedan), se atiende ese mensaje y se avisa una vez.\n//   - Con otro nombre: NO se atiende (hay dinero de por medio); se avisa una sola vez que un numero no registrado escribio ahi.\n//   - Si Kelvin quita un numero que agrego el bot, el bot no lo vuelve a agregar.\n// WhatsApp no le avisa al bot que alguien cambio de numero, y el numero interno (LID) tambien cambia: queda el nombre.\nconst CAMPOS_NUM_JK = [\u0027cliente_whatsapp\u0027, \u0027operador_extra_whatsapp\u0027, \u0027operadora_whatsapp\u0027, \u0027operadores_caja\u0027];\nconst ult9NumJK = x =\u003e String(x || \u0027\u0027).replace(/\\D/g, \u0027\u0027).slice(-9);\nconst listaNumJK = v =\u003e [].concat(v || []).join(\u0027,\u0027).split(/[,;\\s]+/).filter(Boolean);\nconst estaEnNumJK = (campo, ids) =\u003e listaNumJK(campo).some(n =\u003e ids.some(i =\u003e i \u0026\u0026 ult9NumJK(i) === ult9NumJK(n)));\n\n// \"JESÚS  Prueba 🌻\" -\u003e \"jesus prueba\"\nconst nombreNumJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFKD\u0027).replace(/\\p{M}/gu, \u0027\u0027).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, \u0027 \u0027).trim();\nconst GENERICOS_NUM_JK = (\u0027cliente clientes operador operadora operadores ventas venta cambio cambios envio envios remesa remesas giro giros casa tienda negocio \u0027\n  + \u0027whatsapp business usuario user admin administrador atencion soporte contacto personal trabajo nuevo numero telefono celular movil iphone samsung android \u0027\n  + \u0027de del la el los las al y a mi yo dios amor bendecido bendecida gracias hola pedidos pedido\u0027).split(\u0027 \u0027);\nconst COMUNES_NUM_JK = (\u0027maria jose juan luis carlos jesus ana pedro miguel angel david daniel andres jorge manuel antonio francisco rafael alejandro fernando \u0027\n  + \u0027ricardo eduardo roberto mario victor oscar javier sergio diego gabriel samuel kevin kelvin jhon john jean carmen rosa luz elena laura andrea paola diana \u0027\n  + \u0027gabriela daniela patricia sandra claudia monica veronica karina carolina katherine jessica yessica alejandra valentina sofia isabel julio julia cesar \u0027\n  + \u0027edgar franklin william wilmer alberto enrique ramon raul ivan hector pablo martin adrian nelson omar freddy edwin leonardo marcos ruben gustavo lucia \u0027\n  + \u0027marta martha gloria teresa beatriz mariana natalia adriana yolanda blanca elizabeth stephanie estefania vanessa johana joana\u0027).split(\u0027 \u0027);\n// ¿Ese nombre prueba algo? Ni vacio, ni un signo, ni generico, ni un nombre de pila solo (hay muchas Marias), ni uno del equipo.\nfunction nombreSirveJK(s){\n  if (/@(lid|s\\.whatsapp)/i.test(String(s || \u0027\u0027))) return false;\n  const n = nombreNumJK(s), p = n.split(\u0027 \u0027).filter(Boolean);\n  if ((n.match(/\\p{L}/gu) || []).length \u003c 4) return false;\n  if (/\\bjk\\b|cambiosjk|atencion al cliente|\\boperador/.test(n)) return false;\n  if (p.every(w =\u003e GENERICOS_NUM_JK.includes(w))) return false;\n  return !(p.length === 1 \u0026\u0026 COMUNES_NUM_JK.includes(p[0]));\n}\n\n// Quien escribio, SOLO si es alguien que no esta registrado en ese grupo de clientes (si no, null: todo sigue como siempre).\n// Los grupos de proveedores no entran. Tampoco cuentan stickers, reacciones, ediciones, borrados ni mensajes del sistema.\nfunction autorNuevoJK(entrada){\n  const g = (entrada \u0026\u0026 entrada.grupo) || {}, ev = (entrada \u0026\u0026 entrada.data) || {}, k = ev.key || {};\n  if (g.tipo !== \u0027cliente\u0027 || g.activo === false || g.proveedor === true || !g.grupo_jid) return null;\n  if (!k.id || k.fromMe === true || ev.borrado) return null;\n  let m = ev.message || {};\n  for (let i = 0; i \u003c 4; i++){\n    const d = (m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.documentWithCaptionMessage || {}).message;\n    if (!d) break;\n    m = d;\n  }\n  const texto = String(m.conversation || (m.extendedTextMessage || {}).text || \u0027\u0027).trim();\n  if (!texto \u0026\u0026 !m.imageMessage \u0026\u0026 !m.audioMessage \u0026\u0026 !m.videoMessage \u0026\u0026 !m.documentMessage) return null;\n  const ids = [k.participantAlt, k.participant, k.remoteJidAlt].map(x =\u003e String(x || \u0027\u0027));\n  const solo = x =\u003e String(x || \u0027\u0027).split(\u0027@\u0027)[0].split(\u0027:\u0027)[0].replace(/\\D/g, \u0027\u0027);\n  const numero = solo(ids.find(x =\u003e /@s\\.whatsapp\\.net$/.test(x))), lid = solo(ids.find(x =\u003e /@lid$/.test(x)));\n  const id = numero || lid;\n  if (id.length \u003c 9 || CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], [numero, lid]))) return null;\n  return { id, numero, lid, nombre: String(ev.pushName || \u0027\u0027).slice(0, 60), clave: g.grupo_jid + \u0027:\u0027 + ult9NumJK(id) };\n}\n\n// grupos = la tabla grupos_mayor recien leida; filas = lo guardado de ese grupo y lo que ese numero escribio en otros;\n// marca = si el bot ya habia agregado ese numero a ese grupo.\nfunction decidirNumeroJK(grupoViejo, autor, grupos, filas, marca){\n  const ids = [autor.numero, autor.lid], nada = motivo =\u003e ({ accion: \u0027nada\u0027, motivo });\n  const g = (grupos || []).find(x =\u003e x \u0026\u0026 x.grupo_jid === grupoViejo.grupo_jid);\n  if (!g || g.activo === false) return nada(\u0027no se pudo leer el grupo\u0027);\n  if (CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(g[c], ids))) return { accion: \u0027nada\u0027, motivo: \u0027ya estaba agregado\u0027, grupo: g };   // lo acaba de agregar el mensaje anterior\n  if ((grupos || []).some(x =\u003e x \u0026\u0026 x.grupo_jid !== g.grupo_jid \u0026\u0026 CAMPOS_NUM_JK.some(c =\u003e estaEnNumJK(x[c], ids)))) return nada(\u0027es de otro grupo\u0027);\n  if (marca) return nada(\u0027Kelvin lo quito\u0027);\n  if ((filas || []).some(f =\u003e f \u0026\u0026 f.error)) return nada(\u0027no se pudo leer lo guardado\u0027);\n  const guardadas = (filas || []).filter(f =\u003e f \u0026\u0026 f.grupo_jid);\n  const mio = f =\u003e !!autor.numero \u0026\u0026 ult9NumJK(f.autor_numero) === ult9NumJK(autor.numero);\n  const destinos = (grupos || []).filter(x =\u003e x \u0026\u0026 x.tipo !== \u0027cliente\u0027).map(x =\u003e x.grupo_jid);\n  if (guardadas.some(f =\u003e mio(f) \u0026\u0026 destinos.includes(f.grupo_jid))) return nada(\u0027escribe en los grupos del equipo\u0027);\n  if (!nombreSirveJK(autor.nombre)) return { accion: \u0027avisar\u0027, motivo: \u0027el nombre no prueba nada\u0027 };\n  const yo = nombreNumJK(autor.nombre), roles = new Set();\n  for (const f of guardadas){\n    if (f.grupo_jid !== g.grupo_jid || mio(f)) continue;\n    let d = f.datos; if (typeof d === \u0027string\u0027){ try { d = JSON.parse(d); } catch(e){ d = {}; } }\n    if (nombreNumJK((d || {}).autor_nombre) !== yo) continue;\n    const campo = f.autor_rol === \u0027cliente\u0027 ? \u0027cliente_whatsapp\u0027 : f.autor_rol === \u0027operador_extra\u0027 ? \u0027operador_extra_whatsapp\u0027 : \u0027\u0027;\n    // ese numero ya no esta en el grupo: su mensaje viejo no prueba nada\n    if (campo \u0026\u0026 f.autor_numero \u0026\u0026 !estaEnNumJK(g[campo], [f.autor_numero])) continue;\n    roles.add(campo || \u0027dudoso\u0027);           // Kelvin, la operadora u otro desconocido con ese mismo nombre\n  }\n  if (roles.size !== 1 || roles.has(\u0027dudoso\u0027)) return { accion: \u0027avisar\u0027, motivo: roles.size ? \u0027ese nombre lo usan varios\u0027 : \u0027otro nombre\u0027 };\n  const campo = [...roles][0], antes = String(g[campo] || \u0027\u0027);\n  if (!antes) return { accion: \u0027avisar\u0027, motivo: \u0027sin numero anterior\u0027 };\n  const despues = antes.replace(/[,;\\s]+$/, \u0027\u0027) + \u0027,\u0027 + autor.id;\n  return { accion: \u0027agregar\u0027, motivo: \u0027mismo nombre\u0027, campo, antes, despues, grupo: Object.assign({}, g, { [campo]: despues }) };\n}\n\nfunction avisoNumeroJK(accion, grupoNombre, autor, campo){\n  const datos = \u0027Grupo: \u0027 + grupoNombre + \u0027\\nNombre en WhatsApp: \u0027 + (String(autor.nombre || \u0027\u0027).trim() || \u0027(sin nombre)\u0027) + \u0027\\nNúmero: termina en \u0027 + String(autor.id).slice(-4);\n  if (accion === \u0027agregar\u0027) return \u0027📱 *CAMBIO DE NÚMERO*\\n\\n\u0027 + datos + \u0027\\n\\nTiene el mismo nombre que \u0027 + (campo === \u0027operador_extra_whatsapp\u0027 ? \u0027el operador del cliente\u0027 : \u0027el cliente\u0027)\n    + \u0027 en ese grupo: ya le agregué el número y lo estoy atendiendo. Los de antes siguen igual.\\n\\nSi no es esa persona, borra ese número en Supabase (tabla grupos_mayor, columna \u0027 + campo + \u0027) y no lo vuelvo a agregar.\u0027;\n  return \u0027⚠️ *NÚMERO NO REGISTRADO*\\n\\n\u0027 + datos + \u0027\\n\\nEscribió en ese grupo y no lo atendí, porque no sé si es el cliente.\\n\\nSi es él, agrega su número en Supabase (tabla grupos_mayor, columna cliente_whatsapp), separado con una coma. No te vuelvo a avisar de este número.\u0027;\n}\nconst d = $(\u00271.6 Decidir Numero\u0027).first().json, c = d.cambio, a = d.autorNuevo;\r\n// Solo se dice \"ya le agregue el numero\" si Supabase devolvio la fila con el numero puesto.\r\nif (c.accion === \u0027agregar\u0027){ const f = $input.first().json || {}; if (f.error || !estaEnNumJK(f[c.campo], [a.id])) return []; }\r\nreturn [{ json: { accion: c.accion, clave: (c.accion === \u0027agregar\u0027 ? \u0027numAgregado:\u0027 : \u0027numDesconocido:\u0027) + a.clave,\r\n  jid: \u0027120363413942097019@g.us\u0027, texto: avisoNumeroJK(c.accion, String(d.grupo.nombre || \u0027\u0027), a, c.campo) } }];"
+                                     },
+                      "id":  "c1d2e3f4-0110-4b00-8b00-mayor0000110",
+                      "name":  "1.9 Armar Aviso",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1760,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "incr",
+                                         "key":  "={{ $json.clave }}",
+                                         "expire":  false
+                                     },
+                      "id":  "c1d2e3f4-0111-4b00-8b00-mayor0000111",
+                      "name":  "1.10 Contar Aviso",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1980,
+                                       -400
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Un solo aviso por numero y grupo. Redis cuenta de a uno: si llegan dos mensajes a la vez, solo el primero ve un 1.\r\nconst a = $(\u00271.9 Armar Aviso\u0027).first().json, n = Number(($input.first().json || {})[a.clave]);\r\nif (n === 1 || (!n \u0026\u0026 a.accion === \u0027agregar\u0027)) return [{ json: a }];\r\nreturn [];"
+                                     },
+                      "id":  "c1d2e3f4-0112-4b00-8b00-mayor0000112",
+                      "name":  "1.11 Solo la Primera Vez",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2200,
+                                       -400
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}",
+                                         "options":  {
+                                                         "timeout":  20000
+                                                     }
+                                     },
+                      "id":  "c1d2e3f4-0113-4b00-8b00-mayor0000113",
+                      "name":  "1.12 Avisar a Kelvin",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2420,
+                                       -400
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
                   },
                   {
                       "parameters":  {
@@ -2372,7 +2688,7 @@
                                                         ],
                                                         [
                                                             {
-                                                                "node":  "Entender Mensaje",
+                                                                "node":  "1.1 Revisar Autor",
                                                                 "type":  "main",
                                                                 "index":  0
                                                             }
@@ -2416,13 +2732,164 @@
                                                       "main":  [
                                                                    [
                                                                        {
-                                                                           "node":  "Entender Mensaje",
+                                                                           "node":  "1.1 Revisar Autor",
                                                                            "type":  "main",
                                                                            "index":  0
                                                                        }
                                                                    ]
                                                                ]
                                                   },
+                        "1.1 Revisar Autor":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "1.2 Es un Numero Nuevo?",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "1.2 Es un Numero Nuevo?":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "1.3 Leer si ya se Agrego",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ],
+                                                                     [
+                                                                         {
+                                                                             "node":  "Entender Mensaje",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "1.3 Leer si ya se Agrego":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "1.4 Leer Grupos al Dia",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
+                        "1.4 Leer Grupos al Dia":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "1.5 Quien Usa ese Nombre",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "1.5 Quien Usa ese Nombre":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "1.6 Decidir Numero",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
+                        "1.6 Decidir Numero":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "1.7 Agregar el Numero?",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    },
+                                                                    {
+                                                                        "node":  "Entender Mensaje",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "1.7 Agregar el Numero?":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "1.8a Agregar al Grupo",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ],
+                                                                    [
+                                                                        {
+                                                                            "node":  "1.8b Avisar del Desconocido?",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "1.8a Agregar al Grupo":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "1.9 Armar Aviso",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  },
+                        "1.8b Avisar del Desconocido?":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "node":  "1.9 Armar Aviso",
+                                                                                  "type":  "main",
+                                                                                  "index":  0
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
+                        "1.9 Armar Aviso":  {
+                                                "main":  [
+                                                             [
+                                                                 {
+                                                                     "node":  "1.10 Contar Aviso",
+                                                                     "type":  "main",
+                                                                     "index":  0
+                                                                 }
+                                                             ]
+                                                         ]
+                                            },
+                        "1.10 Contar Aviso":  {
+                                                  "main":  [
+                                                               [
+                                                                   {
+                                                                       "node":  "1.11 Solo la Primera Vez",
+                                                                       "type":  "main",
+                                                                       "index":  0
+                                                                   }
+                                                               ]
+                                                           ]
+                                              },
+                        "1.11 Solo la Primera Vez":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "1.12 Avisar a Kelvin",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
                         "Entender Cobro":  {
                                                "main":  [
                                                             [

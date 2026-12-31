@@ -986,6 +986,40 @@ if (ev.pushName) fila.datos.autor_nombre = String(ev.pushName).slice(0, 60);
 return [{ json: fila }];
 '@
 
+# ===================== CODIGO: CLIENTE QUE CAMBIO DE NUMERO (31/12) =====================
+# Antes de "Entender Mensaje": si escribe un numero que no esta en el grupo, se ve si es el cliente con otro numero (cambio_numero_jk.js).
+$cambioNumeroJs = ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cambio_numero_jk.js'), [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF).Replace("`r`n", "`n").TrimEnd()
+$revisarAutorCode = $cambioNumeroJs + "`n" + @'
+const entrada = $input.first().json || {};
+let autorNuevo = null;
+try { autorNuevo = autorNuevoJK(entrada); } catch(e){}      // si algo falla, el mensaje sigue como siempre
+return [{ json: Object.assign({}, entrada, { autorNuevo }) }];
+'@
+$decidirNumeroCode = $cambioNumeroJs + "`n" + @'
+const e = $('1.1 Revisar Autor').first().json;
+const todos = n => { try { return $(n).all().map(i => i.json || {}); } catch(x){ return [{ error: true }]; } };
+let marca = '', r = { accion: 'nada', motivo: 'error' };
+try { const m = $('1.3 Leer si ya se Agrego').first().json; marca = m.error ? 'no se sabe' : (m.agregado || ''); } catch(x){}
+try { r = decidirNumeroJK(e.grupo, e.autorNuevo, todos('1.4 Leer Grupos al Dia'), todos('1.5 Quien Usa ese Nombre'), marca); } catch(x){}
+// "Entender Mensaje" recibe el grupo con el numero ya agregado: asi este mismo mensaje se atiende como del cliente.
+return [{ json: { grupo: r.grupo || e.grupo, data: e.data, autorNuevo: e.autorNuevo,
+  cambio: { accion: r.accion, motivo: r.motivo, campo: r.campo || '', antes: r.antes || '', despues: r.despues || '' } } }];
+'@
+$avisoNumeroCode = $cambioNumeroJs + "`n" + @'
+const d = $('1.6 Decidir Numero').first().json, c = d.cambio, a = d.autorNuevo;
+// Solo se dice "ya le agregue el numero" si Supabase devolvio la fila con el numero puesto.
+if (c.accion === 'agregar'){ const f = $input.first().json || {}; if (f.error || !estaEnNumJK(f[c.campo], [a.id])) return []; }
+return [{ json: { accion: c.accion, clave: (c.accion === 'agregar' ? 'numAgregado:' : 'numDesconocido:') + a.clave,
+  jid: '__GRUPO_AVISOS__', texto: avisoNumeroJK(c.accion, String(d.grupo.nombre || ''), a, c.campo) } }];
+'@
+$avisoNumeroCode = $avisoNumeroCode.Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
+$primeraVezCode = @'
+// Un solo aviso por numero y grupo. Redis cuenta de a uno: si llegan dos mensajes a la vez, solo el primero ve un 1.
+const a = $('1.9 Armar Aviso').first().json, n = Number(($input.first().json || {})[a.clave]);
+if (n === 1 || (!n && a.accion === 'agregar')) return [{ json: a }];
+return [];
+'@
+
 # ===================== CODIGO: DECIDIR (dedupe) =====================
 $decidirCode = @'
 // Los mensajes de grupo a veces llegan DOS veces: si este id ya se registro, se descarta.
@@ -4716,6 +4750,8 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 
+**Cliente que cambió de número** (31/12, fila 1.1 a 1.12 de arriba): si escribe un número que no está en el grupo pero con el mismo nombre de WhatsApp que el cliente (o su operador) de ESE grupo, se le agrega el número, se atiende ese mensaje y se avisa una vez. Con otro nombre no se atiende: solo un aviso. Regla en `cambio_numero_jk.js`.
+
 **Saldo disponible** (21/12): cuando una entrega de COBROS ("-7000$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
 
 **Alertas de vencimiento** (filas de abajo): cada RST que esta en el grupo de su banco se anota en `vigilancia_rst_mayor` con su hora de vencimiento (los pegados a mano y los del bot). Las reacciones de los cobradores (cualquier emoji menos la X = cobrado) se anotan alli. El workflow "Mayor: alertas de vencimiento" avisa en el grupo del banco, citando el RST, cuando falta 1 hora (5 min en JEP) y nadie lo marco como cobrado.
@@ -4764,6 +4800,79 @@ $nodes = @(
   [ordered]@{
     parameters = @{ jsCode = $ponerTextoAudioCode }
     id = 'c1d2e3f4-0054-4b00-8b00-mayor0000054'; name = 'Poner Texto del Audio'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(792,880)
+  },
+  # ---------- CLIENTE QUE CAMBIO DE NUMERO (31/12): va ANTES de entender el mensaje; fila de arriba ----------
+  [ordered]@{
+    parameters = @{ jsCode = $revisarAutorCode }
+    id = 'c1d2e3f4-0101-4b00-8b00-mayor0000101'; name = '1.1 Revisar Autor'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0,-400)
+  },
+  [ordered]@{
+    # Casi siempre es NO (el autor ya esta en el grupo): no se consulta nada y sigue directo.
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.autorNuevo }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0102-4b00-8b00-mayor0000102'; name = '1.2 Es un Numero Nuevo?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(220,-400)
+  },
+  [ordered]@{
+    # ¿El bot ya lo habia agregado? Se lee ANTES que el grupo: si esta anotado y no esta en el grupo, es que Kelvin lo quito.
+    parameters = @{ operation = 'get'; key = '={{ "numAgregado:" + $json.autorNuevo.clave }}'; keyType = 'string'; propertyName = 'agregado'; options = @{} }
+    id = 'c1d2e3f4-0103-4b00-8b00-mayor0000103'; name = '1.3 Leer si ya se Agrego'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(440,-400)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'grupos_mayor'; returnAll = $true; filterType = 'none' }
+    id = 'c1d2e3f4-0104-4b00-8b00-mayor0000104'; name = '1.4 Leer Grupos al Dia'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(660,-400)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Lo ultimo que se guardo de ese grupo (con el nombre de cada quien) y lo que ese numero haya escrito en otros grupos.
+    parameters = [ordered]@{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_mayor_por_whatsapp'; returnAll = $false; limit = 1000; filterType = 'string'
+                    filterString = '={{ (() => { const e = $("1.1 Revisar Autor").first().json, q = String.fromCharCode(34), g = "grupo_jid.eq." + q + e.grupo.grupo_jid + q; return "or=(" + g + (e.autorNuevo.numero ? ",autor_numero.eq." + e.autorNuevo.numero : "") + ")&order=id.desc"; })() }}' }
+    id = 'c1d2e3f4-0105-4b00-8b00-mayor0000105'; name = '1.5 Quien Usa ese Nombre'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(880,-400)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $decidirNumeroCode }
+    id = 'c1d2e3f4-0106-4b00-8b00-mayor0000106'; name = '1.6 Decidir Numero'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1100,-400)
+  },
+  [ordered]@{
+    parameters = [ordered]@{ conditions = [ordered]@{
+        options = [ordered]@{ version = 2; typeValidation = 'loose'; leftValue = ''; caseSensitive = $true }
+        conditions = @( ,[ordered]@{ id = 'num-agregar-1'; leftValue = '={{ $json.cambio.accion }}'; rightValue = 'agregar'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } )
+        combinator = 'and' }; options = @{} }
+    id = 'c1d2e3f4-0107-4b00-8b00-mayor0000107'; name = '1.7 Agregar el Numero?'; type = 'n8n-nodes-base.if'; typeVersion = 2.2; position = @(1320,-400)
+  },
+  [ordered]@{
+    # Solo si la fila sigue como se leyo (filtro por el valor de antes): nunca pisa un cambio hecho en ese momento. Si cambio, se reintenta con el proximo mensaje.
+    parameters = [ordered]@{ resource = 'row'; operation = 'update'; tableId = 'grupos_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( [ordered]@{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $json.grupo.grupo_jid }}' }, [ordered]@{ keyName = '={{ $json.cambio.campo }}'; condition = 'eq'; keyValue = '={{ $json.cambio.antes }}' } ) }
+                    dataToSend = 'defineBelow'; fieldsUi = @{ fieldValues = @( ,[ordered]@{ fieldId = '={{ $json.cambio.campo }}'; fieldValue = '={{ $json.cambio.despues }}' } ) } }
+    id = 'c1d2e3f4-0108-4b00-8b00-mayor0000108'; name = '1.8a Agregar al Grupo'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1540,-560)
+    onError = 'continueRegularOutput'; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ $json.cambio.accion === "avisar" }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0109-4b00-8b00-mayor0000109'; name = '1.8b Avisar del Desconocido?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(1540,-400)
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $avisoNumeroCode }
+    id = 'c1d2e3f4-0110-4b00-8b00-mayor0000110'; name = '1.9 Armar Aviso'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1760,-400)
+  },
+  [ordered]@{
+    # Sin vencimiento: ese aviso no se repite, y lo que Kelvin quite no se vuelve a agregar.
+    parameters = @{ operation = 'incr'; key = '={{ $json.clave }}'; expire = $false }
+    id = 'c1d2e3f4-0111-4b00-8b00-mayor0000111'; name = '1.10 Contar Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1980,-400)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $primeraVezCode }
+    id = 'c1d2e3f4-0112-4b00-8b00-mayor0000112'; name = '1.11 Solo la Primera Vez'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2200,-400)
+  },
+  [ordered]@{
+    parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'; options = @{ timeout = 20000 } }
+    id = 'c1d2e3f4-0113-4b00-8b00-mayor0000113'; name = '1.12 Avisar a Kelvin'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2420,-400)
+    onError = 'continueRegularOutput'; credentials = $evoHeaderCred
   },
   [ordered]@{
     parameters = @{ jsCode = $entenderCode }
@@ -5360,11 +5469,24 @@ $connections = [ordered]@{
   # Del disparador salen dos ramas: la de siempre (entender y registrar) y la de las reacciones de los cobradores.
   'Cuando lo Llama el Bot' = @{ main = @( ,@( @{ node='¿Es Audio?'; type='main'; index=0 }, @{ node='Entender Cobro'; type='main'; index=0 } ) ) }
   # true (nota de voz) -> se pasa a texto y despues se entiende. false -> directo, como siempre.
-  '¿Es Audio?'             = @{ main = ( @( ,@( @{ node='Descargar Audio'; type='main'; index=0 } ) ) + @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) ) }
+  '¿Es Audio?'             = @{ main = ( @( ,@( @{ node='Descargar Audio'; type='main'; index=0 } ) ) + @( ,@( @{ node='1.1 Revisar Autor'; type='main'; index=0 } ) ) ) }
   'Descargar Audio'        = @{ main = @( ,@( @{ node='Audio a Binario'; type='main'; index=0 } ) ) }
   'Audio a Binario'        = @{ main = @( ,@( @{ node='Transcribir Audio'; type='main'; index=0 } ) ) }
   'Transcribir Audio'      = @{ main = @( ,@( @{ node='Poner Texto del Audio'; type='main'; index=0 } ) ) }
-  'Poner Texto del Audio'  = @{ main = @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) }
+  'Poner Texto del Audio'  = @{ main = @( ,@( @{ node='1.1 Revisar Autor'; type='main'; index=0 } ) ) }
+  # (31/12) Cliente que cambio de numero. En "1.6" salen dos: primero se agrega y se avisa (esta mas arriba en el lienzo) y despues se entiende.
+  '1.1 Revisar Autor' = @{ main = @( ,@( @{ node='1.2 Es un Numero Nuevo?'; type='main'; index=0 } ) ) }
+  '1.2 Es un Numero Nuevo?' = @{ main = ( @( ,@( @{ node='1.3 Leer si ya se Agrego'; type='main'; index=0 } ) ) + @( ,@( @{ node='Entender Mensaje'; type='main'; index=0 } ) ) ) }
+  '1.3 Leer si ya se Agrego' = @{ main = @( ,@( @{ node='1.4 Leer Grupos al Dia'; type='main'; index=0 } ) ) }
+  '1.4 Leer Grupos al Dia' = @{ main = @( ,@( @{ node='1.5 Quien Usa ese Nombre'; type='main'; index=0 } ) ) }
+  '1.5 Quien Usa ese Nombre' = @{ main = @( ,@( @{ node='1.6 Decidir Numero'; type='main'; index=0 } ) ) }
+  '1.6 Decidir Numero' = @{ main = @( ,@( @{ node='1.7 Agregar el Numero?'; type='main'; index=0 }, @{ node='Entender Mensaje'; type='main'; index=0 } ) ) }
+  '1.7 Agregar el Numero?' = @{ main = ( @( ,@( @{ node='1.8a Agregar al Grupo'; type='main'; index=0 } ) ) + @( ,@( @{ node='1.8b Avisar del Desconocido?'; type='main'; index=0 } ) ) ) }
+  '1.8a Agregar al Grupo' = @{ main = @( ,@( @{ node='1.9 Armar Aviso'; type='main'; index=0 } ) ) }
+  '1.8b Avisar del Desconocido?' = @{ main = @( ,@( @{ node='1.9 Armar Aviso'; type='main'; index=0 } ) ) }
+  '1.9 Armar Aviso' = @{ main = @( ,@( @{ node='1.10 Contar Aviso'; type='main'; index=0 } ) ) }
+  '1.10 Contar Aviso' = @{ main = @( ,@( @{ node='1.11 Solo la Primera Vez'; type='main'; index=0 } ) ) }
+  '1.11 Solo la Primera Vez' = @{ main = @( ,@( @{ node='1.12 Avisar a Kelvin'; type='main'; index=0 } ) ) }
   'Entender Cobro'         = @{ main = @( ,@( @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
   'Marcar Cobro'           = @{ main = @( ,@( @{ node='¿Cobro Anotado?'; type='main'; index=0 } ) ) }
   # true (se anoto) -> como siempre. false (el mensaje todavia no estaba anotado) -> espera y reintenta una vez (21/12).

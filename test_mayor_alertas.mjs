@@ -322,7 +322,7 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
     || /\/chat\/getBase64FromMediaMessage\//.test(String(n.parameters.url || ''));
   const mayorEnvia = mayor.nodes.filter(n => /httpRequest/.test(n.type) && !soloLee(n)).map(n => n.name).sort();
   // ("Enviar Resumen a Cobros", 16/12: el consolidado de cortes/cierres al grupo COBROS)
-  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['Enviar', 'Enviar Resumen a Cobros', 'Enviar Saldo Disponible', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "Enviar", "Enviar Resumen a Cobros", "Enviar Saldo Disponible" (21/12), "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
+  chk(JSON.stringify(mayorEnvia) === JSON.stringify(['1.12 Avisar a Kelvin', 'Enviar', 'Enviar Resumen a Cobros', 'Enviar Saldo Disponible', 'Reaccionar al Cliente', 'Reenviar sin Cita']), 'en el workflow del mayor solo envian "1.12 Avisar a Kelvin" (31/12), "Enviar", "Enviar Resumen a Cobros", "Enviar Saldo Disponible" (21/12), "Reenviar sin Cita" y "Reaccionar al Cliente"', '-> ' + mayorEnvia);
   // ("Descargar Audio", 08/12, baja la nota de voz para pasarla a texto: tampoco envia nada)
   chk(JSON.stringify(mayor.nodes.filter(n => /httpRequest/.test(n.type) && soloLee(n)).map(n => n.name).sort()) === '["Descargar Audio","Descargar Foto","Leer Paises Activos","Leer Tasas"]', 'los otros pedidos HTTP del mayor solo LEEN: "Leer Tasas" y "Leer Paises Activos" (la hoja), "Descargar Foto" y "Descargar Audio"');
   const cobro = nodo(mayor, 'Marcar Cobro').parameters;
@@ -333,8 +333,9 @@ console.log('=== 5) EL CABLEADO DEL WORKFLOW DE ALERTAS ===');
   const con = mayor.connections;
   chk(con['Redis Leer Publicacion'].main[0].map(x => _strip(x.node)).join() === 'Redis Leer Temporal' && con['Redis Leer Temporal'].main[0].map(x => _strip(x.node)).join() === 'Grupos Destino' && nodo(mayor, 'Redis Leer Temporal').type === 'n8n-nodes-base.redis', 'la clave temporal de Solidario se lee en la cadena (Redis Leer Publicacion -> Redis Leer Temporal -> Grupos Destino)');
   // (08/12: entre el disparador y "Entender Mensaje" va "¿Es Audio?": la nota de voz se pasa a texto y vuelve a "Entender Mensaje")
-  chk(con['¿Es Audio?'].main[1].map(x => _strip(x.node)).join() === 'Entender Mensaje' && con['Poner Texto del Audio'].main[0].map(x => _strip(x.node)).join() === 'Entender Mensaje',
-      'el audio vuelve a "Entender Mensaje" (y lo que no es audio va directo)');
+  chk(con['¿Es Audio?'].main[1].map(x => x.node).join() === '1.1 Revisar Autor' && con['Poner Texto del Audio'].main[0].map(x => x.node).join() === '1.1 Revisar Autor'
+      && con['1.1 Revisar Autor'].main[0].map(x => x.node).join() === '1.2 Es un Numero Nuevo?' && con['1.2 Es un Numero Nuevo?'].main[1].map(x => x.node).join() === 'Entender Mensaje',
+      'el audio y lo demas pasan por "1.1 Revisar Autor" (31/12, cambio de numero) y siguen a "Entender Mensaje"');
   chk(con['Cuando lo Llama el Bot'].main[0].map(x => _strip(x.node)).sort().join() === 'Entender Cobro,¿Es Audio?' && con['Redis Marcar Visto'].main[0].map(x => _strip(x.node)).sort().join() === 'Hace Falta Publicar?,Vigilar Vencimiento', 'el workflow del mayor tiene las dos ramas nuevas (reacciones y vigilancia) sin tocar las de siempre');
   chk(['Fallo la Cita?', 'Reenviar sin Cita'].every(n => con[n].main.flat().some(x => x.node === 'Armar Vigilancia')), 'lo que el bot publica pasa por "Armar Vigilancia" (con o sin cita)');
 }
