@@ -1526,6 +1526,10 @@ const destinos = {};          // nombre del grupo (sin acentos) -> su id, solo l
 try { for (const it of $('Grupos Destino').all()){ const g = it.json || {}; if (g.grupo_jid && g.nombre && g.activo !== false) destinos[quitar(g.nombre)] = g.grupo_jid; } } catch(e){}
 // El grupo donde el equipo verifica los pagos de los clientes (08/12): "Captures USDT" en la tabla grupos_mayor.
 const CAPTURES = (() => { const k = Object.keys(destinos).find(n => /\bcaptur/.test(n)); return k ? { jid: destinos[k], nombre: 'Captures USDT' } : null; })();
+// (Kelvin, 31/12) De que mensaje del cliente es lo que se pasa a Captures: "Armar Mapa" lo anota y, cuando el equipo lo marca alla
+// con un emoji, la fila "2.x" le deja la misma marca al cliente en su grupo.
+const capturaDelCliente = (quien, detalle) => { const k = ((ent.data || {}).key) || {}; return { cliente_jid: grupo.grupo_jid, id_msg_cliente: fila.mensaje_id, autor_jid: String(k.participant || ''), de_mi: k.fromMe === true,
+  nombre: quien, detalle, fecha: fila.fecha_mensaje || '', publicar: grupo.publicar === true }; };
 const abierto = horarioDe(Date.now()).abierto;
 // Kelvin, 10/12: los RST/RCT ("recibir abonos") van a SU banco hasta la hora de cierre (horario_jk.js); despues, a COBRAR MAÑANA con la regla de siempre.
 // Desde el 20/12 el horario del mayor es el MISMO del detal (horario_jk.js, habitual o eventual),
@@ -2957,7 +2961,7 @@ else if (grupo.tipo === 'cliente'){
           }
           envios.push({ etapa: 'captures', tipo: 'imagen', jid: CAPTURES.jid, base64: FOTO_B64.data, mimetype: FOTO_B64.mimetype, caption: NOMBRE,
                         texto: NOMBRE + '\n(No pude pasar la foto del pago: búsquenla en el grupo del cliente)',
-                        vista: '➡️ en Captures USDT: esta foto del pago (' + det + ') con el nombre "' + NOMBRE + '"', captures: { nombre: NOMBRE, monto, moneda: mon } });
+                        vista: '➡️ en Captures USDT: esta foto del pago (' + det + ') con el nombre "' + NOMBRE + '"', captures: { nombre: NOMBRE, monto, moneda: mon }, capturaPub: capturaDelCliente(NOMBRE, det) });
           if (!estadoFila) estadoFila = 'a_captures';
         }
       }
@@ -3010,7 +3014,7 @@ else if (grupo.tipo === 'cliente'){
     envios.push({ etapa: 'cliente', tipo: 'sticker', jid: grupo.grupo_jid, sticker: STICKER_ABONO, vista: '➡️ al cliente: sticker "Abono recibido, gracias"' });
     if (CAPTURES){
       const t = NOMBRE + '\n💵 Efectivo: ' + fmt2(abonoEf.monto_usd) + '$ (entregado a ' + abonoEf.quien + ')';
-      envios.push({ etapa: 'captures', tipo: 'texto', jid: CAPTURES.jid, texto: t, vista: '➡️ en Captures USDT:\n' + t });
+      envios.push({ etapa: 'captures', tipo: 'texto', jid: CAPTURES.jid, texto: t, vista: '➡️ en Captures USDT:\n' + t, capturaPub: capturaDelCliente(NOMBRE, det) });
     } else {
       const aviso = '⚠️ ' + nombre + ' abonó ' + det + ', pero no encontré el grupo Captures USDT en la tabla: anótalo tú.';
       envios.push({ etapa: 'aviso', tipo: 'texto', jid: GRUPO_AVISOS, texto: aviso, vista: aviso });
@@ -4383,6 +4387,8 @@ for (let i = 0; i < entradas.length; i++){
   const id = (r.key && r.key.id) || (r.data && r.data.key && r.data.key.id) || '';
   if (!acc || !id || r.error) continue;
   if (acc.mapa) out.push({ json: { clave: 'mayorPub:' + id, valor: JSON.stringify(acc.mapa), ttl: 7 * 24 * 3600 } });
+  // (31/12) Lo que se paso a Captures va en su PROPIA clave: con mayorPub, citar ese mensaje se tomaria como la respuesta de un banco.
+  if (acc.capturaPub) out.push({ json: { clave: 'capturaPub:' + id, valor: JSON.stringify(acc.capturaPub), ttl: 7 * 24 * 3600 } });
   if (acc.mapa && acc.etapa === 'banco' && acc.mapa.cliente_jid && acc.mapa.id_msg_cliente){
     const k = 'pubCli:' + acc.mapa.cliente_jid + ':' + acc.mapa.id_msg_cliente;
     (porCliente[k] = porCliente[k] || []).push({ grupo_jid: acc.jid, mensaje_id: id, destino: String(acc.mapa.destino || ''), banco: String(acc.mapa.banco || '') });
@@ -4571,6 +4577,68 @@ if (pub.autor_jid) key.participant = String(pub.autor_jid);
 return [{ json: { key, reaction: emoji, cliente_jid: pub.cliente_jid, cobro: vig.cobro } }];
 '@
 
+# ===================== CODIGO: CAPTURE CONFIRMADO (31/12) =====================
+# (Kelvin, 31/12) Cuando el equipo marca con un emoji, en "Captures USDT", un capture que paso el bot, al cliente se le marca ESE mismo mensaje
+# en su grupo: cualquier emoji = cayo; la X = no cayo. Espera 1 minuto, como los RST. No toca vigilancia_rst_mayor (ni alertas, ni cajas, ni
+# cortes) ni el saldo. En Redis: capturaPub:<id> (de quien es, "Armar Mapa") y capturaMarcas:<id> (una lista: cada marca con su hora, y la
+# "puesta" al cliente). Prueba: test_capture_confirmado.mjs.
+$marcaCaptureCode = @'
+// Va antes que "Marcar Cobro" y con try: si algo falla aqui, los RST siguen igual.
+try {
+  const entrada = $('Cuando lo Llama el Bot').first().json || {}, c = ($('Entender Cobro').first() || {}).json || {};
+  const ev = entrada.data || {}, llave = ev.key || {};
+  if (!/\bcaptur/i.test(String((entrada.grupo || {}).nombre || ''))) return [];
+  const id = String(c.mensaje_id || ''), idMarca = String(llave.id || '');
+  if (!/^3EB0/.test(id) || !idMarca) return [];                                   // lo que manda el bot empieza por 3EB0; lo demas no es suyo
+  if (llave.fromMe === true && /^3EB0/.test(idMarca)) return [];                  // la marca la puso el propio bot
+  // Solo emojis (reaccion, o respuesta que cita el capture con solo un emoji). Un texto ("pagado", "este nada") no marca nada.
+  const marca = c.cobro === 'pendiente' ? 'quitar' : !c.emoji ? '' : c.cobro === 'cobrado' ? 'bien' : c.cobro === 'no_cobrado' ? 'mal' : '';
+  if (!marca) return [];
+  // La hora de WhatsApp manda (los avisos pueden llegar en desorden); en el mismo segundo, la del telefono.
+  const num = x => (x && typeof x === 'object') ? Number(x.high || 0) * 4294967296 + (Number(x.low || 0) >>> 0) : Number(x) || 0;
+  const r = ((ev.message || {}).reactionMessage) || {};
+  const m = { id: idMarca, por: llave.fromMe === true ? 'kelvin' : String(llave.participant || llave.participantAlt || ''), marca,
+              ts: num(ev.messageTimestamp) * 1000 || Date.now(), seg: num(r.senderTimestampMs) || Date.now() };
+  return [{ json: { capture_id: id, id: idMarca, marca, valor: JSON.stringify({ ['m:' + idMarca]: JSON.stringify(m) }) } }];
+} catch(e){ return []; }
+'@
+$decidirCaptureCode = @'
+// Paso 1 minuto: ¿como quedo ese capture? Solo sigue la ULTIMA marca (una vieja no pisa una mas nueva).
+const yo = $('2.1 Marca en Captures').first().json;
+const leer = v => { if (typeof v !== 'string') return v || null; try { return JSON.parse(v); } catch(e){ return null; } };
+const pub = leer(($('2.4 Leer Capture').first().json || {}).cap);
+if (!pub || !pub.cliente_jid || !pub.id_msg_cliente || pub.publicar !== true) return [];      // no lo paso el bot, o es de antes del 31/12
+const h = leer(($('2.5 Leer Marcas').first().json || {}).marcas) || {};
+const orden = (a, b) => (a.ts - b.ts) || (a.seg - b.seg) || (a.id < b.id ? -1 : 1);
+const lista = Object.keys(h).filter(k => k.indexOf('m:') === 0).map(k => leer(h[k])).filter(m => m && m.id).sort(orden);
+const ultima = lista[lista.length - 1];
+if (!ultima || ultima.id !== yo.id) return [];
+// Cada persona tiene una sola marca (la ultima suya); vale la mas nueva de las que siguen puestas. Si las quitaron todas, no queda ninguna.
+const suya = {};
+for (const m of lista) suya[m.por] = m;
+const vale = Object.keys(suya).map(k => suya[k]).filter(m => m.marca !== 'quitar').sort(orden).pop();
+const emoji = !vale ? '' : vale.marca === 'mal' ? '❌' : '✅';
+if (emoji === String(h.puesta || '')) return [];                                  // el cliente ya la tiene asi
+const key = { remoteJid: String(pub.cliente_jid), fromMe: pub.de_mi === true, id: String(pub.id_msg_cliente) };
+if (pub.autor_jid) key.participant = String(pub.autor_jid);
+return [{ json: { key, reaction: emoji, capture_id: yo.capture_id, pub } }];
+'@
+$avisoCaptureCode = @'
+// La X NO resta el saldo: se avisa UNA vez por capture, con lo que dice movimientos_mayor en este momento.
+const d = $('2.6 Decidir Marca Cliente').first().json, p = d.pub;
+if (Number((($('2.11 Contar Aviso').first() || {}).json || {})['capturaAviso:' + d.capture_id]) > 1) return [];
+const filas = $('2.10 Leer Abono').all().map(i => i.json || {});
+const pagos = filas.filter(m => m.id && m.tipo === 'pago'), vivos = pagos.filter(m => m.estado === 'ok');
+const total = Math.round(vivos.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0) * 100) / 100;
+const t = Date.parse(p.fecha || ''), f = t > 0 ? new Date(t - 5 * 3600000).toISOString() : '';
+const cuando = f ? ' (' + f.slice(8, 10) + '/' + f.slice(5, 7) + ' ' + f.slice(11, 16) + ')' : '';
+const saldo = filas.some(m => m.error) ? '⚠️ No pude ver si ya estaba sumado a su saldo: revísenlo.'
+  : vivos.length ? '⚠️ Ese pago YA está sumado a su saldo (' + total + '$) y NO lo resté. Revísenlo: si de verdad no cayó, citen ese pago en el grupo del cliente y escriban "no cayó" para restarlo.'
+  : pagos.length ? 'Ese pago ya estaba anulado: no suma en su saldo.' : 'Ese pago no está sumado a su saldo.';
+return [{ json: { jid: '__GRUPO_AVISOS__', texto: '❌ PAGO QUE NO CAYÓ — ' + p.nombre + cuando + ': ' + p.detalle + '.\nLo marcaron con la X en Captures USDT y al cliente le dejé la ❌ en su pago.\n' + saldo } }];
+'@
+$avisoCaptureCode = $avisoCaptureCode.Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
+
 # ===================== CODIGO: VIGILAR VENCIMIENTO (RST que alguien pego a mano en el grupo de un banco) =====================
 $vigilarCode = @'
 // ===== ALERTAS DE VENCIMIENTO: ANOTAR LOS RST QUE LLEGAN A LOS GRUPOS DE LOS BANCOS =====
@@ -4751,6 +4819,8 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 **Caja de los bancos y de cada cobrador** (27/11): cuando un cobrador marca un RST como cobrado (su reacción), "Marcar Cobro" guarda también QUIÉN fue (`cobrado_por`). En Supabase: `caja_bancos_diario` (por banco y día: llegados, cobrados, pendientes, con problema, vencidos), `caja_cobradores` (por cobrador: cobrado, entregado —Kelvin anota las entregas en efectivo en `entregas_cobradores`— y lo que debe). Si el cobrador escribe "corte hasta aquí" en el grupo de su banco, "Corte del Cobrador" lee lo que cobró desde su último corte, el bot le contesta solo el total (en ensayo, vista previa) y el corte se guarda en `cortes_cobradores` ("Armar Corte" → "Guardar Corte"). Cuando el cobrador entrega el efectivo, Kelvin o la operadora citan su "corte hasta aquí" con **"recibido 4100"** (o solo "recibido" = el total del corte): se anota en `entregas_cobradores` ("Armar Entrega" → "Guardar Entrega") y el bot dice cuánto queda debiendo. Ver `sql/mayor_caja_cobradores.sql` y `sql/mayor_caja_recibido.sql`. Si el pedido viene en varios mensajes del mismo cliente con menos de 3 minutos entre uno y otro (la cuenta en uno y el monto en otro, o billetera + correo + monto), los junta en un solo pedido. En Brasil la llave PIX puede ser el mismo número de la cédula (CPF).
 
 **Cliente que cambió de número** (31/12, fila 1.1 a 1.12 de arriba): si escribe un número que no está en el grupo pero con el mismo nombre de WhatsApp que el cliente (o su operador) de ESE grupo, se le agrega el número, se atiende ese mensaje y se avisa una vez. Con otro nombre no se atiende: solo un aviso. Regla en `cambio_numero_jk.js`.
+
+**Capture confirmado** (31/12, fila 2.x): cuando el equipo marca con un emoji en Captures USDT un capture que pasó el bot, al minuto el bot marca ese mismo mensaje en el grupo del cliente: cualquier emoji = ✅, la X = ❌ (y avisa una vez en Notificaciones Clientes; el saldo no se toca).
 
 **Saldo disponible** (21/12): cuando una entrega de COBROS ("-7000$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
 
@@ -5443,6 +5513,82 @@ $nodes = @(
     id = 'c1d2e3f4-0067-4b00-8b00-mayor0000067'; name = 'Reaccionar al Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1676,700)
     onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; credentials = $evoHeaderCred
   },
+  # ----- CAPTURE CONFIRMADO (31/12): la marca del equipo en Captures USDT pasa al mensaje del cliente. Fila de arriba del lienzo: n8n corre
+  # primero la rama mas alta, asi la marca se anota de una y no espera los 20 segundos del reintento de los RST. -----
+  [ordered]@{
+    parameters = @{ jsCode = $marcaCaptureCode }
+    id = 'c1d2e3f4-0114-4b00-8b00-mayor0000114'; name = '2.1 Marca en Captures'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(396,-780)
+  },
+  [ordered]@{
+    # Cada marca en su casilla: dos marcas casi juntas no se borran una a la otra.
+    parameters = @{ operation = 'set'; key = '={{ "capturaMarcas:" + $json.capture_id }}'; value = '={{ $json.valor }}'; keyType = 'hash'; valueIsJSON = $true; expire = $true; ttl = 691200 }
+    id = 'c1d2e3f4-0115-4b00-8b00-mayor0000115'; name = '2.2 Guardar Marca'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(616,-780)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    # Por si corrigen o quitan el emoji.
+    parameters = @{ amount = 1; unit = 'minutes' }
+    id = 'c1d2e3f4-0116-4b00-8b00-mayor0000116'; name = '2.3 Esperar 1 Minuto Capture'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(836,-780)
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = '={{ "capturaPub:" + $("2.1 Marca en Captures").first().json.capture_id }}'; keyType = 'string'; propertyName = 'cap'; options = @{} }
+    id = 'c1d2e3f4-0117-4b00-8b00-mayor0000117'; name = '2.4 Leer Capture'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1056,-780)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'get'; key = '={{ "capturaMarcas:" + $("2.1 Marca en Captures").first().json.capture_id }}'; keyType = 'hash'; propertyName = 'marcas'; options = @{} }
+    id = 'c1d2e3f4-0118-4b00-8b00-mayor0000118'; name = '2.5 Leer Marcas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1276,-780)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $decidirCaptureCode }
+    id = 'c1d2e3f4-0119-4b00-8b00-mayor0000119'; name = '2.6 Decidir Marca Cliente'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1496,-780)
+  },
+  [ordered]@{
+    # ✅ cayo, ❌ no cayo, vacio = quitar la que tenia.
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendReaction/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ key: $json.key, reaction: $json.reaction }) }}'
+                    options = @{ timeout = 30000 } }
+    id = 'c1d2e3f4-0120-4b00-8b00-mayor0000120'; name = '2.7 Marcar Capture al Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1716,-780)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evoHeaderCred
+  },
+  [ordered]@{
+    # Lo que tiene puesto el cliente. Si no salio, queda "error" y la proxima marca lo vuelve a intentar.
+    parameters = @{ operation = 'set'; key = '={{ "capturaMarcas:" + $("2.6 Decidir Marca Cliente").first().json.capture_id }}'
+                    value = '={{ JSON.stringify({ puesta: $json.error ? "error" : $("2.6 Decidir Marca Cliente").first().json.reaction }) }}'; keyType = 'hash'; valueIsJSON = $true; expire = $true; ttl = 691200 }
+    id = 'c1d2e3f4-0121-4b00-8b00-mayor0000121'; name = '2.8 Guardar lo Marcado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1936,-780)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ $("2.6 Decidir Marca Cliente").first().json.reaction === "❌" }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0122-4b00-8b00-mayor0000122'; name = '2.9 No Cayo?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2156,-780)
+  },
+  [ordered]@{
+    # ¿Ese pago esta sumado al saldo ahora mismo? (solo lee)
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'movimientos_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "tipo=eq.pago&grupo_jid=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid + "&mensaje_id=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.id_msg_cliente }}' }
+    id = 'c1d2e3f4-0123-4b00-8b00-mayor0000123'; name = '2.10 Leer Abono'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2376,-780)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ operation = 'incr'; key = '={{ "capturaAviso:" + $("2.6 Decidir Marca Cliente").first().json.capture_id }}'; expire = $true; ttl = 691200 }
+    id = 'c1d2e3f4-0124-4b00-8b00-mayor0000124'; name = '2.11 Contar Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2596,-780)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $avisoCaptureCode }
+    id = 'c1d2e3f4-0125-4b00-8b00-mayor0000125'; name = '2.12 Armar Aviso No Cayo'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2816,-780)
+  },
+  [ordered]@{
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
+                    authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                    headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                    jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'; options = @{ timeout = 20000 } }
+    id = 'c1d2e3f4-0126-4b00-8b00-mayor0000126'; name = '2.13 Avisar No Cayo'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3036,-780)
+    onError = 'continueRegularOutput'; credentials = $evoHeaderCred
+  },
   [ordered]@{
     # Un RST que alguien pego a mano en el grupo de su banco: se anota con su hora de vencimiento.
     parameters = @{ jsCode = $vigilarCode }
@@ -5487,7 +5633,19 @@ $connections = [ordered]@{
   '1.9 Armar Aviso' = @{ main = @( ,@( @{ node='1.10 Contar Aviso'; type='main'; index=0 } ) ) }
   '1.10 Contar Aviso' = @{ main = @( ,@( @{ node='1.11 Solo la Primera Vez'; type='main'; index=0 } ) ) }
   '1.11 Solo la Primera Vez' = @{ main = @( ,@( @{ node='1.12 Avisar a Kelvin'; type='main'; index=0 } ) ) }
-  'Entender Cobro'         = @{ main = @( ,@( @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
+  'Entender Cobro'         = @{ main = @( ,@( @{ node='2.1 Marca en Captures'; type='main'; index=0 }, @{ node='Marcar Cobro'; type='main'; index=0 } ) ) }
+  '2.1 Marca en Captures' = @{ main = @( ,@( @{ node='2.2 Guardar Marca'; type='main'; index=0 } ) ) }
+  '2.2 Guardar Marca' = @{ main = @( ,@( @{ node='2.3 Esperar 1 Minuto Capture'; type='main'; index=0 } ) ) }
+  '2.3 Esperar 1 Minuto Capture' = @{ main = @( ,@( @{ node='2.4 Leer Capture'; type='main'; index=0 } ) ) }
+  '2.4 Leer Capture' = @{ main = @( ,@( @{ node='2.5 Leer Marcas'; type='main'; index=0 } ) ) }
+  '2.5 Leer Marcas' = @{ main = @( ,@( @{ node='2.6 Decidir Marca Cliente'; type='main'; index=0 } ) ) }
+  '2.6 Decidir Marca Cliente' = @{ main = @( ,@( @{ node='2.7 Marcar Capture al Cliente'; type='main'; index=0 } ) ) }
+  '2.7 Marcar Capture al Cliente' = @{ main = @( ,@( @{ node='2.8 Guardar lo Marcado'; type='main'; index=0 } ) ) }
+  '2.8 Guardar lo Marcado' = @{ main = @( ,@( @{ node='2.9 No Cayo?'; type='main'; index=0 } ) ) }
+  '2.9 No Cayo?' = @{ main = @( ,@( @{ node='2.10 Leer Abono'; type='main'; index=0 } ) ) }
+  '2.10 Leer Abono' = @{ main = @( ,@( @{ node='2.11 Contar Aviso'; type='main'; index=0 } ) ) }
+  '2.11 Contar Aviso' = @{ main = @( ,@( @{ node='2.12 Armar Aviso No Cayo'; type='main'; index=0 } ) ) }
+  '2.12 Armar Aviso No Cayo' = @{ main = @( ,@( @{ node='2.13 Avisar No Cayo'; type='main'; index=0 } ) ) }
   'Marcar Cobro'           = @{ main = @( ,@( @{ node='¿Cobro Anotado?'; type='main'; index=0 } ) ) }
   # true (se anoto) -> como siempre. false (el mensaje todavia no estaba anotado) -> espera y reintenta una vez (21/12).
   '¿Cobro Anotado?'        = @{ main = ( @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 }, @{ node='Entrega Anotada'; type='main'; index=0 } ) ) + @( ,@( @{ node='Esperar para Reintentar'; type='main'; index=0 } ) ) ) }

@@ -1998,6 +1998,9 @@ console.log('=== 38) LA FOTO DEL PAGO SE PASA A CAPTURES USDT + sticker "Verific
   chk(sticker(p).length === 1 && /sticker-verificando-su-deposito\.webp$/.test(sticker(p)[0].sticker) && sticker(p)[0].jid === GRUPO.grupo_jid, '...y al cliente le llega el sticker "Verificando su depósito"');
   chk(p.envios.flatMap(e => e.movimientos || []).some(m => m.tipo === 'pago' && m.monto_usd === 352.33), '...y el pago se sigue anotando en el saldo');
   chk(p.envios.find(e => e.etapa === 'captures').estado_fila === 'a_captures', '...y la fila queda "a_captures"');
+  // (31/12) lleva de que mensaje es, para marcarselo al cliente cuando el equipo confirme el capture
+  chk(c.capturaPub && c.capturaPub.cliente_jid === GRUPO.grupo_jid && c.capturaPub.id_msg_cliente === p.fila.mensaje_id && c.capturaPub.nombre === 'CLIENTE PRUEBA' && /^352\.33\$/.test(c.capturaPub.detalle) && c.capturaPub.publicar === true,
+      '...y sabe de qué mensaje del cliente es (para la marca de Captures)', '-> ' + JSON.stringify(c.capturaPub));
   // ENSAYO: nada sale a Captures ni al cliente; la vista previa en avisos va CON la foto y dice lo que haria
   p = correr('', CONC({ foto: PAGO }));
   chk(p.envios.length === 1 && p.envios[0].jid !== CAPT.grupo_jid && p.envios[0].tipo === 'imagen' && p.envios[0].base64 === 'QkFTRTY0'
@@ -2508,6 +2511,7 @@ console.log('=== 44) REVISION DEL 10/12: ABONO EN EFECTIVO entregado a alguien d
       'REAL: al cliente le llega el sticker "Abono recibido, gracias"', '-> ' + JSON.stringify(p.envios.map(e => [e.etapa, e.tipo, e.jid])));
   chk(cap.length === 1 && cap[0].jid === CAPT.grupo_jid && cap[0].tipo === 'texto' && /^CLIENTE PRUEBA\n💵 Efectivo: 300\$ \(entregado a Ana\)$/.test(cap[0].texto),
       '...y a Captures USDT: "CLIENTE PRUEBA / 💵 Efectivo: 300$ (entregado a Ana)"', '-> ' + JSON.stringify(cap.map(e => e.texto)));
+  chk(cap[0].capturaPub && cap[0].capturaPub.id_msg_cliente === p.fila.mensaje_id && /^300\$ en efectivo/.test(cap[0].capturaPub.detalle), '...y sabe de qué mensaje del cliente es (31/12)', '-> ' + JSON.stringify(cap[0].capturaPub));
   chk(p.envios.flatMap(e => e.movimientos || []).some(m => m.tipo === 'pago' && m.monto_usd === 300 && m.forma === null && /efectivo entregado a Ana/.test(m.detalle)), '...y el abono suma al saldo (pago de 300$)');
   // ENSAYO: nada sale al cliente ni a Captures
   p = correr('Ya te dejé con Ana 300$', CONC());
