@@ -283,7 +283,7 @@ console.log('=== 6) Como quedo conectado ===');
   chk(salePub('Router Publicacion', 2).join() === 'Desempacar Filas Noche' && salePub('Desempacar Filas Noche').join() === 'Guardar Operacion en Supabase',
       'sub-workflow noche: Router Publicacion (2) -> Desempacar Filas Noche -> Guardar Operacion en Supabase');
   const saleOp = (n, i) => ((((wfOp.connections[n] || {}).main || [])[i || 0]) || []).map(c => _strip(c.node));
-  chk(saleOp('Redis Marcar Entregado').join() === 'Marcar Enviada en Supabase', 'Redis Marcar Entregado -> Marcar Enviada en Supabase');
+  chk(saleOp('Redis Marcar Entregado')[0] === 'Marcar Enviada en Supabase', 'Redis Marcar Entregado -> Marcar Enviada en Supabase');
 
   const leer = nodo('Consultar Operaciones WhatsApp');
   chk(leer.parameters.tableId === 'transacciones_detal_por_whatsapp' && leer.parameters.operation === 'getAll', 'lee la tabla nueva');

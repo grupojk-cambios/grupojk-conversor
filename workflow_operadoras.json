@@ -3,7 +3,7 @@
     "nodes":  [
                   {
                       "parameters":  {
-                                         "content":  "## Bot JK - Grupos de Operadoras\r\n\r\nAtiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:\r\n- **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).\r\n- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.\r\n- **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.\r\n- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna. Un día CERRADO no sale ni se cambia ninguna, y se lo dice, salvo la que Kelvin puso ese día con \"hoy pasa la...\".\r\n- **verificar**: la operadora citó una cuenta para \"verificar/corregir datos\"; marca la operación y le pide los datos corregidos al cliente.\r\n\r\nSe mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.",
+                                         "content":  "## Bot JK - Grupos de Operadoras\r\n\r\nAtiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:\r\n- **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).\r\n- **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.\r\n- **sale por el mayor (30/12)**: si la cuenta salió por el grupo de un país, el capture vuelve también a TRANSFERIR citando la copia de constancia, y se confirma en los dos. Si llega un capture sin citar y coincide con una cuenta del detal pendiente ahí, a los 2 minutos pide que lo citen (nunca adivina).\r\n- **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.\r\n- **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna. Un día CERRADO no sale ni se cambia ninguna, y se lo dice, salvo la que Kelvin puso ese día con \"hoy pasa la...\".\r\n- **verificar**: la operadora citó una cuenta para \"verificar/corregir datos\"; marca la operación y le pide los datos corregidos al cliente.\r\n\r\nSe mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.",
                                          "height":  400,
                                          "width":  520,
                                          "color":  4
@@ -191,7 +191,7 @@
                       "parameters":  {
                                          "value":  "={{ $json.idFoto }}",
                                          "expire":  true,
-                                         "ttl":  600,
+                                         "ttl":  "={{ $json.grupoPais ? 1800 : 600 }}",
                                          "keyType":  "string",
                                          "key":  "={{ $json.claveFoto }}",
                                          "operation":  "set"
@@ -277,7 +277,7 @@
                                                               },
                                          "sendBody":  true,
                                          "sendHeaders":  true,
-                                         "jsonBody":  "={{ JSON.stringify({ number: $json.jidGrupo, text: (\"OJO: \" + $json.aviso), quoted: { key: { id: $json.stanzaId } } }) }}",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $json.jidGrupo, text: (\"OJO: \" + $json.aviso), quoted: { key: { id: ($json.citarAqui || $json.stanzaId) } } }) }}",
                                          "genericAuthType":  "httpHeaderAuth",
                                          "authentication":  "genericCredentialType"
                                      },
@@ -401,7 +401,7 @@
                                                               },
                                          "sendBody":  true,
                                          "sendHeaders":  true,
-                                         "jsonBody":  "={{ JSON.stringify({ number: $(\"Revisar Pedido\").first().json.jidGrupo, text: (\"Enviado a \" + $(\"Revisar Pedido\").first().json.nombre + \" OK\") }) }}",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $(\"Revisar Pedido\").first().json.jidGrupo, text: ($(\"Revisar Pedido\").first().json.regreso ? $(\"Revisar Pedido\").first().json.regreso.aqui : \"Enviado a \" + $(\"Revisar Pedido\").first().json.nombre + \" OK\") }) }}",
                                          "genericAuthType":  "httpHeaderAuth",
                                          "authentication":  "genericCredentialType"
                                      },
@@ -455,7 +455,7 @@
                   {
                       "parameters":  {
                                          "operation":  "get",
-                                         "key":  "={{ $(\u0027Cuando lo Llama el Bot\u0027).first().json.claveEntregado }}",
+                                         "key":  "={{ \"entregado:\" + ((JSON.parse($json.pedido || \"{}\") || {}).publicacion || $(\u0027Cuando lo Llama el Bot\u0027).first().json.stanzaId) }}",
                                          "propertyName":  "entregado",
                                          "keyType":  "string",
                                          "options":  {
@@ -481,7 +481,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// La operadora respondio una publicacion del grupo. Aqui se decide que hacer.\r\n//\r\n// Se entrega SOLO si el mensaje que cito es una publicacion que hizo el bot: esa es toda la\r\n// autorizacion. Si cito cualquier otra cosa, no hay nada guardado y no pasa nada, en silencio.\r\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json;\r\n\r\nlet crudo = \u0027\u0027;\r\ntry { crudo = $(\u0027Redis Leer Publicacion\u0027).first().json.pedido || \u0027\u0027; } catch(e){}\r\nif (!crudo) return [];               // no es una publicacion del bot\r\n\r\nlet p = null;\r\ntry { p = (typeof crudo === \u0027string\u0027) ? JSON.parse(crudo) : crudo; } catch(e){}\r\nif (!p || !p.jid) return [];\r\n\r\n// Si citaron el AVISO de \"este comprobante NO cuadra\" (Fase B), ese aviso trae la publicacion original:\r\n// la entrega, el \"Enviado a ... OK\" y la fila de Supabase son los de esa publicacion.\r\nconst publicacion = String(p.publicacion || base.stanzaId || \u0027\u0027);\r\nconst comun = {\r\n  jid: p.jid,\r\n  nombre: p.nombre || \u0027el cliente\u0027,\r\n  idCuenta: p.idCuenta || \u0027\u0027,        // para citarle el mensaje donde dio sus datos bancarios\r\n  idCaptura: p.idCaptura || \u0027\u0027,      // la captura del deposito: con ella se buscan sus cuentas en Supabase\r\n  stanzaId: publicacion,             // la publicacion citada, para citarla al confirmar\r\n  claveEntregado: p.publicacion ? (\u0027entregado:\u0027 + publicacion) : base.claveEntregado,\r\n  jidGrupo: base.jidGrupo,\r\n  // \"forzar\" solo vale respondiendo el aviso: ahi la operadora ya vio que no cuadraba.\r\n  forzar: !!(base.forzar \u0026\u0026 p.publicacion)\r\n};\r\n\r\n// Ya se le mando? No se repite, pero ahora SI se avisa: antes se quedaba callado y la\r\n// operadora no sabia si habia salido o no.\r\nlet yaSeEntrego = \u0027\u0027;\r\ntry { yaSeEntrego = $(\u0027Redis Leer Entregado\u0027).first().json.entregado || \u0027\u0027; } catch(e){}\r\nif (yaSeEntrego){\r\n  return [{ json: Object.assign({}, comun, { accion: \u0027repetido\u0027,\r\n    aviso: \u0027Este comprobante ya se le envio a \u0027 + comun.nombre + \u0027. No hace falta mandarlo de nuevo.\u0027 }) }];\r\n}\r\n\r\n// Que foto se manda: la del propio mensaje si la operadora cito CON la foto, o la ultima\r\n// que mando suelta si cito con un punto.\r\nlet idFoto = String(base.idFoto || \u0027\u0027);\r\nif (!idFoto \u0026\u0026 p.idFotoOperadora) idFoto = String(p.idFotoOperadora);   // \"forzar\": la misma foto que no cuadraba\r\nif (!idFoto){\r\n  try { idFoto = String($(\u0027Redis Leer Ultima Foto\u0027).first().json.ultimaFoto || \u0027\u0027); } catch(e){}\r\n}\r\n// En los grupos de pais tambien pasan fotos del MAYOR: si la foto no vino en este mismo mensaje, solo se entrega si se\r\n// comprueba que es de esa cuenta (nodo \"Revisar Comprobante\").\r\ncomun.exigirVerificar = !base.idFoto \u0026\u0026 !!base.grupoDePais;\r\nif (!idFoto){\r\n  // Cito sin foto y no hay ninguna suya reciente. Antes se quedaba callado y nadie se enteraba (22/12). Se avisa solo si\r\n  // lo que escribio da la entrega por hecha (\".\" o \"listo\", \"enviado\"...). Un \"ok\" o un \"voy\" no dispara el aviso.\r\n  const t = String(base.textoCita || \u0027\u0027).trim();\r\n  const daPorHecho = /^[.\\s]+$/.test(t) || /^(listo|lista|enviad[oa]|pagad[oa]|hecho|forzar)\\b/i.test(t);\r\n  if (!daPorHecho) return [];\r\n  return [{ json: Object.assign({}, comun, { accion: \u0027sinFoto\u0027,\r\n    aviso: \u0027No encontre la foto del comprobante de \u0027 + comun.nombre + \u0027, asi que NO se le mando nada. \u0027\r\n      + \u0027Responde la cuenta con la foto en ese mismo mensaje.\u0027 }) }];\r\n}\r\n\r\nreturn [{ json: Object.assign({}, comun, { accion: \u0027entregar\u0027, idFoto }) }];"
+                                         "jsCode":  "// ===== TRANSFERENCIAS DEL DETAL QUE SALEN POR UN GRUPO DEL MAYOR (30/12, Kelvin) =====\n// UNICO sitio: detal_por_mayor_jk.js. Lo copian build_operacion_publicar, build_liberar_noche y build_operadoras.\n// El dinero sale SOLO en el grupo del pais. En transferir queda una copia de constancia. Los dos mensajes se enlazan en Redis:\n//   grupoMsg:\u003cmensaje del pais\u003e  -\u003e { ..., grupo, pais, copia: \u003cid de la copia\u003e }\n//   grupoMsg:\u003ccopia\u003e             -\u003e lo mismo, con constancia: true y publicacion: \u003cmensaje del pais\u003e\nconst TRANSFERIR_JK = \u0027593961230380-1601657528@g.us\u0027;\nconst BANDERA_PAIS_JK = { colombia: \u0027🇨🇴\u0027, peru: \u0027🇵🇪\u0027, chile: \u0027🇨🇱\u0027, argentina: \u0027🇦🇷\u0027, brasil: \u0027🇧🇷\u0027, mexico: \u0027🇲🇽\u0027, panama: \u0027🇵🇦\u0027, paraguay: \u0027🇵🇾\u0027, cuba: \u0027🇨🇺\u0027, zelle: \u0027🇺🇸\u0027 };\nconst banderaPaisJK = p =\u003e BANDERA_PAIS_JK[String(p || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase().trim()] || \u0027🌎\u0027;\n// Debajo del nombre, en la foto del deposito: un renglon por cada pais (o caja) que sale por el mayor.\nconst salePorMayorJK = paises =\u003e (paises || []).filter((p, i, a) =\u003e p \u0026\u0026 a.indexOf(p) === i).map(p =\u003e \u0027\\n\u0027 + banderaPaisJK(p) + \u0027 \u0027 + p + \u0027 · sale por el Mayor\u0027).join(\u0027\u0027);\nconst TITULO_PAIS_JK = \u0027🟡 BS NUEVO · DETAL (NO ANOTAR EN MAYOR)\u0027;\nconst tituloCopiaJK = pais =\u003e \u0027🟡 SALE POR MAYOR\u0027 + (pais ? \u0027 · \u0027 + String(pais).toUpperCase() : \u0027\u0027) + \u0027 (no transferir aquí)\u0027;\n// \"NOMBRE / (vacio) / datos\" (textoPais de detal_paises.js) -\u003e el mensaje del grupo del pais.\nfunction textoGrupoPaisJK(textoPais, nombre){\n  const t = String(textoPais || \u0027\u0027), i = t.indexOf(\u0027\\n\\n\u0027);\n  return TITULO_PAIS_JK + \u0027\\nCliente: \u0027 + String(nombre || \u0027Cliente\u0027).trim() + \u0027\\n\\n\u0027 + (i === -1 ? t : t.slice(i + 2));\n}\n// La copia de transferir: el mensaje de siempre del detal, con el letrero arriba.\nconst textoCopiaJK = (textoDetal, pais) =\u003e tituloCopiaJK(pais) + \u0027\\n\u0027 + String(textoDetal || \u0027\u0027);\nconst textoSinConfirmarJK = (texto, pais) =\u003e \u0027⚠️ No pude confirmar que esta cuenta salió en el grupo \u0027 + (String(pais || \u0027\u0027).toUpperCase() || \u0027del país\u0027) + \u0027. Miren ahí antes de transferir:\\n\u0027 + texto;\nconst idMensajeJK = j =\u003e (!j || j.error) ? \u0027\u0027 : String((j.key \u0026\u0026 j.key.id) || (j.data \u0026\u0026 j.data.key \u0026\u0026 j.data.key.id) || \u0027\u0027);\n// Lo que se anota en Redis para enlazar los dos mensajes. base: { jid, nombre, idCuenta, idCaptura, publicacion? }\nfunction vinculosJK(idPais, idCopia, base, grupo, pais){\n  const v = Object.assign({}, base, { grupo, pais, copia: idCopia });\n  return [{ clave: \u0027grupoMsg:\u0027 + idPais, valor: JSON.stringify(v) },\n          { clave: \u0027grupoMsg:\u0027 + idCopia, valor: JSON.stringify(Object.assign({}, v, { publicacion: base.publicacion || idPais, pubPais: idPais, constancia: true })) }];\n}\n// armadas: [{ idPais, base, grupo, pais }] y lo que contesto WhatsApp al mandar cada copia (en el mismo orden).\nconst enlazarJK = (armadas, respuestas) =\u003e [].concat(...(armadas || []).map((a, i) =\u003e { const id = idMensajeJK((respuestas || [])[i]); return a \u0026\u0026 a.idPais \u0026\u0026 id ? vinculosJK(a.idPais, id, a.base, a.grupo, a.pais) : []; }));\n// ---------- cuando vuelve el capture ----------\n// p: lo anotado en grupoMsg:\u003cmensaje citado\u003e. Devuelve null si esa cuenta no salio por el grupo de un pais.\n// aqui: el grupo donde respondieron; otro: el otro mensaje de datos de la MISMA transferencia (ahi se manda el capture citandolo).\nfunction parejaJK(p, citado){\n  if (p \u0026\u0026 p.pareja) return p.pareja;          // citaron el aviso de \"no cuadra\": trae la pareja anotada\n  if (!p || !p.grupo || !p.copia) return null;\n  return { grupo: String(p.grupo), copia: p.constancia ? String(citado) : String(p.copia), pubPais: p.constancia ? String(p.pubPais || p.publicacion || \u0027\u0027) : String(citado) };\n}\nfunction regresoJK(pareja, jidGrupo, nombre){\n  if (!pareja) return null;\n  const alPais = \u0027Enviado al cliente BS NUEVO\u0027, alDetal = \u0027Enviado al cliente \u0027 + nombre, enPais = jidGrupo !== TRANSFERIR_JK;\n  return { aqui: enPais ? alPais : alDetal,\n           otro: enPais ? { number: TRANSFERIR_JK, citar: pareja.copia, texto: alDetal } : { number: pareja.grupo, citar: pareja.pubPais, texto: alPais } };\n}\n// ---------- el capture que llego sin citar ----------\nconst AVISO_SIN_CITAR_JK = \u0027⚠️ Este capture parece de una transferencia del DETAL. Reenvíalo citando los datos, o cita los datos con un punto (.)\u0027;\nconst sinAcentosJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase();\n// Las cuentas del detal que siguen sin pagar en ESE grupo (filas de transacciones_detal_por_whatsapp, ultimas 48 h).\nfunction pendientesAhiJK(filas, jidGrupo, nombreGrupo, ahora){\n  return (filas || []).filter(r =\u003e {\n    if (!r || !r.id || r.error || r.estado !== \u0027en_proceso\u0027 || ahora - (Date.parse(r.publicado_en || r.creado) || 0) \u003e 48 * 3600000) return false;\n    let cs = r.cuentas; if (typeof cs === \u0027string\u0027) try { cs = JSON.parse(cs); } catch(e){ cs = []; }\n    const c = (Array.isArray(cs) ? cs : [])[0] || {};\n    return c.grupo ? c.grupo === jidGrupo : (!!c.grupoPais \u0026\u0026 sinAcentosJK(nombreGrupo).split(/[^a-z]+/).includes(sinAcentosJK(c.grupoPais)));\n  });\n}\n// La operadora respondio una publicacion del grupo. Aqui se decide que hacer.\n//\n// Se entrega SOLO si el mensaje que cito es una publicacion que hizo el bot: esa es toda la\n// autorizacion. Si cito cualquier otra cosa, no hay nada guardado y no pasa nada, en silencio.\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json;\n\nlet crudo = \u0027\u0027;\ntry { crudo = $(\u0027Redis Leer Publicacion\u0027).first().json.pedido || \u0027\u0027; } catch(e){}\nif (!crudo) return [];               // no es una publicacion del bot\n\nlet p = null;\ntry { p = (typeof crudo === \u0027string\u0027) ? JSON.parse(crudo) : crudo; } catch(e){}\nif (!p || !p.jid) return [];\n\n// Si citaron el AVISO de \"este comprobante NO cuadra\" (Fase B), ese aviso trae la publicacion original:\n// la entrega, el \"Enviado a ... OK\" y la fila de Supabase son los de esa publicacion.\nconst publicacion = String(p.publicacion || base.stanzaId || \u0027\u0027);\nconst comun = {\n  jid: p.jid,\n  nombre: p.nombre || \u0027el cliente\u0027,\n  idCuenta: p.idCuenta || \u0027\u0027,        // para citarle el mensaje donde dio sus datos bancarios\n  idCaptura: p.idCaptura || \u0027\u0027,      // la captura del deposito: con ella se buscan sus cuentas en Supabase\n  stanzaId: publicacion,             // la publicacion citada, para citarla al confirmar\n  claveEntregado: p.publicacion ? (\u0027entregado:\u0027 + publicacion) : base.claveEntregado,\n  jidGrupo: base.jidGrupo,\n  // \"forzar\" solo vale respondiendo el aviso: ahi la operadora ya vio que no cuadraba.\n  forzar: !!(base.forzar \u0026\u0026 p.publicacion \u0026\u0026 !p.constancia)\n};\n// Salio por el grupo de un pais: el mismo capture va a los dos grupos.\ncomun.pareja = parejaJK(p, String(base.stanzaId || \u0027\u0027));\ncomun.regreso = regresoJK(comun.pareja, String(base.jidGrupo || \u0027\u0027), comun.nombre);\ncomun.citarAqui = p.constancia ? String(base.stanzaId || \u0027\u0027) : publicacion;\n\n// Ya se le mando? No se repite, pero ahora SI se avisa: antes se quedaba callado y la\n// operadora no sabia si habia salido o no.\nlet yaSeEntrego = \u0027\u0027;\ntry { yaSeEntrego = $(\u0027Redis Leer Entregado\u0027).first().json.entregado || \u0027\u0027; } catch(e){}\nif (yaSeEntrego){\n  if (base.deBot) return [];          // es el capture que el propio bot devolvio al otro grupo\n  return [{ json: Object.assign({}, comun, { accion: \u0027repetido\u0027,\n    aviso: \u0027Este comprobante ya se le envio a \u0027 + comun.nombre + \u0027. No hace falta mandarlo de nuevo.\u0027 }) }];\n}\n\n// Que foto se manda: la del propio mensaje si la operadora cito CON la foto, o la ultima\n// que mando suelta si cito con un punto.\nlet idFoto = String(base.idFoto || \u0027\u0027);\nif (!idFoto \u0026\u0026 p.idFotoOperadora) idFoto = String(p.idFotoOperadora);   // \"forzar\": la misma foto que no cuadraba\nif (!idFoto){\n  try { idFoto = String($(\u0027Redis Leer Ultima Foto\u0027).first().json.ultimaFoto || \u0027\u0027); } catch(e){}\n}\n// En los grupos de pais tambien pasan fotos del MAYOR: si la foto no vino en este mismo mensaje, solo se entrega si se\n// comprueba que es de esa cuenta (nodo \"Revisar Comprobante\").\ncomun.exigirVerificar = !base.idFoto \u0026\u0026 !!base.grupoDePais;\nif (!idFoto){\n  // Cito sin foto y no hay ninguna suya reciente. Antes se quedaba callado y nadie se enteraba (22/12). Se avisa solo si\n  // lo que escribio da la entrega por hecha (\".\" o \"listo\", \"enviado\"...). Un \"ok\" o un \"voy\" no dispara el aviso.\n  const t = String(base.textoCita || \u0027\u0027).trim();\n  const daPorHecho = /^[.\\s]+$/.test(t) || /^(listo|lista|enviad[oa]|pagad[oa]|hecho|forzar)\\b/i.test(t);\n  if (!daPorHecho) return [];\n  return [{ json: Object.assign({}, comun, { accion: \u0027sinFoto\u0027,\n    aviso: \u0027No encontre la foto del comprobante de \u0027 + comun.nombre + \u0027, asi que NO se le mando nada. \u0027\n      + \u0027Responde la cuenta con la foto en ese mismo mensaje.\u0027 }) }];\n}\n\nreturn [{ json: Object.assign({}, comun, { accion: \u0027entregar\u0027, idFoto }) }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -690,7 +690,7 @@
                   },
                   {
                       "parameters":  {
-                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Revisar Pedido\u0027).first().json.jid, nombre: $(\u0027Revisar Pedido\u0027).first().json.nombre, idCuenta: $(\u0027Revisar Pedido\u0027).first().json.idCuenta, idCaptura: $(\u0027Revisar Pedido\u0027).first().json.idCaptura, publicacion: $(\u0027Revisar Pedido\u0027).first().json.stanzaId, idFotoOperadora: $(\u0027Revisar Pedido\u0027).first().json.idFoto }) }}",
+                                         "value":  "={{ JSON.stringify({ jid: $(\u0027Revisar Pedido\u0027).first().json.jid, nombre: $(\u0027Revisar Pedido\u0027).first().json.nombre, idCuenta: $(\u0027Revisar Pedido\u0027).first().json.idCuenta, idCaptura: $(\u0027Revisar Pedido\u0027).first().json.idCaptura, publicacion: $(\u0027Revisar Pedido\u0027).first().json.stanzaId, idFotoOperadora: $(\u0027Revisar Pedido\u0027).first().json.idFoto, pareja: $(\u0027Revisar Pedido\u0027).first().json.pareja }) }}",
                                          "expire":  true,
                                          "ttl":  172800,
                                          "keyType":  "string",
@@ -815,7 +815,7 @@
                                                               },
                                          "sendBody":  true,
                                          "sendHeaders":  true,
-                                         "jsonBody":  "={{ JSON.stringify({ number: $(\"Revisar Pedido\").first().json.jidGrupo, text: (\"Enviado a \" + $(\"Revisar Pedido\").first().json.nombre + \" OK\"), quoted: { key: { id: $(\"Revisar Pedido\").first().json.stanzaId } } }) }}",
+                                         "jsonBody":  "={{ JSON.stringify({ number: $(\"Revisar Pedido\").first().json.jidGrupo, text: ($(\"Revisar Pedido\").first().json.regreso ? $(\"Revisar Pedido\").first().json.regreso.aqui : \"Enviado a \" + $(\"Revisar Pedido\").first().json.nombre + \" OK\"), quoted: { key: { id: ($(\"Revisar Pedido\").first().json.regreso ? $(\"Revisar Pedido\").first().json.idFoto : $(\"Revisar Pedido\").first().json.stanzaId) } } }) }}",
                                          "genericAuthType":  "httpHeaderAuth",
                                          "authentication":  "genericCredentialType"
                                      },
@@ -930,7 +930,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// La operadora cito la publicacion de una cuenta con \"Verificar datos\" (o \"corregir dato\"...). Si lo citado\r\n// es una publicacion del bot (esta en Redis: esa es la autorizacion), se arma el mensaje para el cliente\r\n// con los datos que hay que revisar. Si no, no pasa nada.\r\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json;\r\nlet p = null;\r\ntry {\r\n  const crudo = $(\u0027Redis Leer Publicacion Verificar\u0027).first().json.pedido;\r\n  if (crudo) p = (typeof crudo === \u0027string\u0027) ? JSON.parse(crudo) : crudo;\r\n} catch(e){ p = null; }\r\nif (!p || !p.jid) return [];\r\n// Si citaron una correccion, la publicacion \"de verdad\" es la original (ahi esta la fila de Supabase).\r\nconst publicacion = String(p.publicacion || base.stanzaId || \u0027\u0027);\r\n// Lo publicado es \"Nombre - $10\" + renglon vacio + los datos (o \"✏️ DATOS CORREGIDOS\" + eso mismo).\r\nconst t = String(base.citadoTexto || \u0027\u0027).replace(/^✏️ DATOS CORREGIDOS[^\\n]*\\n/, \u0027\u0027);\r\nconst corte = t.indexOf(\u0027\\n\\n\u0027);\r\nconst cabecera = (corte === -1 ? \u0027\u0027 : t.slice(0, corte)).trim();\r\nconst datos = (corte === -1 ? t : t.slice(corte + 2)).trim();\r\nif (!datos) return [];\r\nconst nombre = String(p.nombre || \u0027el cliente\u0027);\r\nconst nota = String(base.nota || \u0027\u0027).replace(/\\s+/g, \u0027 \u0027).trim();\r\nconst mensaje = \u0027Disculpa 🙏 Nos indican: *\u0027 + nota + \u0027*\\n\\n\u0027 + datos + \u0027\\n\\nPor favor revisa estos datos, corrígelos y envíamelos en un *mensaje nuevo* (⚠️ *NO edites* el mensaje anterior).\u0027;\r\nreturn [{ json: { jid: String(p.jid), nombre, publicacion, idCaptura: String(p.idCaptura || \u0027\u0027), cabecera: cabecera || nombre,\r\n                  datos, nota, mensaje, idNota: String(base.idNota || \u0027\u0027), jidGrupo: String(base.jidGrupo || \u0027\u0027),\r\n                  confirmacion: \u0027Listo, le pedí a \u0027 + nombre + \u0027 que verifique y corrija los datos ✅\u0027 } }];"
+                                         "jsCode":  "// La operadora cito la publicacion de una cuenta con \"Verificar datos\" (o \"corregir dato\"...). Si lo citado\n// es una publicacion del bot (esta en Redis: esa es la autorizacion), se arma el mensaje para el cliente\n// con los datos que hay que revisar. Si no, no pasa nada.\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json;\nlet p = null;\ntry {\n  const crudo = $(\u0027Redis Leer Publicacion Verificar\u0027).first().json.pedido;\n  if (crudo) p = (typeof crudo === \u0027string\u0027) ? JSON.parse(crudo) : crudo;\n} catch(e){ p = null; }\nif (!p || !p.jid) return [];\n// Si citaron una correccion, la publicacion \"de verdad\" es la original (ahi esta la fila de Supabase).\nconst publicacion = String(p.publicacion || base.stanzaId || \u0027\u0027);\n// Lo publicado es \"Nombre - $10\" + renglon vacio + los datos (o \"✏️ DATOS CORREGIDOS\" + eso mismo).\nconst t = String(base.citadoTexto || \u0027\u0027).replace(/^✏️ DATOS CORREGIDOS[^\\n]*\\n/, \u0027\u0027);\nconst corte = t.indexOf(\u0027\\n\\n\u0027);\nconst cabecera = (corte === -1 ? \u0027\u0027 : t.slice(0, corte)).trim();\nconst datos = (corte === -1 ? t : t.slice(corte + 2)).trim();\nif (!datos) return [];\nconst nombre = String(p.nombre || \u0027el cliente\u0027);\nconst nota = String(base.nota || \u0027\u0027).replace(/\\s+/g, \u0027 \u0027).trim();\nconst mensaje = \u0027Disculpa 🙏 Nos indican: *\u0027 + nota + \u0027*\\n\\n\u0027 + datos + \u0027\\n\\nPor favor revisa estos datos, corrígelos y envíamelos en un *mensaje nuevo* (⚠️ *NO edites* el mensaje anterior).\u0027;\nreturn [{ json: { jid: String(p.jid), nombre, publicacion, idCaptura: String(p.idCaptura || \u0027\u0027), cabecera: cabecera || nombre,\n                  datos, nota, mensaje, idNota: String(base.idNota || \u0027\u0027), jidGrupo: String(base.jidGrupo || \u0027\u0027), grupoPago: String((p.constancia \u0026\u0026 p.grupo) || base.jidGrupo || \u0027\u0027),\n                  confirmacion: \u0027Listo, le pedí a \u0027 + nombre + \u0027 que verifique y corrija los datos ✅\u0027 } }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -970,7 +970,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// Se anota en la operacion del cliente (op:\u003cchat\u003e) que la operadora pidio corregir esa cuenta. Cuando el\r\n// cliente mande los datos corregidos, \"Revisar Operacion\" los vuelve a pasar a transferir (ver \"corregir\").\r\nconst v = $(\u0027Preparar Corregir Datos\u0027).first().json;\r\nlet op = {};\r\ntry {\r\n  const raw = $(\u0027Redis Leer Op Corregir\u0027).first().json.operacion;\r\n  if (raw) op = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\r\n} catch(e){ op = {}; }\r\nif (!op || typeof op !== \u0027object\u0027 || Array.isArray(op)) op = {};\r\nop.corregir = { ts: Date.now(), publicacion: v.publicacion, nombre: v.nombre, cabecera: v.cabecera, idCaptura: v.idCaptura,\r\n                nota: v.nota, datos: String(v.datos || \u0027\u0027).slice(0, 1500),\r\n                // 17/12: el grupo donde la operadora pidio verificar (transferir o el grupo del pais): ahi vuelve la correccion\r\n                grupo: String(v.jidGrupo || \u0027\u0027) };\r\nreturn [{ json: Object.assign({}, v, { operacionNueva: JSON.stringify(op) }) }];"
+                                         "jsCode":  "// Se anota en la operacion del cliente (op:\u003cchat\u003e) que la operadora pidio corregir esa cuenta. Cuando el\n// cliente mande los datos corregidos, \"Revisar Operacion\" los vuelve a pasar a transferir (ver \"corregir\").\nconst v = $(\u0027Preparar Corregir Datos\u0027).first().json;\nlet op = {};\ntry {\n  const raw = $(\u0027Redis Leer Op Corregir\u0027).first().json.operacion;\n  if (raw) op = (typeof raw === \u0027string\u0027) ? JSON.parse(raw) : raw;\n} catch(e){ op = {}; }\nif (!op || typeof op !== \u0027object\u0027 || Array.isArray(op)) op = {};\nop.corregir = { ts: Date.now(), publicacion: v.publicacion, nombre: v.nombre, cabecera: v.cabecera, idCaptura: v.idCaptura,\n                nota: v.nota, datos: String(v.datos || \u0027\u0027).slice(0, 1500),\n                // 17/12: el grupo donde la operadora pidio verificar (transferir o el grupo del pais): ahi vuelve la correccion\n                grupo: String(v.grupoPago || v.jidGrupo || \u0027\u0027) };\nreturn [{ json: Object.assign({}, v, { operacionNueva: JSON.stringify(op) }) }];"
                                      },
                       "type":  "n8n-nodes-base.code",
                       "typeVersion":  2,
@@ -2724,7 +2724,7 @@
                   },
                   {
                       "parameters":  {
-                                         "jsCode":  "// El aviso para el grupo donde esta esa cuenta (lo dice grupoMsg:\u003cpublicacion\u003e; si no, transferir) y el chat del cliente.\r\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\r\nlet filas = [];                                             // de la segunda busqueda, si hubo; si no, de la primera\r\nfor (const vuelta of [1, 0]) if (!filas.length) try { filas = $(\u0027¿Era una Cuenta que ya Pasó?\u0027).all(0, vuelta).map(i =\u003e i.json).filter(f =\u003e f \u0026\u0026 f.fila); } catch(e){}\r\nreturn $input.all().map((it, i) =\u003e {\r\n  const f = filas[i];\r\n  if (!f) return null;\r\n  let p = {};\r\n  try { const v = (it.json || {}).pubBorrada; p = (typeof v === \u0027string\u0027 ? JSON.parse(v) : v) || {}; } catch(e){ p = {}; }\r\n  const jidEv = String(base.jid || \u0027\u0027);\r\n  const jid = String(p.jid || \u0027\u0027) || (jidEv.split(\u0027@\u0027)[0].replace(/\\D/g, \u0027\u0027) === f.whatsapp ? jidEv : f.whatsapp + \u0027@s.whatsapp.net\u0027);\r\n  const grupo = String(p.grupo || \u0027\u0027);\r\n  const cuerpo = { number: grupo || \u0027593961230380-1601657528@g.us\u0027,\r\n    text: \u0027⚠️ *\u0027 + f.cabecera + \u0027*: el cliente BORRÓ esta cuenta\u0027 + (f.termina ? \u0027 (termina en \u0027 + f.termina + \u0027)\u0027 : \u0027\u0027) + \u0027, *no pagar todavía*.\u0027\r\n      + (f.total \u003e 1 ? \u0027\\nEran \u0027 + f.total + \u0027 cuentas en el mismo mensaje: revísalo con el cliente en su chat.\u0027 : \u0027\\nCuando mande la buena, te la paso aquí mismo.\u0027) };\r\n  if (f.publicacion) cuerpo.quoted = { key: { id: f.publicacion } };\r\n  return { json: Object.assign({}, f, { jid, grupo, cuerpo }), pairedItem: { item: i } };\r\n}).filter(Boolean);"
+                                         "jsCode":  "// El aviso para el grupo donde esta esa cuenta (lo dice grupoMsg:\u003cpublicacion\u003e; si no, transferir) y el chat del cliente.\nconst base = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nlet filas = [];                                             // de la segunda busqueda, si hubo; si no, de la primera\nfor (const vuelta of [1, 0]) if (!filas.length) try { filas = $(\u0027¿Era una Cuenta que ya Pasó?\u0027).all(0, vuelta).map(i =\u003e i.json).filter(f =\u003e f \u0026\u0026 f.fila); } catch(e){}\nreturn $input.all().map((it, i) =\u003e {\n  const f = filas[i];\n  if (!f) return null;\n  let p = {};\n  try { const v = (it.json || {}).pubBorrada; p = (typeof v === \u0027string\u0027 ? JSON.parse(v) : v) || {}; } catch(e){ p = {}; }\n  const jidEv = String(base.jid || \u0027\u0027);\n  const jid = String(p.jid || \u0027\u0027) || (jidEv.split(\u0027@\u0027)[0].replace(/\\D/g, \u0027\u0027) === f.whatsapp ? jidEv : f.whatsapp + \u0027@s.whatsapp.net\u0027);\n  const grupo = String(p.grupo || \u0027\u0027);\n  const cuerpo = { number: grupo || \u0027593961230380-1601657528@g.us\u0027,\n    text: \u0027⚠️ *\u0027 + f.cabecera + \u0027*: el cliente BORRÓ esta cuenta\u0027 + (f.termina ? \u0027 (termina en \u0027 + f.termina + \u0027)\u0027 : \u0027\u0027) + \u0027, *no pagar todavía*.\u0027\n      + (f.total \u003e 1 ? \u0027\\nEran \u0027 + f.total + \u0027 cuentas en el mismo mensaje: revísalo con el cliente en su chat.\u0027 : \u0027\\nCuando mande la buena, te la paso aquí mismo.\u0027) };\n  if (f.publicacion) cuerpo.quoted = { key: { id: f.publicacion } };\n  const cuerpoCopia = (grupo \u0026\u0026 p.copia) ? { number: \u0027593961230380-1601657528@g.us\u0027, text: cuerpo.text, quoted: { key: { id: String(p.copia) } } } : null;\n  return { json: Object.assign({}, f, { jid, grupo, cuerpo, cuerpoCopia }), pairedItem: { item: i } };\n}).filter(Boolean);"
                                      },
                       "id":  "b0300000-0017-4a00-9c00-borrado00017",
                       "name":  "Preparar Cuenta Borrada",
@@ -3024,6 +3024,459 @@
                       "position":  [
                                        2060,
                                        -3200
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// El capture va al OTRO grupo de la misma transferencia, citando alla su mensaje de datos. Si no se pudo anotar que ya se entrego, no se\r\n// manda: el bot veria su propia foto citada y la tomaria por otra entrega.\r\nconst p = $(\u0027Revisar Pedido\u0027).first().json || {}, f = $(\u0027Bajar Foto Operadora\u0027).first().json || {};\r\nif (!p.regreso || !f.base64 || ($input.first().json || {}).error) return [];\r\nconst cuerpo = { number: p.regreso.otro.number, mediatype: \u0027image\u0027, mimetype: f.mimetype || \u0027image/jpeg\u0027, media: f.base64 };\r\nreturn [{ json: { conCita: Object.assign({}, cuerpo, p.regreso.otro.citar ? { quoted: { key: { id: p.regreso.otro.citar } } } : {}), sinCita: cuerpo } }];"
+                                     },
+                      "id":  "d0300000-0011-4a00-9c00-pormayor0011",
+                      "name":  "Preparar Regreso",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1660,
+                                       -500
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json.conCita) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d0300000-0012-4a00-9c00-pormayor0012",
+                      "name":  "Mandar Capture al Otro Grupo",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1900,
+                                       -500
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "boolean":  [
+                                                                            {
+                                                                                "value1":  "={{ !!$json.error }}",
+                                                                                "value2":  "={{true}}"
+                                                                            }
+                                                                        ]
+                                                        }
+                                     },
+                      "id":  "d0300000-0013-4a00-9c00-pormayor0013",
+                      "name":  "¿Falló la Cita del Otro?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  1,
+                      "position":  [
+                                       2140,
+                                       -500
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($(\"Preparar Regreso\").first().json.sinCita) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d0300000-0014-4a00-9c00-pormayor0014",
+                      "name":  "Mandar Capture sin Cita",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2380,
+                                       -660
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== TRANSFERENCIAS DEL DETAL QUE SALEN POR UN GRUPO DEL MAYOR (30/12, Kelvin) =====\n// UNICO sitio: detal_por_mayor_jk.js. Lo copian build_operacion_publicar, build_liberar_noche y build_operadoras.\n// El dinero sale SOLO en el grupo del pais. En transferir queda una copia de constancia. Los dos mensajes se enlazan en Redis:\n//   grupoMsg:\u003cmensaje del pais\u003e  -\u003e { ..., grupo, pais, copia: \u003cid de la copia\u003e }\n//   grupoMsg:\u003ccopia\u003e             -\u003e lo mismo, con constancia: true y publicacion: \u003cmensaje del pais\u003e\nconst TRANSFERIR_JK = \u0027593961230380-1601657528@g.us\u0027;\nconst BANDERA_PAIS_JK = { colombia: \u0027🇨🇴\u0027, peru: \u0027🇵🇪\u0027, chile: \u0027🇨🇱\u0027, argentina: \u0027🇦🇷\u0027, brasil: \u0027🇧🇷\u0027, mexico: \u0027🇲🇽\u0027, panama: \u0027🇵🇦\u0027, paraguay: \u0027🇵🇾\u0027, cuba: \u0027🇨🇺\u0027, zelle: \u0027🇺🇸\u0027 };\nconst banderaPaisJK = p =\u003e BANDERA_PAIS_JK[String(p || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase().trim()] || \u0027🌎\u0027;\n// Debajo del nombre, en la foto del deposito: un renglon por cada pais (o caja) que sale por el mayor.\nconst salePorMayorJK = paises =\u003e (paises || []).filter((p, i, a) =\u003e p \u0026\u0026 a.indexOf(p) === i).map(p =\u003e \u0027\\n\u0027 + banderaPaisJK(p) + \u0027 \u0027 + p + \u0027 · sale por el Mayor\u0027).join(\u0027\u0027);\nconst TITULO_PAIS_JK = \u0027🟡 BS NUEVO · DETAL (NO ANOTAR EN MAYOR)\u0027;\nconst tituloCopiaJK = pais =\u003e \u0027🟡 SALE POR MAYOR\u0027 + (pais ? \u0027 · \u0027 + String(pais).toUpperCase() : \u0027\u0027) + \u0027 (no transferir aquí)\u0027;\n// \"NOMBRE / (vacio) / datos\" (textoPais de detal_paises.js) -\u003e el mensaje del grupo del pais.\nfunction textoGrupoPaisJK(textoPais, nombre){\n  const t = String(textoPais || \u0027\u0027), i = t.indexOf(\u0027\\n\\n\u0027);\n  return TITULO_PAIS_JK + \u0027\\nCliente: \u0027 + String(nombre || \u0027Cliente\u0027).trim() + \u0027\\n\\n\u0027 + (i === -1 ? t : t.slice(i + 2));\n}\n// La copia de transferir: el mensaje de siempre del detal, con el letrero arriba.\nconst textoCopiaJK = (textoDetal, pais) =\u003e tituloCopiaJK(pais) + \u0027\\n\u0027 + String(textoDetal || \u0027\u0027);\nconst textoSinConfirmarJK = (texto, pais) =\u003e \u0027⚠️ No pude confirmar que esta cuenta salió en el grupo \u0027 + (String(pais || \u0027\u0027).toUpperCase() || \u0027del país\u0027) + \u0027. Miren ahí antes de transferir:\\n\u0027 + texto;\nconst idMensajeJK = j =\u003e (!j || j.error) ? \u0027\u0027 : String((j.key \u0026\u0026 j.key.id) || (j.data \u0026\u0026 j.data.key \u0026\u0026 j.data.key.id) || \u0027\u0027);\n// Lo que se anota en Redis para enlazar los dos mensajes. base: { jid, nombre, idCuenta, idCaptura, publicacion? }\nfunction vinculosJK(idPais, idCopia, base, grupo, pais){\n  const v = Object.assign({}, base, { grupo, pais, copia: idCopia });\n  return [{ clave: \u0027grupoMsg:\u0027 + idPais, valor: JSON.stringify(v) },\n          { clave: \u0027grupoMsg:\u0027 + idCopia, valor: JSON.stringify(Object.assign({}, v, { publicacion: base.publicacion || idPais, pubPais: idPais, constancia: true })) }];\n}\n// armadas: [{ idPais, base, grupo, pais }] y lo que contesto WhatsApp al mandar cada copia (en el mismo orden).\nconst enlazarJK = (armadas, respuestas) =\u003e [].concat(...(armadas || []).map((a, i) =\u003e { const id = idMensajeJK((respuestas || [])[i]); return a \u0026\u0026 a.idPais \u0026\u0026 id ? vinculosJK(a.idPais, id, a.base, a.grupo, a.pais) : []; }));\n// ---------- cuando vuelve el capture ----------\n// p: lo anotado en grupoMsg:\u003cmensaje citado\u003e. Devuelve null si esa cuenta no salio por el grupo de un pais.\n// aqui: el grupo donde respondieron; otro: el otro mensaje de datos de la MISMA transferencia (ahi se manda el capture citandolo).\nfunction parejaJK(p, citado){\n  if (p \u0026\u0026 p.pareja) return p.pareja;          // citaron el aviso de \"no cuadra\": trae la pareja anotada\n  if (!p || !p.grupo || !p.copia) return null;\n  return { grupo: String(p.grupo), copia: p.constancia ? String(citado) : String(p.copia), pubPais: p.constancia ? String(p.pubPais || p.publicacion || \u0027\u0027) : String(citado) };\n}\nfunction regresoJK(pareja, jidGrupo, nombre){\n  if (!pareja) return null;\n  const alPais = \u0027Enviado al cliente BS NUEVO\u0027, alDetal = \u0027Enviado al cliente \u0027 + nombre, enPais = jidGrupo !== TRANSFERIR_JK;\n  return { aqui: enPais ? alPais : alDetal,\n           otro: enPais ? { number: TRANSFERIR_JK, citar: pareja.copia, texto: alDetal } : { number: pareja.grupo, citar: pareja.pubPais, texto: alPais } };\n}\n// ---------- el capture que llego sin citar ----------\nconst AVISO_SIN_CITAR_JK = \u0027⚠️ Este capture parece de una transferencia del DETAL. Reenvíalo citando los datos, o cita los datos con un punto (.)\u0027;\nconst sinAcentosJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase();\n// Las cuentas del detal que siguen sin pagar en ESE grupo (filas de transacciones_detal_por_whatsapp, ultimas 48 h).\nfunction pendientesAhiJK(filas, jidGrupo, nombreGrupo, ahora){\n  return (filas || []).filter(r =\u003e {\n    if (!r || !r.id || r.error || r.estado !== \u0027en_proceso\u0027 || ahora - (Date.parse(r.publicado_en || r.creado) || 0) \u003e 48 * 3600000) return false;\n    let cs = r.cuentas; if (typeof cs === \u0027string\u0027) try { cs = JSON.parse(cs); } catch(e){ cs = []; }\n    const c = (Array.isArray(cs) ? cs : [])[0] || {};\n    return c.grupo ? c.grupo === jidGrupo : (!!c.grupoPais \u0026\u0026 sinAcentosJK(nombreGrupo).split(/[^a-z]+/).includes(sinAcentosJK(c.grupoPais)));\n  });\n}\r\n// Citando el capture que se acaba de mandar: \"Enviado al cliente ...\". Si el capture no salio, se dice.\r\nconst p = $(\u0027Revisar Pedido\u0027).first().json, id = idMensajeJK($input.first().json);\r\nreturn [{ json: id ? { number: p.regreso.otro.number, text: p.regreso.otro.texto, quoted: { key: { id } } }\r\n  : { number: p.regreso.otro.number, text: p.regreso.otro.texto + \u0027\\n(no pude poner aquí el capture)\u0027, quoted: { key: { id: p.regreso.otro.citar } } } }];"
+                                     },
+                      "id":  "d0300000-0015-4a00-9c00-pormayor0015",
+                      "name":  "Armar Confirmacion del Otro",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2620,
+                                       -500
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d0300000-0016-4a00-9c00-pormayor0016",
+                      "name":  "Confirmar en el Otro Grupo",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2860,
+                                       -500
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  1000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "set",
+                                         "key":  "={{ \u0027fotoEntregada:\u0027 + $(\u0027Revisar Pedido\u0027).first().json.idFoto }}",
+                                         "value":  "1",
+                                         "keyType":  "string",
+                                         "expire":  true,
+                                         "ttl":  3600
+                                     },
+                      "id":  "d0300000-0017-4a00-9c00-pormayor0017",
+                      "name":  "Redis Anotar Foto Entregada",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1660,
+                                       -340
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// En el grupo donde se paga y, si salio por el grupo de un pais, tambien en la copia de transferir.\nreturn [].concat(...$input.all().map((it, i) =\u003e [it.json.cuerpo, it.json.cuerpoCopia].filter(Boolean).map(cuerpo =\u003e ({ json: { cuerpo }, pairedItem: { item: i } }))));"
+                                     },
+                      "id":  "d0300000-0018-4a00-9c00-pormayor0018",
+                      "name":  "Avisos de la Borrada",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       500,
+                                       -3700
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Solo en los grupos de pais (en transferir no se pregunta nada).\nconst b = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\nreturn b.grupoPais ? [{ json: b }] : [];"
+                                     },
+                      "id":  "d0300000-0021-4a00-9c00-pormayor0021",
+                      "name":  "¿Foto en Grupo de País?",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       300,
+                                       -3900
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "amount":  120,
+                                         "unit":  "seconds"
+                                     },
+                      "id":  "d0300000-0022-4a00-9c00-pormayor0022",
+                      "name":  "Esperar 2 min el Punto",
+                      "type":  "n8n-nodes-base.wait",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       540,
+                                       -3900
+                                   ],
+                      "webhookId":  "d0300000-0022-4a00-9c00-pormayor0022"
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "key":  "={{ \u0027fotoEntregada:\u0027 + $(\u0027Cuando lo Llama el Bot\u0027).first().json.idFoto }}",
+                                         "propertyName":  "yaFoto",
+                                         "keyType":  "string",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d0300000-0023-4a00-9c00-pormayor0023",
+                      "name":  "Redis Leer Foto Entregada",
+                      "type":  "n8n-nodes-base.redis",
+                      "typeVersion":  1,
+                      "position":  [
+                                       780,
+                                       -3900
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "redis":  {
+                                                        "id":  "SKkvpS5A65SOcmJs",
+                                                        "name":  "Redis memoria para Cambios JK"
+                                                    }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "resource":  "row",
+                                         "operation":  "getAll",
+                                         "tableId":  "transacciones_detal_por_whatsapp",
+                                         "returnAll":  false,
+                                         "limit":  200,
+                                         "filterType":  "string",
+                                         "filterString":  "={{ \u0027estado=eq.en_proceso\u0026publicado_en=gte.\u0027 + new Date(Date.now() - 48 * 3600000).toISOString() + \u0027\u0026order=publicado_en.desc\u0027 }}"
+                                     },
+                      "id":  "d0300000-0024-4a00-9c00-pormayor0024",
+                      "name":  "Leer Pendientes del Detal",
+                      "type":  "n8n-nodes-base.supabase",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1020,
+                                       -3900
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "supabaseApi":  {
+                                                              "id":  "JCvvp9JkZ15OpA9E",
+                                                              "name":  "Supabase Cambios JK"
+                                                          }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== TRANSFERENCIAS DEL DETAL QUE SALEN POR UN GRUPO DEL MAYOR (30/12, Kelvin) =====\n// UNICO sitio: detal_por_mayor_jk.js. Lo copian build_operacion_publicar, build_liberar_noche y build_operadoras.\n// El dinero sale SOLO en el grupo del pais. En transferir queda una copia de constancia. Los dos mensajes se enlazan en Redis:\n//   grupoMsg:\u003cmensaje del pais\u003e  -\u003e { ..., grupo, pais, copia: \u003cid de la copia\u003e }\n//   grupoMsg:\u003ccopia\u003e             -\u003e lo mismo, con constancia: true y publicacion: \u003cmensaje del pais\u003e\nconst TRANSFERIR_JK = \u0027593961230380-1601657528@g.us\u0027;\nconst BANDERA_PAIS_JK = { colombia: \u0027🇨🇴\u0027, peru: \u0027🇵🇪\u0027, chile: \u0027🇨🇱\u0027, argentina: \u0027🇦🇷\u0027, brasil: \u0027🇧🇷\u0027, mexico: \u0027🇲🇽\u0027, panama: \u0027🇵🇦\u0027, paraguay: \u0027🇵🇾\u0027, cuba: \u0027🇨🇺\u0027, zelle: \u0027🇺🇸\u0027 };\nconst banderaPaisJK = p =\u003e BANDERA_PAIS_JK[String(p || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase().trim()] || \u0027🌎\u0027;\n// Debajo del nombre, en la foto del deposito: un renglon por cada pais (o caja) que sale por el mayor.\nconst salePorMayorJK = paises =\u003e (paises || []).filter((p, i, a) =\u003e p \u0026\u0026 a.indexOf(p) === i).map(p =\u003e \u0027\\n\u0027 + banderaPaisJK(p) + \u0027 \u0027 + p + \u0027 · sale por el Mayor\u0027).join(\u0027\u0027);\nconst TITULO_PAIS_JK = \u0027🟡 BS NUEVO · DETAL (NO ANOTAR EN MAYOR)\u0027;\nconst tituloCopiaJK = pais =\u003e \u0027🟡 SALE POR MAYOR\u0027 + (pais ? \u0027 · \u0027 + String(pais).toUpperCase() : \u0027\u0027) + \u0027 (no transferir aquí)\u0027;\n// \"NOMBRE / (vacio) / datos\" (textoPais de detal_paises.js) -\u003e el mensaje del grupo del pais.\nfunction textoGrupoPaisJK(textoPais, nombre){\n  const t = String(textoPais || \u0027\u0027), i = t.indexOf(\u0027\\n\\n\u0027);\n  return TITULO_PAIS_JK + \u0027\\nCliente: \u0027 + String(nombre || \u0027Cliente\u0027).trim() + \u0027\\n\\n\u0027 + (i === -1 ? t : t.slice(i + 2));\n}\n// La copia de transferir: el mensaje de siempre del detal, con el letrero arriba.\nconst textoCopiaJK = (textoDetal, pais) =\u003e tituloCopiaJK(pais) + \u0027\\n\u0027 + String(textoDetal || \u0027\u0027);\nconst textoSinConfirmarJK = (texto, pais) =\u003e \u0027⚠️ No pude confirmar que esta cuenta salió en el grupo \u0027 + (String(pais || \u0027\u0027).toUpperCase() || \u0027del país\u0027) + \u0027. Miren ahí antes de transferir:\\n\u0027 + texto;\nconst idMensajeJK = j =\u003e (!j || j.error) ? \u0027\u0027 : String((j.key \u0026\u0026 j.key.id) || (j.data \u0026\u0026 j.data.key \u0026\u0026 j.data.key.id) || \u0027\u0027);\n// Lo que se anota en Redis para enlazar los dos mensajes. base: { jid, nombre, idCuenta, idCaptura, publicacion? }\nfunction vinculosJK(idPais, idCopia, base, grupo, pais){\n  const v = Object.assign({}, base, { grupo, pais, copia: idCopia });\n  return [{ clave: \u0027grupoMsg:\u0027 + idPais, valor: JSON.stringify(v) },\n          { clave: \u0027grupoMsg:\u0027 + idCopia, valor: JSON.stringify(Object.assign({}, v, { publicacion: base.publicacion || idPais, pubPais: idPais, constancia: true })) }];\n}\n// armadas: [{ idPais, base, grupo, pais }] y lo que contesto WhatsApp al mandar cada copia (en el mismo orden).\nconst enlazarJK = (armadas, respuestas) =\u003e [].concat(...(armadas || []).map((a, i) =\u003e { const id = idMensajeJK((respuestas || [])[i]); return a \u0026\u0026 a.idPais \u0026\u0026 id ? vinculosJK(a.idPais, id, a.base, a.grupo, a.pais) : []; }));\n// ---------- cuando vuelve el capture ----------\n// p: lo anotado en grupoMsg:\u003cmensaje citado\u003e. Devuelve null si esa cuenta no salio por el grupo de un pais.\n// aqui: el grupo donde respondieron; otro: el otro mensaje de datos de la MISMA transferencia (ahi se manda el capture citandolo).\nfunction parejaJK(p, citado){\n  if (p \u0026\u0026 p.pareja) return p.pareja;          // citaron el aviso de \"no cuadra\": trae la pareja anotada\n  if (!p || !p.grupo || !p.copia) return null;\n  return { grupo: String(p.grupo), copia: p.constancia ? String(citado) : String(p.copia), pubPais: p.constancia ? String(p.pubPais || p.publicacion || \u0027\u0027) : String(citado) };\n}\nfunction regresoJK(pareja, jidGrupo, nombre){\n  if (!pareja) return null;\n  const alPais = \u0027Enviado al cliente BS NUEVO\u0027, alDetal = \u0027Enviado al cliente \u0027 + nombre, enPais = jidGrupo !== TRANSFERIR_JK;\n  return { aqui: enPais ? alPais : alDetal,\n           otro: enPais ? { number: TRANSFERIR_JK, citar: pareja.copia, texto: alDetal } : { number: pareja.grupo, citar: pareja.pubPais, texto: alPais } };\n}\n// ---------- el capture que llego sin citar ----------\nconst AVISO_SIN_CITAR_JK = \u0027⚠️ Este capture parece de una transferencia del DETAL. Reenvíalo citando los datos, o cita los datos con un punto (.)\u0027;\nconst sinAcentosJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase();\n// Las cuentas del detal que siguen sin pagar en ESE grupo (filas de transacciones_detal_por_whatsapp, ultimas 48 h).\nfunction pendientesAhiJK(filas, jidGrupo, nombreGrupo, ahora){\n  return (filas || []).filter(r =\u003e {\n    if (!r || !r.id || r.error || r.estado !== \u0027en_proceso\u0027 || ahora - (Date.parse(r.publicado_en || r.creado) || 0) \u003e 48 * 3600000) return false;\n    let cs = r.cuentas; if (typeof cs === \u0027string\u0027) try { cs = JSON.parse(cs); } catch(e){ cs = []; }\n    const c = (Array.isArray(cs) ? cs : [])[0] || {};\n    return c.grupo ? c.grupo === jidGrupo : (!!c.grupoPais \u0026\u0026 sinAcentosJK(nombreGrupo).split(/[^a-z]+/).includes(sinAcentosJK(c.grupoPais)));\n  });\n}\r\n// Por aqui tambien pasan los captures del Mayor: si no hay nada del detal sin pagar en este grupo, o la foto ya se entrego, se acaba.\r\nconst b = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {};\r\nlet ya = \u0027\u0027; try { ya = $(\u0027Redis Leer Foto Entregada\u0027).first().json.yaFoto || \u0027\u0027; } catch(e){}\r\nconst pend = ya ? [] : pendientesAhiJK($input.all().map(i =\u003e i.json), b.jidGrupo, b.grupoNombre, Date.now());\r\nreturn pend.length ? [{ json: { idFoto: b.idFoto, pend } }] : [];"
+                                     },
+                      "id":  "d0300000-0025-4a00-9c00-pormayor0025",
+                      "name":  "¿Hay del Detal Ahí?",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1260,
+                                       -3900
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "url":  "http://evolution-api:8080/chat/getBase64FromMediaMessage/BOT%20JK%20Kelvin",
+                                         "options":  {
+
+                                                     },
+                                         "specifyBody":  "json",
+                                         "method":  "POST",
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "value":  "application/json",
+                                                                                         "name":  "Content-Type"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "sendHeaders":  true,
+                                         "jsonBody":  "={ \"message\": { \"key\": { \"id\": \"{{ $json.idFoto }}\" } }, \"convertToMp4\": false }",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "authentication":  "genericCredentialType"
+                                     },
+                      "id":  "d0300000-0026-4a00-9c00-pormayor0026",
+                      "name":  "Bajar Capture sin Citar",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       1500,
+                                       -3900
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  3,
+                      "waitBetweenTries":  1500,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "httpHeaderAuth":  {
+                                                                 "id":  "70cMtifwmTdIqY1l",
+                                                                 "name":  "Evolution apikey Kelvin 0380"
+                                                             }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// Convierte el base64 de la imagen (de Evolution) en binario para GPT-4o vision.\r\nconst b64 = $json.base64;\r\nif(!b64) return [{ json: { sinImagen: true } }];\r\nreturn [{ json: { mimetype: $json.mimetype || \u0027image/jpeg\u0027 }, binary: { data: { data: b64, mimeType: $json.mimetype || \u0027image/jpeg\u0027, fileName: \u0027img.jpg\u0027 } } }];"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1740,
+                                       -3900
+                                   ],
+                      "id":  "d0300000-0027-4a00-9c00-pormayor0027",
+                      "name":  "Capture sin Citar a Binario",
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "text":  "Esta imagen es el comprobante de una transferencia que hizo una casa de cambio HACIA un beneficiario (transferencia bancaria, pago movil, Zelle, Binance, Nequi, etc.). Lee SOLO los datos del DESTINO (quien RECIBE el dinero), nunca los de quien envia. Responde SOLO JSON valido, sin texto extra: {\"es_comprobante\": true|false, \"cuenta_destino\": \"numero de cuenta o telefono del destino tal como aparece (con asteriscos si esta oculto)\", \"cedula_destino\": \"\", \"titular_destino\": \"nombre de quien recibe\", \"banco_destino\": \"\", \"correo_destino\": \"\", \"billetera_destino\": \"\", \"monto\": \"\", \"moneda\": \"\", \"referencia\": \"\"}. Si un dato no aparece, dejalo vacio. No inventes nada. es_comprobante = false si no es un comprobante de pago (por ejemplo, una foto de dinero en efectivo o de una persona).",
+                                         "inputType":  "base64",
+                                         "modelId":  {
+                                                         "mode":  "list",
+                                                         "__rl":  true,
+                                                         "cachedResultName":  "gpt-4o",
+                                                         "value":  "gpt-4o"
+                                                     },
+                                         "resource":  "image",
+                                         "options":  {
+
+                                                     },
+                                         "operation":  "analyze",
+                                         "binaryPropertyName":  "data"
+                                     },
+                      "id":  "d0300000-0028-4a00-9c00-pormayor0028",
+                      "name":  "Leer Capture sin Citar",
+                      "type":  "@n8n/n8n-nodes-langchain.openAi",
+                      "typeVersion":  1.8,
+                      "position":  [
+                                       1980,
+                                       -3900
+                                   ],
+                      "onError":  "continueRegularOutput",
+                      "retryOnFail":  true,
+                      "maxTries":  2,
+                      "waitBetweenTries":  2000,
+                      "alwaysOutputData":  true,
+                      "credentials":  {
+                                          "openAiApi":  {
+                                                            "id":  "44lRGIyEnSk1lMc5",
+                                                            "name":  "cambios jk para n8n"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "// ===== TRANSFERENCIAS DEL DETAL QUE SALEN POR UN GRUPO DEL MAYOR (30/12, Kelvin) =====\n// UNICO sitio: detal_por_mayor_jk.js. Lo copian build_operacion_publicar, build_liberar_noche y build_operadoras.\n// El dinero sale SOLO en el grupo del pais. En transferir queda una copia de constancia. Los dos mensajes se enlazan en Redis:\n//   grupoMsg:\u003cmensaje del pais\u003e  -\u003e { ..., grupo, pais, copia: \u003cid de la copia\u003e }\n//   grupoMsg:\u003ccopia\u003e             -\u003e lo mismo, con constancia: true y publicacion: \u003cmensaje del pais\u003e\nconst TRANSFERIR_JK = \u0027593961230380-1601657528@g.us\u0027;\nconst BANDERA_PAIS_JK = { colombia: \u0027🇨🇴\u0027, peru: \u0027🇵🇪\u0027, chile: \u0027🇨🇱\u0027, argentina: \u0027🇦🇷\u0027, brasil: \u0027🇧🇷\u0027, mexico: \u0027🇲🇽\u0027, panama: \u0027🇵🇦\u0027, paraguay: \u0027🇵🇾\u0027, cuba: \u0027🇨🇺\u0027, zelle: \u0027🇺🇸\u0027 };\nconst banderaPaisJK = p =\u003e BANDERA_PAIS_JK[String(p || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase().trim()] || \u0027🌎\u0027;\n// Debajo del nombre, en la foto del deposito: un renglon por cada pais (o caja) que sale por el mayor.\nconst salePorMayorJK = paises =\u003e (paises || []).filter((p, i, a) =\u003e p \u0026\u0026 a.indexOf(p) === i).map(p =\u003e \u0027\\n\u0027 + banderaPaisJK(p) + \u0027 \u0027 + p + \u0027 · sale por el Mayor\u0027).join(\u0027\u0027);\nconst TITULO_PAIS_JK = \u0027🟡 BS NUEVO · DETAL (NO ANOTAR EN MAYOR)\u0027;\nconst tituloCopiaJK = pais =\u003e \u0027🟡 SALE POR MAYOR\u0027 + (pais ? \u0027 · \u0027 + String(pais).toUpperCase() : \u0027\u0027) + \u0027 (no transferir aquí)\u0027;\n// \"NOMBRE / (vacio) / datos\" (textoPais de detal_paises.js) -\u003e el mensaje del grupo del pais.\nfunction textoGrupoPaisJK(textoPais, nombre){\n  const t = String(textoPais || \u0027\u0027), i = t.indexOf(\u0027\\n\\n\u0027);\n  return TITULO_PAIS_JK + \u0027\\nCliente: \u0027 + String(nombre || \u0027Cliente\u0027).trim() + \u0027\\n\\n\u0027 + (i === -1 ? t : t.slice(i + 2));\n}\n// La copia de transferir: el mensaje de siempre del detal, con el letrero arriba.\nconst textoCopiaJK = (textoDetal, pais) =\u003e tituloCopiaJK(pais) + \u0027\\n\u0027 + String(textoDetal || \u0027\u0027);\nconst textoSinConfirmarJK = (texto, pais) =\u003e \u0027⚠️ No pude confirmar que esta cuenta salió en el grupo \u0027 + (String(pais || \u0027\u0027).toUpperCase() || \u0027del país\u0027) + \u0027. Miren ahí antes de transferir:\\n\u0027 + texto;\nconst idMensajeJK = j =\u003e (!j || j.error) ? \u0027\u0027 : String((j.key \u0026\u0026 j.key.id) || (j.data \u0026\u0026 j.data.key \u0026\u0026 j.data.key.id) || \u0027\u0027);\n// Lo que se anota en Redis para enlazar los dos mensajes. base: { jid, nombre, idCuenta, idCaptura, publicacion? }\nfunction vinculosJK(idPais, idCopia, base, grupo, pais){\n  const v = Object.assign({}, base, { grupo, pais, copia: idCopia });\n  return [{ clave: \u0027grupoMsg:\u0027 + idPais, valor: JSON.stringify(v) },\n          { clave: \u0027grupoMsg:\u0027 + idCopia, valor: JSON.stringify(Object.assign({}, v, { publicacion: base.publicacion || idPais, pubPais: idPais, constancia: true })) }];\n}\n// armadas: [{ idPais, base, grupo, pais }] y lo que contesto WhatsApp al mandar cada copia (en el mismo orden).\nconst enlazarJK = (armadas, respuestas) =\u003e [].concat(...(armadas || []).map((a, i) =\u003e { const id = idMensajeJK((respuestas || [])[i]); return a \u0026\u0026 a.idPais \u0026\u0026 id ? vinculosJK(a.idPais, id, a.base, a.grupo, a.pais) : []; }));\n// ---------- cuando vuelve el capture ----------\n// p: lo anotado en grupoMsg:\u003cmensaje citado\u003e. Devuelve null si esa cuenta no salio por el grupo de un pais.\n// aqui: el grupo donde respondieron; otro: el otro mensaje de datos de la MISMA transferencia (ahi se manda el capture citandolo).\nfunction parejaJK(p, citado){\n  if (p \u0026\u0026 p.pareja) return p.pareja;          // citaron el aviso de \"no cuadra\": trae la pareja anotada\n  if (!p || !p.grupo || !p.copia) return null;\n  return { grupo: String(p.grupo), copia: p.constancia ? String(citado) : String(p.copia), pubPais: p.constancia ? String(p.pubPais || p.publicacion || \u0027\u0027) : String(citado) };\n}\nfunction regresoJK(pareja, jidGrupo, nombre){\n  if (!pareja) return null;\n  const alPais = \u0027Enviado al cliente BS NUEVO\u0027, alDetal = \u0027Enviado al cliente \u0027 + nombre, enPais = jidGrupo !== TRANSFERIR_JK;\n  return { aqui: enPais ? alPais : alDetal,\n           otro: enPais ? { number: TRANSFERIR_JK, citar: pareja.copia, texto: alDetal } : { number: pareja.grupo, citar: pareja.pubPais, texto: alPais } };\n}\n// ---------- el capture que llego sin citar ----------\nconst AVISO_SIN_CITAR_JK = \u0027⚠️ Este capture parece de una transferencia del DETAL. Reenvíalo citando los datos, o cita los datos con un punto (.)\u0027;\nconst sinAcentosJK = s =\u003e String(s || \u0027\u0027).normalize(\u0027NFD\u0027).replace(/[\\u0300-\\u036f]/g, \u0027\u0027).toLowerCase();\n// Las cuentas del detal que siguen sin pagar en ESE grupo (filas de transacciones_detal_por_whatsapp, ultimas 48 h).\nfunction pendientesAhiJK(filas, jidGrupo, nombreGrupo, ahora){\n  return (filas || []).filter(r =\u003e {\n    if (!r || !r.id || r.error || r.estado !== \u0027en_proceso\u0027 || ahora - (Date.parse(r.publicado_en || r.creado) || 0) \u003e 48 * 3600000) return false;\n    let cs = r.cuentas; if (typeof cs === \u0027string\u0027) try { cs = JSON.parse(cs); } catch(e){ cs = []; }\n    const c = (Array.isArray(cs) ? cs : [])[0] || {};\n    return c.grupo ? c.grupo === jidGrupo : (!!c.grupoPais \u0026\u0026 sinAcentosJK(nombreGrupo).split(/[^a-z]+/).includes(sinAcentosJK(c.grupoPais)));\n  });\n}\nlet leido = {};\ntry {\n  const r = $(\u0027Leer Capture sin Citar\u0027).first().json || {};\n  const t = String(r.content || r.text || \u0027\u0027).replace(/```json/gi, \u0027\u0027).replace(/```/g, \u0027\u0027).trim();\n  const a = t.indexOf(\u0027{\u0027), z = t.lastIndexOf(\u0027}\u0027);\n  if (a !== -1 \u0026\u0026 z \u003e a) leido = JSON.parse(t.slice(a, z + 1)) || {};\n} catch(e){ leido = {}; }\nif (!leido || typeof leido !== \u0027object\u0027) leido = {};\n\nconst listaDe = v =\u003e { if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch(e){ return []; } };\r\nconst cuentaDe = r =\u003e (r ? (listaDe(r.cuentas)[0] || {}) : {});\r\n\r\n// ---------- comparar ----------\r\nconst COMUNES = new Set([\u0027banco\u0027, \u0027bank\u0027, \u0027cuenta\u0027, \u0027cta\u0027, \u0027ahorro\u0027, \u0027ahorros\u0027, \u0027corriente\u0027, \u0027cedula\u0027, \u0027titular\u0027, \u0027nombre\u0027, \u0027pago\u0027,\r\n  \u0027movil\u0027, \u0027telefono\u0027, \u0027numero\u0027, \u0027nro\u0027, \u0027monto\u0027, \u0027usd\u0027, \u0027dolares\u0027, \u0027dolar\u0027, \u0027bolivares\u0027, \u0027pesos\u0027, \u0027soles\u0027, \u0027transferencia\u0027, \u0027cliente\u0027,\r\n  \u0027venezuela\u0027, \u0027venezolano\u0027, \u0027colombia\u0027, \u0027ecuador\u0027, \u0027peru\u0027, \u0027panama\u0027, \u0027chile\u0027, \u0027mexico\u0027, \u0027zelle\u0027, \u0027binance\u0027, \u0027nequi\u0027, \u0027daviplata\u0027,\r\n  \u0027bancolombia\u0027, \u0027davivienda\u0027, \u0027pichincha\u0027, \u0027guayaquil\u0027, \u0027produbanco\u0027, \u0027pacifico\u0027, \u0027bolivariano\u0027, \u0027internacional\u0027, \u0027austro\u0027, \u0027machala\u0027,\r\n  \u0027banesco\u0027, \u0027mercantil\u0027, \u0027provincial\u0027, \u0027bdv\u0027, \u0027bicentenario\u0027, \u0027bancamiga\u0027, \u0027bnc\u0027, \u0027exterior\u0027, \u0027tesoro\u0027, \u0027sofitasa\u0027, \u0027plaza\u0027,\r\n  \u0027activo\u0027, \u0027banplus\u0027, \u0027caroni\u0027, \u0027banfanb\u0027, \u0027venezolana\u0027, \u0027interbank\u0027, \u0027bcp\u0027, \u0027scotiabank\u0027, \u0027yape\u0027, \u0027plin\u0027, \u0027nacional\u0027, \u0027credito\u0027,\r\n  \u0027universal\u0027, \u0027digital\u0027, \u0027coop\u0027, \u0027cooperativa\u0027, \u0027mutualista\u0027, \u0027jep\u0027, \u0027jardin\u0027, \u0027azuayo\u0027, \u0027julio\u0027, \u0027del\u0027, \u0027los\u0027, \u0027las\u0027, \u0027para\u0027,\r\n  \u0027con\u0027, \u0027por\u0027, \u0027que\u0027, \u0027una\u0027, \u0027uno\u0027, \u0027mas\u0027, \u0027favor\u0027, \u0027porfa\u0027, \u0027gracias\u0027, \u0027hola\u0027, \u0027buenas\u0027, \u0027enviar\u0027, \u0027envio\u0027, \u0027recibe\u0027]);\r\nconst norm = x =\u003e String(x || \u0027\u0027).toLowerCase().normalize(\u0027NFD\u0027).replace(/[̀-ͯ]/g, \u0027\u0027);\r\nconst palabras = x =\u003e norm(x).replace(/[^a-z]+/g, \u0027 \u0027).split(\u0027 \u0027).filter(w =\u003e w.length \u003e= 3 \u0026\u0026 !COMUNES.has(w));\r\nconst sinMontos = x =\u003e String(x || \u0027\u0027)\r\n  .replace(/\\$[ \\t]*[0-9]+(?:[.,][0-9]{1,2})?/g, \u0027 \u0027)\r\n  .replace(/[0-9]+(?:[.,][0-9]{1,2})?[ \\t]*(?:\\$|usd|dolares|dolar|bs\\b|ves\\b|cop\\b|pen\\b)/gi, \u0027 \u0027);\r\nconst juntar = x =\u003e String(x || \u0027\u0027).replace(/([0-9])[ .\\-](?=[0-9])/g, \u0027$1\u0027);\r\nconst numerosCliente = t =\u003e {\r\n  const limpio = sinMontos(t);\r\n  const crudos = limpio.match(/[0-9]{6,}/g) || [];\r\n  const unidos = juntar(limpio).match(/[0-9]{6,}/g) || [];\r\n  return [...new Set(crudos.concat(unidos))];\r\n};                                                                            // cuenta, telefono, cedula\r\nconst gruposComprobante = t =\u003e (juntar(t).match(/[0-9]{4,}/g) || []);         // lo que se ve (puede venir con ****)\r\nfunction coinciden(visto, delCliente){\r\n  const k = Math.min(6, visto.length, delCliente.length);\r\n  return k \u003e= 4 \u0026\u0026 visto.slice(-k) === delCliente.slice(-k);\r\n}\r\n// \u0027si\u0027 = coincide, \u0027no\u0027 = se contradice, \u0027nose\u0027 = no hay como comparar\r\nfunction evaluar(fila){\r\n  const texto = String(cuentaDe(fila).texto || \u0027\u0027);\r\n  const nums = numerosCliente(texto);\r\n  const grupos = gruposComprobante(leido.cuenta_destino).concat(gruposComprobante(leido.cedula_destino));\r\n  const numeros = (grupos.length \u0026\u0026 nums.length) ? (grupos.some(g =\u003e nums.some(n =\u003e coinciden(g, n))) ? \u0027si\u0027 : \u0027no\u0027) : \u0027nose\u0027;\r\n  const correoVisto = (norm(leido.correo_destino).match(/[^\\s@]+@[^\\s@]+\\.[a-z]{2,}/) || [])[0];\r\n  const correos = norm(texto).match(/[^\\s@]+@[^\\s@]+\\.[a-z]{2,}/g) || [];\r\n  const correo = (correoVisto \u0026\u0026 correos.length) ? (correos.indexOf(correoVisto) !== -1 ? \u0027si\u0027 : \u0027no\u0027) : \u0027nose\u0027;\r\n  const bill = String(leido.billetera_destino || \u0027\u0027).replace(/\\s+/g, \u0027\u0027).toLowerCase();\r\n  const tokens = (texto.match(/[A-Za-z0-9]{20,}/g) || []).map(x =\u003e x.toLowerCase());\r\n  const billetera = (bill.length \u003e= 20 \u0026\u0026 tokens.length) ? (tokens.some(x =\u003e x.slice(-6) === bill.slice(-6)) ? \u0027si\u0027 : \u0027no\u0027) : \u0027nose\u0027;\r\n  const pv = palabras(leido.titular_destino), pc = palabras(texto);\r\n  const nombre = (pv.length \u0026\u0026 pc.length) ? (pv.some(w =\u003e pc.indexOf(w) !== -1) ? \u0027si\u0027 : \u0027no\u0027) : \u0027nose\u0027;\r\n  const datos = [numeros, correo, billetera];\r\n  // Los numeros, el correo o la billetera mandan; el nombre solo decide si no hay ninguno que comparar.\r\n  const resultado = datos.indexOf(\u0027si\u0027) !== -1 ? \u0027si\u0027 : (datos.indexOf(\u0027no\u0027) !== -1 ? \u0027no\u0027 : nombre);\r\n  return { resultado, numeros, correo, billetera, nombre };\r\n}\r\n\r\n\r\n// Solo si algun dato del capture coincide con una cuenta del detal pendiente se pide que lo citen. NO se entrega nada: no se adivina.\r\nconst b = $(\u0027Cuando lo Llama el Bot\u0027).first().json || {}, pend = $(\u0027¿Hay del Detal Ahí?\u0027).first().json.pend || [];\r\nif (leido.es_comprobante === false || !Object.keys(leido).length || !pend.some(r =\u003e evaluar(r).resultado === \u0027si\u0027)) return [];\r\nreturn [{ json: { number: b.jidGrupo, text: AVISO_SIN_CITAR_JK, quoted: { key: { id: b.idFoto } } } }];"
+                                     },
+                      "id":  "d0300000-0029-4a00-9c00-pormayor0029",
+                      "name":  "¿Es de una del Detal?",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       2220,
+                                       -3900
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify($json) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d0300000-0030-4a00-9c00-pormayor0030",
+                      "name":  "Pedir que lo Citen",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4,
+                      "position":  [
+                                       2460,
+                                       -3900
                                    ],
                       "onError":  "continueRegularOutput",
                       "retryOnFail":  true,
@@ -3487,6 +3940,16 @@
                                                                     [
                                                                         {
                                                                             "node":  "Marcar Enviada en Supabase",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        },
+                                                                        {
+                                                                            "node":  "Redis Anotar Foto Entregada",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        },
+                                                                        {
+                                                                            "node":  "Preparar Regreso",
                                                                             "type":  "main",
                                                                             "index":  0
                                                                         }
@@ -4153,7 +4616,7 @@
                                                       "main":  [
                                                                    [
                                                                        {
-                                                                           "node":  "Avisar Cuenta Borrada",
+                                                                           "node":  "Avisos de la Borrada",
                                                                            "type":  "main",
                                                                            "index":  0
                                                                        }
@@ -4247,7 +4710,190 @@
                                                                       }
                                                                   ]
                                                               ]
-                                                 }
+                                                 },
+                        "Preparar Regreso":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Mandar Capture al Otro Grupo",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Mandar Capture al Otro Grupo":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "node":  "¿Falló la Cita del Otro?",
+                                                                                  "type":  "main",
+                                                                                  "index":  0
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
+                        "¿Falló la Cita del Otro?":  {
+                                                         "main":  [
+                                                                      [
+                                                                          {
+                                                                              "node":  "Mandar Capture sin Cita",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ],
+                                                                      [
+                                                                          {
+                                                                              "node":  "Armar Confirmacion del Otro",
+                                                                              "type":  "main",
+                                                                              "index":  0
+                                                                          }
+                                                                      ]
+                                                                  ]
+                                                     },
+                        "Mandar Capture sin Cita":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Armar Confirmacion del Otro",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Armar Confirmacion del Otro":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "node":  "Confirmar en el Otro Grupo",
+                                                                                 "type":  "main",
+                                                                                 "index":  0
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
+                        "Avisos de la Borrada":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Avisar Cuenta Borrada",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Redis Guardar Ultima Foto":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "¿Foto en Grupo de País?",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "¿Foto en Grupo de País?":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Esperar 2 min el Punto",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Esperar 2 min el Punto":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Redis Leer Foto Entregada",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Redis Leer Foto Entregada":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Leer Pendientes del Detal",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Leer Pendientes del Detal":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "¿Hay del Detal Ahí?",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "¿Hay del Detal Ahí?":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Bajar Capture sin Citar",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Bajar Capture sin Citar":  {
+                                                        "main":  [
+                                                                     [
+                                                                         {
+                                                                             "node":  "Capture sin Citar a Binario",
+                                                                             "type":  "main",
+                                                                             "index":  0
+                                                                         }
+                                                                     ]
+                                                                 ]
+                                                    },
+                        "Capture sin Citar a Binario":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "node":  "Leer Capture sin Citar",
+                                                                                 "type":  "main",
+                                                                                 "index":  0
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
+                        "Leer Capture sin Citar":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "¿Es de una del Detal?",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "¿Es de una del Detal?":  {
+                                                      "main":  [
+                                                                   [
+                                                                       {
+                                                                           "node":  "Pedir que lo Citen",
+                                                                           "type":  "main",
+                                                                           "index":  0
+                                                                       }
+                                                                   ]
+                                                               ]
+                                                  }
                     },
     "settings":  {
                      "executionOrder":  "v1",

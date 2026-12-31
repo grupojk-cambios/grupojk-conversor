@@ -18,6 +18,7 @@ $nodes = @(
 Atiende las acciones del grupo de TRANSFERIR y de los grupos de país cuando lo llama el bot principal:
 - **entregar**: entrega el comprobante citado al cliente (revisa si ya se entregó, valida con IA si cuadra el monto/cuenta y manda confirmación + sticker).
 - **recordarFoto**: guarda en Redis la última foto suelta de la operadora por si luego cita con un punto. Si cita con un punto y no hay foto, avisa en el grupo.
+- **sale por el mayor (30/12)**: si la cuenta salió por el grupo de un país, el capture vuelve también a TRANSFERIR citando la copia de constancia, y se confirma en los dos. Si llega un capture sin citar y coincide con una cuenta del detal pendiente ahí, a los 2 minutos pide que lo citen (nunca adivina).
 - **depósito (28/12)**: la operadora reacciona a la FOTO de un depósito. Cualquier emoji = sí cayó: ✅ en el comprobante del cliente. Solo la X = no cayó: ❌ y un mensaje para que lo verifique. Espera 20 segundos por si corrige el emoji.
 - **cuentaVentas (28/12)**: Carolina (o Kelvin en ese chat) le pone un emoji a la cuenta que le pasó el bot. Cualquier emoji = esa cuenta sale a VENTAS MAYOR, una vez; la X = esa cuenta no sirve: el bot pasa a la que sigue en la hoja (también para los clientes del mayor), se la manda a Carolina y avisa. Espera 20 segundos por si corrige. (29/12) Si escribe **usemos la de ayer** (o un banco o titular), pone esa sin esperar, y mañana sigue el orden sin saltarse ninguna. Un día CERRADO no sale ni se cambia ninguna, y se lo dice, salvo la que Kelvin puso ese día con "hoy pasa la...".
 - **verificar**: la operadora citó una cuenta para "verificar/corregir datos"; marca la operación y le pide los datos corregidos al cliente.
@@ -417,7 +418,8 @@ Se mantiene inactivo hasta que Kelvin lo publique manualmente en n8n.
   [ordered]@{
     parameters = [ordered]@{
       operation = 'get'
-      key = '={{ $(''Cuando lo Llama el Bot'').first().json.claveEntregado }}'
+      # La marca es de la publicacion ORIGINAL: vale igual si citan la copia de transferir o los datos corregidos (30/12)
+      key = '={{ "entregado:" + ((JSON.parse($json.pedido || "{}") || {}).publicacion || $(''Cuando lo Llama el Bot'').first().json.stanzaId) }}'
       propertyName = 'entregado'
       keyType = 'string'
       options = @{}
@@ -2502,6 +2504,111 @@ $routerOp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ option
   conditions = @( ,[ordered]@{ id = 'op-borrado'; leftValue = '={{ $json.accionPausa }}'; rightValue = 'borrado'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'borrado' }
 if ($connections['Router Operadoras'].main.Count -ne 5) { throw 'El Router Operadoras no tiene 5 salidas: revisar antes de agregar borrado.' }
 $connections['Router Operadoras'].main += ,@( [ordered]@{ node = 'Redis Anotar Borrado'; type = 'main'; index = 0 } )
+
+# ===== LO DEL DETAL QUE SALE POR UN GRUPO DEL MAYOR (30/12, Kelvin; reglas en detal_por_mayor_jk.js) =====
+# El capture que responde los datos en el grupo del pais le llega al cliente (como siempre) y ademas vuelve a transferir, citando la copia de
+# constancia. Si lo ponen en la copia, al reves. Una sola vez (entregado:<publicacion del pais>).
+$porMayorOp = Leer-JsCv 'detal_por_mayor_jk.js'
+$nodoOp = { param($nom) $x = $nodes | Where-Object { $_.name -eq $nom }; if(-not $x){ throw ('No existe el nodo ' + $nom) }; $x }
+$cambiaOp = { param($txt, $de, $a) $txt = $txt.Replace("`r`n", "`n"); $de = $de.Replace("`r`n", "`n"); $a = $a.Replace("`r`n", "`n"); if(($txt.Split(@($de), [StringSplitOptions]::None).Count - 1) -ne 1){ throw ('No encontre (una vez): ' + $de) }; $txt.Replace($de, $a) }
+$rpOp = (& $nodoOp 'Revisar Pedido').parameters
+$rpOp.jsCode = $porMayorOp + "`n" + (& $cambiaOp $rpOp.jsCode "  forzar: !!(base.forzar && p.publicacion)`n};" @'
+  forzar: !!(base.forzar && p.publicacion && !p.constancia)
+};
+// Salio por el grupo de un pais: el mismo capture va a los dos grupos.
+comun.pareja = parejaJK(p, String(base.stanzaId || ''));
+comun.regreso = regresoJK(comun.pareja, String(base.jidGrupo || ''), comun.nombre);
+comun.citarAqui = p.constancia ? String(base.stanzaId || '') : publicacion;
+'@)
+$rpOp.jsCode = & $cambiaOp $rpOp.jsCode 'if (yaSeEntrego){' "if (yaSeEntrego){`n  if (base.deBot) return [];          // es el capture que el propio bot devolvio al otro grupo"
+$avRep = (& $nodoOp 'Avisar Repetido').parameters
+$avRep.jsonBody = & $cambiaOp $avRep.jsonBody 'id: $json.stanzaId' 'id: ($json.citarAqui || $json.stanzaId)'
+$cfG = (& $nodoOp 'Confirmar en el Grupo').parameters
+$cfG.jsonBody = '={{ JSON.stringify({ number: $("Revisar Pedido").first().json.jidGrupo, text: ($("Revisar Pedido").first().json.regreso ? $("Revisar Pedido").first().json.regreso.aqui : "Enviado a " + $("Revisar Pedido").first().json.nombre + " OK"), quoted: { key: { id: ($("Revisar Pedido").first().json.regreso ? $("Revisar Pedido").first().json.idFoto : $("Revisar Pedido").first().json.stanzaId) } } }) }}'
+$cfS = (& $nodoOp 'Confirmar sin Cita').parameters
+$cfS.jsonBody = '={{ JSON.stringify({ number: $("Revisar Pedido").first().json.jidGrupo, text: ($("Revisar Pedido").first().json.regreso ? $("Revisar Pedido").first().json.regreso.aqui : "Enviado a " + $("Revisar Pedido").first().json.nombre + " OK") }) }}'
+$mAv = (& $nodoOp 'Marcar Aviso No Cuadra').parameters
+$mAv.value = & $cambiaOp $mAv.value '.json.idFoto }) }}' '.json.idFoto, pareja: $(''Revisar Pedido'').first().json.pareja }) }}'
+# "Verificar datos" pedido en la copia: la correccion va al grupo del pais, que es donde se paga
+$pcd = (& $nodoOp 'Preparar Corregir Datos').parameters
+$pcd.jsCode = & $cambiaOp $pcd.jsCode "jidGrupo: String(base.jidGrupo || '')," "jidGrupo: String(base.jidGrupo || ''), grupoPago: String((p.constancia && p.grupo) || base.jidGrupo || ''),"
+$mcd = (& $nodoOp 'Marcar Corregir Datos').parameters
+$mcd.jsCode = & $cambiaOp $mcd.jsCode "grupo: String(v.jidGrupo || '') };" "grupo: String(v.grupoPago || v.jidGrupo || '') };"
+# El aviso de cuenta borrada tambien sale en la copia
+$pcb = (& $nodoOp 'Preparar Cuenta Borrada').parameters
+$pcb.jsCode = & $cambiaOp $pcb.jsCode "return { json: Object.assign({}, f, { jid, grupo, cuerpo }), pairedItem: { item: i } };" "const cuerpoCopia = (grupo && p.copia) ? { number: '593961230380-1601657528@g.us', text: cuerpo.text, quoted: { key: { id: String(p.copia) } } } : null;`n  return { json: Object.assign({}, f, { jid, grupo, cuerpo, cuerpoCopia }), pairedItem: { item: i } };"
+$credOpenPm = (& $nodoOp 'Leer Comprobante Operadora').credentials
+$compara = (& $nodoOp 'Revisar Comprobante').parameters.jsCode
+$iLee = $compara.IndexOf('let leido = {};'); $fLee = $compara.IndexOf('let filas = [];'); $iEv = $compara.IndexOf('const listaDe = v =>'); $fEv = $compara.IndexOf('// ---------- con que cuenta se compara')
+if($iLee -lt 0 -or $fLee -le $iLee -or $iEv -lt $fLee -or $fEv -le $iEv){ throw 'Revisar Comprobante cambio: revisar el capture sin citar' }
+$comparaSin = (& $cambiaOp $compara.Substring($iLee, $fLee - $iLee) "$('Leer Comprobante Operadora')" "$('Leer Capture sin Citar')") + $compara.Substring($iEv, $fEv - $iEv)
+$pmCode = { param($n, $nombre, $js, $x, $y) [ordered]@{ parameters = [ordered]@{ jsCode = $js }; id = ('d0300000-00{0}-4a00-9c00-pormayor00{0}' -f $n); name = $nombre; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @([int]$x, [int]$y) } }
+$pmEvo = { param($n, $nombre, $ruta, $cuerpo, $x, $y) [ordered]@{ parameters = (& $evoDep $ruta $cuerpo); id = ('d0300000-00{0}-4a00-9c00-pormayor00{0}' -f $n); name = $nombre; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @([int]$x, [int]$y)
+  onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $credEvoDep } }
+$clonOp = { param($de, $n, $nombre, $x, $y) $o = & $nodoOp $de; $c = [ordered]@{}; foreach($k in $o.Keys){ $c[$k] = $o[$k] }; $c.id = ('d0300000-00{0}-4a00-9c00-pormayor00{0}' -f $n); $c.name = $nombre; $c.position = @([int]$x, [int]$y); $c }
+$nodes += @(
+  # --- el capture vuelve al otro grupo ---
+  (& $pmCode '11' 'Preparar Regreso' @'
+// El capture va al OTRO grupo de la misma transferencia, citando alla su mensaje de datos. Si no se pudo anotar que ya se entrego, no se
+// manda: el bot veria su propia foto citada y la tomaria por otra entrega.
+const p = $('Revisar Pedido').first().json || {}, f = $('Bajar Foto Operadora').first().json || {};
+if (!p.regreso || !f.base64 || ($input.first().json || {}).error) return [];
+const cuerpo = { number: p.regreso.otro.number, mediatype: 'image', mimetype: f.mimetype || 'image/jpeg', media: f.base64 };
+return [{ json: { conCita: Object.assign({}, cuerpo, p.regreso.otro.citar ? { quoted: { key: { id: p.regreso.otro.citar } } } : {}), sinCita: cuerpo } }];
+'@ 1660 -500),
+  (& $pmEvo '12' 'Mandar Capture al Otro Grupo' 'sendMedia' '={{ JSON.stringify($json.conCita) }}' 1900 -500),
+  [ordered]@{ parameters = [ordered]@{ conditions = [ordered]@{ boolean = @( ,[ordered]@{ value1 = '={{ !!$json.error }}'; value2 = '={{true}}' } ) } }; id = 'd0300000-0013-4a00-9c00-pormayor0013'; name = '¿Falló la Cita del Otro?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2140, -500) },
+  (& $pmEvo '14' 'Mandar Capture sin Cita' 'sendMedia' '={{ JSON.stringify($("Preparar Regreso").first().json.sinCita) }}' 2380 -660),
+  (& $pmCode '15' 'Armar Confirmacion del Otro' ($porMayorOp + @'
+
+// Citando el capture que se acaba de mandar: "Enviado al cliente ...". Si el capture no salio, se dice.
+const p = $('Revisar Pedido').first().json, id = idMensajeJK($input.first().json);
+return [{ json: id ? { number: p.regreso.otro.number, text: p.regreso.otro.texto, quoted: { key: { id } } }
+  : { number: p.regreso.otro.number, text: p.regreso.otro.texto + '\n(no pude poner aquí el capture)', quoted: { key: { id: p.regreso.otro.citar } } } }];
+'@) 2620 -500),
+  (& $pmEvo '16' 'Confirmar en el Otro Grupo' 'sendText' '={{ JSON.stringify($json) }}' 2860 -500),
+  [ordered]@{ parameters = [ordered]@{ operation = 'set'; key = "={{ 'fotoEntregada:' + `$('Revisar Pedido').first().json.idFoto }}"; value = '1'; keyType = 'string'; expire = $true; ttl = 3600 }
+    id = 'd0300000-0017-4a00-9c00-pormayor0017'; name = 'Redis Anotar Foto Entregada'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1660, -340); onError = 'continueRegularOutput'; credentials = $credRedisDep },
+  # --- el aviso de cuenta borrada, en los dos ---
+  (& $pmCode '18' 'Avisos de la Borrada' "// En el grupo donde se paga y, si salio por el grupo de un pais, tambien en la copia de transferir.`nreturn [].concat(...`$input.all().map((it, i) => [it.json.cuerpo, it.json.cuerpoCopia].filter(Boolean).map(cuerpo => ({ json: { cuerpo }, pairedItem: { item: i } }))));" 500 -3700),
+  # --- el capture que llega sin citar al grupo de un pais ---
+  (& $pmCode '21' '¿Foto en Grupo de País?' "// Solo en los grupos de pais (en transferir no se pregunta nada).`nconst b = `$('Cuando lo Llama el Bot').first().json || {};`nreturn b.grupoPais ? [{ json: b }] : [];" 300 -3900),
+  [ordered]@{ parameters = [ordered]@{ amount = 120; unit = 'seconds' }; id = 'd0300000-0022-4a00-9c00-pormayor0022'; name = 'Esperar 2 min el Punto'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(540, -3900); webhookId = 'd0300000-0022-4a00-9c00-pormayor0022' },
+  [ordered]@{ parameters = [ordered]@{ operation = 'get'; key = "={{ 'fotoEntregada:' + `$('Cuando lo Llama el Bot').first().json.idFoto }}"; propertyName = 'yaFoto'; keyType = 'string'; options = @{} }
+    id = 'd0300000-0023-4a00-9c00-pormayor0023'; name = 'Redis Leer Foto Entregada'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(780, -3900); onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedisDep },
+  [ordered]@{ parameters = [ordered]@{ resource = 'row'; operation = 'getAll'; tableId = 'transacciones_detal_por_whatsapp'; returnAll = $false; limit = 200; filterType = 'string'; filterString = "={{ 'estado=eq.en_proceso&publicado_en=gte.' + new Date(Date.now() - 48 * 3600000).toISOString() + '&order=publicado_en.desc' }}" }
+    id = 'd0300000-0024-4a00-9c00-pormayor0024'; name = 'Leer Pendientes del Detal'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1020, -3900); onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credSupaBor },
+  (& $pmCode '25' '¿Hay del Detal Ahí?' ($porMayorOp + @'
+
+// Por aqui tambien pasan los captures del Mayor: si no hay nada del detal sin pagar en este grupo, o la foto ya se entrego, se acaba.
+const b = $('Cuando lo Llama el Bot').first().json || {};
+let ya = ''; try { ya = $('Redis Leer Foto Entregada').first().json.yaFoto || ''; } catch(e){}
+const pend = ya ? [] : pendientesAhiJK($input.all().map(i => i.json), b.jidGrupo, b.grupoNombre, Date.now());
+return pend.length ? [{ json: { idFoto: b.idFoto, pend } }] : [];
+'@) 1260 -3900),
+  (& $clonOp 'Bajar Foto Operadora' '26' 'Bajar Capture sin Citar' 1500 -3900),
+  (& $clonOp 'Foto Operadora a Binario' '27' 'Capture sin Citar a Binario' 1740 -3900),
+  (& $clonOp 'Leer Comprobante Operadora' '28' 'Leer Capture sin Citar' 1980 -3900),
+  (& $pmCode '29' '¿Es de una del Detal?' ($porMayorOp + "`n" + $comparaSin + @'
+
+// Solo si algun dato del capture coincide con una cuenta del detal pendiente se pide que lo citen. NO se entrega nada: no se adivina.
+const b = $('Cuando lo Llama el Bot').first().json || {}, pend = $('¿Hay del Detal Ahí?').first().json.pend || [];
+if (leido.es_comprobante === false || !Object.keys(leido).length || !pend.some(r => evaluar(r).resultado === 'si')) return [];
+return [{ json: { number: b.jidGrupo, text: AVISO_SIN_CITAR_JK, quoted: { key: { id: b.idFoto } } } }];
+'@) 2220 -3900),
+  (& $pmEvo '30' 'Pedir que lo Citen' 'sendText' '={{ JSON.stringify($json) }}' 2460 -3900)
+)
+(& $nodoOp 'Redis Guardar Ultima Foto').parameters.ttl = '={{ $json.grupoPais ? 1800 : 600 }}'
+& $uneBor 'Redis Marcar Entregado' @( ,@('Marcar Enviada en Supabase', 'Redis Anotar Foto Entregada', 'Preparar Regreso') )
+& $uneBor 'Preparar Regreso' @( ,@('Mandar Capture al Otro Grupo') )
+& $uneBor 'Mandar Capture al Otro Grupo' @( ,@('¿Falló la Cita del Otro?') )
+& $uneBor '¿Falló la Cita del Otro?' @( @('Mandar Capture sin Cita'), @('Armar Confirmacion del Otro') )
+& $uneBor 'Mandar Capture sin Cita' @( ,@('Armar Confirmacion del Otro') )
+& $uneBor 'Armar Confirmacion del Otro' @( ,@('Confirmar en el Otro Grupo') )
+& $uneBor '¿Ya Está en el Grupo?' @( ,@('Avisos de la Borrada') )
+& $uneBor 'Avisos de la Borrada' @( ,@('Avisar Cuenta Borrada') )
+$cadenaPm = @('Redis Guardar Ultima Foto', '¿Foto en Grupo de País?', 'Esperar 2 min el Punto', 'Redis Leer Foto Entregada', 'Leer Pendientes del Detal', '¿Hay del Detal Ahí?', 'Bajar Capture sin Citar', 'Capture sin Citar a Binario', 'Leer Capture sin Citar', '¿Es de una del Detal?', 'Pedir que lo Citen')
+for ($i = 0; $i -lt $cadenaPm.Count - 1; $i++) { & $uneBor $cadenaPm[$i] @( ,@($cadenaPm[$i + 1]) ) }
 
 $wf = [ordered]@{
   name = 'Bot JK - Grupos de Operadoras'

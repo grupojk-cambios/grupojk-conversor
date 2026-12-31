@@ -20,6 +20,7 @@ function deDia(capturas, cuentas = [{ idCuenta: 'C1', monto: 130, texto: CTA }],
     if (n === 'Enviar Cuenta Grupo') return { all: () => cuentas.map((c, i) => ({ json: { key: { id: 'G-CTA' + (i + 1) } } })) };
     if (n === 'Enviar Imagen Grupo') return { all: () => fotos.map((x, i) => ({ json: { key: { id: 'G-FOTO' + (i + 1) } } })) };
     if (n === 'Separar Fotos') return { all: () => fotos.map(json => ({ json })) };
+    if (n === 'Redis Leer ID Imagen') return { first: () => ({ json: { imgKeyId: 'ULTIMA' } }) };
     throw new Error('nodo inesperado ' + n);
   };
   let fotos = [];
@@ -89,7 +90,7 @@ console.log('=== de noche ===');
 }
 console.log('=== conexiones ===');
 const sale = (wf, n) => ((wf.connections[n] || {}).main || []).map(s => (s || []).map(x => x.node).join('+')).join('|');
-chk(sale(DIA, 'Redis Leer ID Imagen') === 'Separar Fotos' && sale(DIA, 'Separar Fotos') === 'Re-descargar Imagen' && sale(DIA, 'Re-descargar Imagen') === 'Enviar Imagen Grupo', 'de dia');
+chk(sale(DIA, 'Redis Leer ID Imagen') === 'Leer Grupos de Pais' && sale(DIA, 'Separar Cuentas') === '¿Va sin Foto?' && sale(DIA, '¿Va sin Foto?') === 'Cuentas a Publicar|Separar Fotos' && sale(DIA, 'Separar Fotos') === 'Re-descargar Imagen' && sale(DIA, 'Re-descargar Imagen') === 'Enviar Imagen Grupo', 'de dia');
 chk(sale(NOCHE, 'Una por Una') === '|Separar Fotos' && sale(NOCHE, 'Separar Fotos') === 'Bajar Captura', 'de noche');
 chk(nodo(DIA, 'Leer Grupos de Pais').executeOnce === true, 'los grupos se leen una vez, aunque haya varias fotos');
 for (const [wf, a] of [[DIA, 'Re-descargar Imagen'], [NOCHE, 'Bajar Captura']]) chk(/"id": "\{\{ \$json\.idFoto \}\}"/.test(nodo(wf, a).parameters.jsonBody), a + ': baja cada foto');

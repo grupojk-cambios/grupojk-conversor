@@ -11,7 +11,8 @@
 //
 //  Reglas (Kelvin, 17/12):
 //   - Van al grupo de su pais: Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba.
-//   - Venezuela (tambien Banesco), Ecuador y las cajas (Zelle, Binance, Euro, efectivo MONEY) siguen yendo a
+//   - Zelle (30/12, Kelvin): va al grupo ZELLE con lo que deposito el cliente y lo que se le entrega (tasa del detal).
+//   - Venezuela (tambien Banesco), Ecuador y las otras cajas (Binance, Euro, efectivo MONEY) siguen yendo a
 //     transferir, como siempre.
 //   - Si el pais no es seguro (un banco que esta en varios paises, o nada que lo diga) se le PREGUNTA al cliente
 //     ("¿Ese envío es para Colombia?") y no se pasa nada hasta que conteste.
@@ -23,7 +24,7 @@
 
 // Pais (como lo nombra paisDe) -> palabra con que se busca su grupo en grupos_mayor (tipo 'destino').
 const GRUPO_DE_PAIS_DETAL = { 'Colombia': 'colombia', 'Perú': 'peru', 'Chile': 'chile', 'Argentina': 'argentina', 'Brasil': 'brasil',
-  'México': 'mexico', 'Panamá': 'panama', 'Paraguay': 'paraguay', 'Cuba': 'cuba' };
+  'México': 'mexico', 'Panamá': 'panama', 'Paraguay': 'paraguay', 'Cuba': 'cuba', 'Zelle': 'zelle' };
 
 // Como se escribe el monto local en cada grupo (protocolo de pedidos: "323.369 pesos", "249 soles"): palabra y decimales.
 const MONEDA_DETAL = { colombia: ['pesos', 0], chile: ['pesos', 0], argentina: ['pesos', 0], paraguay: ['guaraníes', 0],
@@ -104,7 +105,7 @@ function decidirCuenta(bloque, textoMensaje, confirmado){
   if (!pais && confirmado){ pais = confirmado; por = 'cliente'; }
   if (pais) return { pais, seguro: true, por, grupo: GRUPO_DE_PAIS_DETAL[pais] || '', opciones: [pais], preguntar: false };
   if (!opciones.length && RX_VENEZUELA_DETAL.test(minus(String(bloque || '') + '\n' + String(textoMensaje || '')))) opciones = ['Venezuela'];
-  const preguntar = !opciones.length || opciones.some(p => !!GRUPO_DE_PAIS_DETAL[p]);
+  const preguntar = !opciones.length || opciones.some(p => p !== 'Zelle' && !!GRUPO_DE_PAIS_DETAL[p]);   // (Zelle o Binance: no se pregunta; va a transferir, como siempre)
   return { pais: null, seguro: false, por: '', grupo: '', opciones, preguntar };
 }
 
@@ -172,6 +173,7 @@ function fmtLocalDetal(n, dec){
 function textoParaPais(o){
   const bloque = String(o.bloque || '').trim();
   if (!bloque) return { error: 'sin datos de la cuenta' };
+  if (o.pais === 'Zelle') return textoParaZelle(o, bloque);
   const mon = extraerMontos(minus(bloque));
   const monto = (typeof o.monto === 'number' && o.monto > 0) ? o.monto : null;
   const lineas = [String(o.nombre || 'Cliente').trim().toUpperCase(), '', bloque];
@@ -191,6 +193,21 @@ function textoParaPais(o){
   return { texto: lineas.join('\n'), local };
 }
 
+// Zelle: "Depositó: 50$ / Se entrega: 48$". Si las cuentas no suman lo que deposito, no se sabe si el monto escrito es lo que
+// deposito o lo que debe llegar: no se adivina y va a transferir como siempre.
+function textoParaZelle(o, bloque){
+  const monto = (typeof o.monto === 'number' && o.monto > 0) ? o.monto : null;
+  if (monto === null) return { error: 'no sé el monto en $' };
+  if (!o.origen) return { error: 'no depositó en dólares en Ecuador' };
+  if (o.cuadra !== true) return { error: 'el monto de las cuentas no es el del depósito' };
+  const lista = Array.isArray(o.paises) ? o.paises : [];
+  const or = buscarPaisDetal(lista, o.origen), de = lista.find(p => p && /zelle/i.test(String(p.nombre || '')));
+  if (!or || !de) return { error: 'no encontré la tasa de ' + (!or ? o.origen : 'Zelle') };
+  const entrega = calcularConversion(or, de, monto, lista, (o.vip && tieneTasaVIP(de)) ? 'vip' : 'detal');
+  if (!(typeof entrega === 'number' && isFinite(entrega) && entrega > 0)) return { error: 'la tasa dio ' + entrega };
+  return { texto: [String(o.nombre || 'Cliente').trim().toUpperCase(), '', bloque, 'Depositó: ' + fmtUsdDetal(monto + (o.vip ? Number(o.comisionVip || 0) : 0)) + '$', 'Se entrega: ' + fmtUsdDetal(entrega) + '$'].join('\n'), local: entrega };
+}
+
 // ---------- el grupo en grupos_mayor ----------
 function jidDelGrupoDetal(grupos, clave){
   if (!clave) return '';
@@ -208,6 +225,8 @@ function jidDelGrupoDetal(grupos, clave){
 // al abrir); solo se decide el grupo y se arma su texto, y 'cuenta' queda como para transferir por si no aparece el grupo.
 function repartirPorPais(cuentas, o){
   o = o || {};
+  const suma = (cuentas || []).reduce((a, c) => a + Number(c.monto || 0) + (c.vip ? Number(o.comisionVip || 0) : 0), 0);
+  const cuadra = typeof o.deposito === 'number' ? Math.abs(suma - o.deposito) <= 0.05 : undefined;
   return (cuentas || []).map(c => {
     const msg = (o.mensajes || []).find(m => m && m.id && m.id === c.idCuenta);
     const d = decidirCuenta(c.texto, msg ? msg.texto : '', o.confirmado || '');
@@ -218,7 +237,7 @@ function repartirPorPais(cuentas, o){
       jid = jidDelGrupoDetal(o.grupos, d.grupo);
       if (!jid) return Object.assign(sale, { notaPais: 'no encontré el grupo ' + d.grupo.toUpperCase() + ' en grupos_mayor' });
     }
-    const t = textoParaPais({ nombre: o.nombre, bloque: c.texto, monto: c.monto, vip: c.vip, pais: d.pais, paises: o.paises, origen: o.origen });
+    const t = textoParaPais({ nombre: o.nombre, bloque: c.texto, monto: c.monto, vip: c.vip, pais: d.pais, paises: o.paises, origen: o.origen, cuadra, comisionVip: o.comisionVip });
     if (t.error) return Object.assign(sale, { notaPais: t.error });
     return Object.assign(sale, { grupo: jid, grupoNombre: d.grupo.toUpperCase(), textoPais: t.texto, montoLocal: t.local,
                                  cuenta: o.soloTexto ? c.cuenta : t.texto });

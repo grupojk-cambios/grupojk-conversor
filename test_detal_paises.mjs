@@ -178,8 +178,8 @@ console.log('=== 5) Separar Cuentas: cada cuenta a su grupo ===');
   const js = out.map(i => i.json);
   const col = js.find(c => c.pais === 'Colombia'), ve = js.find(c => c.pais === 'Venezuela');
   chk(js.length === 2, 'dos cuentas', '-> ' + js.length);
-  chk(col && col.grupo === '120000000000000001@g.us' && col.cuenta.indexOf('LUZ PRUEBA' + SALTO + SALTO + 'Nequi') === 0 && / pesos$/.test(col.cuenta),
-      'la de Colombia: al grupo COLOMBIA, con el nombre arriba y los pesos', '-> ' + JSON.stringify(col && col.cuenta));
+  chk(col && col.grupo === '120000000000000001@g.us' && /^🟡 BS NUEVO · DETAL \(NO ANOTAR EN MAYOR\)\nCliente: [^\n]+\n\nNequi/.test(col.cuenta) && / pesos$/.test(col.cuenta),
+      'la de Colombia: al grupo COLOMBIA, con el letrero, el nombre y los pesos', '-> ' + JSON.stringify(col && col.cuenta));
   chk(ve && ve.grupo === '' && /^Luz Prueba - \$30/.test(ve.cuenta), 'la de Venezuela: a transferir, igual que siempre', '-> ' + JSON.stringify(ve && ve.cuenta.split(SALTO)[0]));
   chk(out.every(i => i.pairedItem && i.pairedItem.item === 0), 'cada salida enlazada a la publicacion (pairedItem 0)');
   const sinGrupos = separar(ro, {}, null).map(i => i.json);

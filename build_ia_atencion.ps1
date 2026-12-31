@@ -1655,7 +1655,10 @@ const buscaFila = id => historial.find(r => String(r.id) === String(id)) || null
 const corrigeFila = r => {
   const c = listaDe(r.cuentas)[0] || {}, nombre = String(r.nombre_cliente || 'Cliente');
   return { fila: r.id, espera: r.estado === 'en_espera', publicacion: String(listaDe(r.id_msgs_grupo)[0] || ''), nombre, cabecera: nombre + (typeof c.monto === 'number' ? ' - $' + fmtMonto(c.monto) : ''),
-           idCaptura: String(r.id_msg_captura || ''), nota: '', datos: String(c.texto || ''), grupo: String(c.grupo || '') };
+           idCaptura: String(r.id_msg_captura || ''), nota: '', datos: String(c.texto || ''), grupo: String(c.grupo || ''),
+           // (30/12) si va por el grupo de un pais: cual es, y los montos que el bot le puso debajo (se repiten en la correccion)
+           pais: String(c.pais || ''), grupoPais: String(c.grupoPais || ''), montoViejo: typeof c.monto === 'number' ? c.monto : null,
+           cola: (c.texto && String(c.textoPais || '').indexOf(c.texto) !== -1) ? String(c.textoPais).split(c.texto).pop() : '' };
 };
 let refCorrige = corregir, textoCorrige = cuentasAhora, yaSePago = false;
 if (corregir && corregir.fila){
@@ -2006,8 +2009,11 @@ if (estado === 'completo'){
 let correccion = null;
 if (estado === 'correccion'){
   const cc = refCorrige, mismos = t => datosDe(t).sort().join('|'), textoNuevo = textoCorrige.map(m => m.texto).join('\n\n');
+  let mismoPais = false;      // la cuenta nueva sigue siendo del pais de la anterior
+  try { const dN = DESTINO_DETAL.decidirCuenta(textoNuevo, '', ''); mismoPais = !!cc.grupoPais && (!dN.seguro || dN.grupo.toUpperCase() === cc.grupoPais); } catch(e){}
   correccion = { publicacion: cc.publicacion || '', nombre: cc.nombre || '', cabecera: cc.cabecera || '', idCaptura: cc.idCaptura || '',
                  fila: cc.fila || '', espera: Boolean(cc.espera), igual: Boolean(cc.fila && cc.borrada && mismos(textoNuevo) && mismos(textoNuevo) === mismos(cc.datos)),
+                 pais: cc.pais || '', grupoPais: mismoPais ? cc.grupoPais : '', cola: mismoPais ? (cc.cola || '') : '', montoViejo: cc.montoViejo,
                  nota: cc.nota || '', grupo: cc.grupo || '', idCuenta: (textoCorrige[0] && textoCorrige[0].id) || '', texto: textoNuevo };
 } else if (corregir && estado !== 'completo' && estado !== 'correccion_tarde'){
   nueva.corregir = corregir;
@@ -2605,7 +2611,7 @@ try {
   porPais = DESTINO_DETAL.repartirPorPais(bloques, {
     nombre, soloTexto: true, confirmado: ro.paisConfirmado || '', paises: paisesN,
     mensajes: (ro.mensajesAprobar || []).map(m => ({ id: (m && m.id) || '', texto: limpiarNotasBot(m && m.texto) })),
-    origen: DESTINO_DETAL.origenDelDeposito(regN.capturas, ro.monedaDeposito)
+    origen: DESTINO_DETAL.origenDelDeposito(regN.capturas, ro.monedaDeposito), deposito: montoDelDeposito(ro, null), comisionVip: comisionVipNoche
   });
 } catch(e){ porPais = bloques; }
 return porPais.map((b, i) => ({ json: Object.assign({}, base, {
@@ -2734,8 +2740,11 @@ const titulo = !c.fila ? 'DATOS CORREGIDOS (la operadora pidió: ' + String(c.no
   : c.igual ? 'DATOS CORREGIDOS: el cliente mandó la MISMA cuenta otra vez, sí se puede pagar' : 'DATOS CORREGIDOS por el cliente: paga a ESTA, la cuenta anterior NO va';
 const texto = '✏️ ' + titulo + '\n' + cabecera + '\n\n' + String(c.texto).trim();
 // Lo que llego de noche todavia no esta en el grupo: solo se cambia la fila, y al abrir sale con la cuenta buena.
-return [{ json: { modoPublicar: c.fila && c.espera ? 'correccion_espera' : 'correccion', fila: c.fila || '', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
-                  datos: String(c.texto).trim(), grupo: String(c.grupo || ''), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto } }];
+// (30/12) Los montos que el bot calculo (pesos, soles...) se repiten, salvo que el cliente haya cambiado el monto.
+const cola = (montoNuevo && parseFloat(montoNuevo.replace(',', '.')) !== c.montoViejo) ? '' : String(c.cola || '');
+const porPais = c.grupoPais && cola ? { pais: c.pais, grupoPais: c.grupoPais, cola, textoPais: nombre.toUpperCase() + '\n\n' + String(c.texto).trim() + cola } : { pais: c.pais || '' };
+return [{ json: Object.assign(porPais, { modoPublicar: c.fila && c.espera ? 'correccion_espera' : 'correccion', fila: c.fila || '', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
+                  datos: String(c.texto).trim(), grupo: String(c.grupo || ''), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto }) }];
 '@
     }
     type = 'n8n-nodes-base.code'

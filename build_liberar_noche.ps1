@@ -59,6 +59,7 @@ $agruparCode = @'
 // de un mismo deposito comparten id_msg_captura. Se publican en el orden en que llegaron.
 // Si no hay ninguna, el workflow termina aqui sin hacer nada.
 __FRASE_VOUCHER__
+__POR_MAYOR__
 const PRUEBA = __FILAS_PRUEBA__;
 // DETAL A GRUPOS DE PAIS (17/12, Kelvin): la cuenta que de noche quedo para un grupo de pais (cuentas[0].grupoPais y su
 // texto textoPais, ver "Armar Filas Noche" del bot) se publica en ESE grupo. Si el grupo no aparece en grupos_mayor, va a
@@ -100,22 +101,42 @@ for (const r of filas){
   // (30/12) El cliente borro esta cuenta y no mando otra (lo anota "Grupos de Operadoras"): sale con el aviso.
   const borrada = /^CUENTA BORRADA/.test(String(r.notas || ''));
   op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip, grupo, pais: c.pais || '',
-                  cuenta: grupo ? String(c.textoPais) : op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
-  if (borrada){ const f = op.filas[op.filas.length - 1]; f.cuenta = '⚠️ El cliente BORRÓ esta cuenta, no pagar todavía\n' + f.cuenta; }
+                  copiaDetal: grupo ? op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '') : '',
+                  cuenta: grupo ? textoGrupoPaisJK(c.textoPais, op.nombre) : op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
+  if (borrada){ const f = op.filas[op.filas.length - 1]; const ojo = '⚠️ El cliente BORRÓ esta cuenta, no pagar todavía\n'; f.cuenta = ojo + f.cuenta; if (f.copiaDetal) f.copiaDetal = ojo + f.copiaDetal; }
 }
 return ops.map(o => ({ json: o }));
 '@
 $fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
-$agruparCode = $agruparCode.Replace('__FRASE_VOUCHER__', $fraseJs).Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
+$porMayorJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'detal_por_mayor_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$agruparCode = $agruparCode.Replace('__POR_MAYOR__', $porMayorJs).Replace('__FRASE_VOUCHER__', $fraseJs).Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
 
 # ===================== CODIGO: SEPARAR FOTOS =====================
 $separarFotosCode = @'
 // Una foto por cada deposito del cliente (28/12: mando $70 y $60 para una cuenta de $130 y al grupo solo paso la primera).
-// El bot ya saco las repetidas y las otras pantallas del mismo pago.
+// El bot ya saco las repetidas y las otras pantallas del mismo pago. (30/12) Debajo del nombre, por donde sale.
+__POR_MAYOR__
 const op = $('Una por Una').first().json;
+const porMayor = salePorMayorJK((op.filas || []).filter(f => f.grupo).map(f => f.pais));
 const ids = (op.fotos && op.fotos.length) ? op.fotos : [op.idImagen || ''];
-return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + op.nombre + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') + ((op.revisar || []).indexOf(idFoto) !== -1 ? '\n⚠️ Revisar la frase del voucher' : '') }, pairedItem: { item: 0 } }));
+return ids.map((idFoto, i) => ({ json: { idFoto, texto: 'Cliente: ' + op.nombre + (ids.length > 1 ? ' (depósito ' + (i + 1) + ' de ' + ids.length + ')' : '') + porMayor + ((op.revisar || []).indexOf(idFoto) !== -1 ? '\n⚠️ Revisar la frase del voucher' : '') }, pairedItem: { item: 0 } }));
 '@
+
+$separarFotosCode = $separarFotosCode.Replace('__POR_MAYOR__', $porMayorJs)
+
+# ===================== CODIGO: LA COPIA EN TRANSFERIR (30/12, detal_por_mayor_jk.js) =====================
+$armarCopiaCode = $porMayorJs + @'
+
+// Lo que salio por el grupo de un pais deja su constancia en transferir. Si WhatsApp no confirmo ese mensaje, se dice.
+const op = $('Una por Una').first().json, enviadas = $('Publicar Cuenta').all();
+return $('Separar Cuentas de la Operacion').all().map((it, i) => {
+  const f = it.json, idPais = idMensajeJK((enviadas[i] || {}).json);
+  if (!f.grupo) return null;
+  return { json: { cuerpo: { number: TRANSFERIR_JK, text: idPais ? textoCopiaJK(f.copiaDetal, f.pais) : textoSinConfirmarJK(f.copiaDetal, f.pais) }, idPais, grupo: f.grupo, pais: f.pais,
+                   base: { jid: op.jid, nombre: op.nombre, idCuenta: f.idCuenta || '', idCaptura: op.idImagen || '' } }, pairedItem: { item: i } };
+}).filter(Boolean);
+'@
+$enlazarCode = $porMayorJs + "`nreturn enlazarJK(`$('Armar Copia Transferir').all().map(i => i.json), `$input.all().map(i => i.json)).map(v => ({ json: v, pairedItem: { item: 0 } }));"
 
 # ===================== CODIGO: SEPARAR CUENTAS DE LA OPERACION =====================
 $separarCode = @'
@@ -145,7 +166,7 @@ $nota = @'
 **5 minutos después de abrir** (normal: lunes a sábado 9:05 y domingo 10:05, hora de Ecuador). El reloj corre cada media hora y "Toca Abrir?" mira el horario del día, también el eventual: un día cerrado no se publica nada.
 
 De noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:
-1. publica la captura (todas, si mandó varios depósitos) y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor)
+1. publica la captura (todas, si mandó varios depósitos) y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor, y en transferir queda una copia de constancia, enlazada en Redis)
 2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente
 3. le manda al cliente el sticker **PEDIDO APROBADO**
 4. pasa las filas a **en_proceso**
@@ -233,6 +254,24 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
+    parameters = @{ jsCode = $armarCopiaCode }
+    id = 'b1c2d3e4-0017-4a00-8a00-liberar00017'; name = 'Armar Copia Transferir'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1936,80)
+  },
+  [ordered]@{
+    parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true; headerParameters = $jsonHeader; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify($json.cuerpo) }}'; options = @{} }
+    id = 'b1c2d3e4-0018-4a00-8a00-liberar00018'; name = 'Enviar Copia Transferir'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2160,80)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evolution
+  },
+  [ordered]@{
+    parameters = @{ jsCode = $enlazarCode }
+    id = 'b1c2d3e4-0019-4a00-8a00-liberar00019'; name = 'Enlazar Copia'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2384,80)
+  },
+  [ordered]@{
+    parameters = @{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = $SEG_MEMORIA_PUBLICACION }
+    id = 'b1c2d3e4-0020-4a00-8a00-liberar00020'; name = 'Redis Guardar Enlace'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2608,80)
+    onError = 'continueRegularOutput'; credentials = $redisCred
+  },
+  [ordered]@{
     parameters = @{ jsCode = $actualizarCode }
     id = 'b1c2d3e4-0012-4a00-8a00-liberar00012'; name = 'Armar Actualizacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1936,300)
   },
@@ -259,7 +298,11 @@ $connections = [ordered]@{
   'Sticker Pedido Aprobado'         = @{ main = @( ,@( @{ node='Separar Cuentas de la Operacion'; type='main'; index=0 } ) ) }
   'Separar Cuentas de la Operacion' = @{ main = @( ,@( @{ node='Publicar Cuenta'; type='main'; index=0 } ) ) }
   'Publicar Cuenta'                 = @{ main = @( ,@( @{ node='Marcar Publicacion Cuenta'; type='main'; index=0 } ) ) }
-  'Marcar Publicacion Cuenta'       = @{ main = @( ,@( @{ node='Armar Actualizacion'; type='main'; index=0 } ) ) }
+  # La copia va PRIMERO (y mas arriba en el canvas): la otra rama vuelve a empezar con la siguiente operacion.
+  'Marcar Publicacion Cuenta'       = @{ main = @( ,@( @{ node='Armar Copia Transferir'; type='main'; index=0 }, @{ node='Armar Actualizacion'; type='main'; index=0 } ) ) }
+  'Armar Copia Transferir'          = @{ main = @( ,@( @{ node='Enviar Copia Transferir'; type='main'; index=0 } ) ) }
+  'Enviar Copia Transferir'         = @{ main = @( ,@( @{ node='Enlazar Copia'; type='main'; index=0 } ) ) }
+  'Enlazar Copia'                   = @{ main = @( ,@( @{ node='Redis Guardar Enlace'; type='main'; index=0 } ) ) }
   'Armar Actualizacion'             = @{ main = @( ,@( @{ node='Marcar En Proceso'; type='main'; index=0 } ) ) }
   # Vuelve al principio por la siguiente operacion.
   'Marcar En Proceso'               = @{ main = @( ,@( @{ node='Una por Una'; type='main'; index=0 } ) ) }

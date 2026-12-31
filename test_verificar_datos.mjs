@@ -209,8 +209,8 @@ console.log('=== 6) CABLEADO ===');
   chk(/idNota/.test(nodo('Confirmar Verificar en Grupo').parameters.jsonBody) && /jidGrupo/.test(nodo('Confirmar Verificar en Grupo').parameters.jsonBody),
       'la confirmacion va al grupo, citando lo que escribio la operadora');
   chk(sig('Redis Guardar Operacion', 0, cIa).split(',').indexOf('Preparar Correccion') !== -1 && sig('Preparar Correccion', 0, cIa) === 'Ejecutar Publicacion'
-      && sig('Router Publicacion', 1, cPub) === 'Publicar Correccion'
-      && sig('Publicar Correccion', 0, cPub) === 'Redis Guardar Publicacion Correccion' && sig('Redis Guardar Publicacion Correccion', 0, cPub) === 'Datos Correccion Supabase'
+      && sig('Router Publicacion', 1, cPub) === 'Redis Leer Publicacion Vieja' && sig('Redis Leer Publicacion Vieja', 0, cPub) === 'Armar Correccion' && sig('Armar Correccion', 0, cPub) === 'Publicar Correccion'
+      && sig('Publicar Correccion', 0, cPub) === 'Redis Guardar Publicacion Correccion' && sig('Redis Guardar Publicacion Correccion', 0, cPub) === 'Armar Copia Correccion,Datos Correccion Supabase'
       && sig('Datos Correccion Supabase', 0, cPub) === 'Corregir Cuenta en Supabase', 'correccion: preparar -> Ejecutar Publicacion -> publicar -> Redis -> Supabase');
   chk(sig('Redis Guardar Operacion', 0, cIa).split(',')[0] === '¿Qué Responder?', 'la respuesta al cliente sigue siendo la primera rama');
 }

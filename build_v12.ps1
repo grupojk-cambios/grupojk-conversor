@@ -1582,7 +1582,7 @@ if (esGrupo && GRUPOS_DEL_DETAL.indexOf(jid) === -1){
     if (String(grupoMayor.tipo || '') === 'destino' && mDet.imageMessage && !ctxDet.stanzaId && !loEscribioElBot){
       const quienDet = String(llave.participant || llave.participantAlt || (llave.fromMe ? 'yo' : '')) || 'alguien';
       salida.push({ json: { accionPausa: 'recordarFoto', claveFoto: 'ultimaFoto:' + jid + ':' + quienDet,
-                            idFoto: String(llave.id || ''), jidGrupo: jid } });
+                            idFoto: String(llave.id || ''), jidGrupo: jid, grupoPais: true, grupoNombre: String(grupoMayor.nombre || '') } });
     }
     return salida;
   }
@@ -1736,6 +1736,7 @@ if (esGrupo && img && citado){
                     claveGrupoMsg: 'grupoMsg:' + citado,
                     claveEntregado: 'entregado:' + citado,
                     claveFoto: claveFoto,
+                    deBot: llave.fromMe === true && loEscribioElBot,      // (30/12) el capture que el bot devuelve al otro grupo
                     idFoto: String(llave.id || ''), jidGrupo: jid } }];
 }
 if (esGrupo && img && !citado){

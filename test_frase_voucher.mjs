@@ -121,7 +121,7 @@ chk(va('Es Escalar?', 1) === 'Es Frase?' && va('Es Frase?') === 'Esperar 15 min 
 
 console.log('=== la nota en el grupo ===');
 const cap = r => r.registro.capturas;
-const sep = r => new Function('$', '$input', cod(pub, 'Separar Fotos'))(() => ({ first: () => ({ json: { nombreMostrar: 'Ana', idImagen: r.idImagen, registro: r.registro } }) }), {})[0].json.texto;
+const sep = r => new Function('$', '$input', cod(pub, 'Separar Fotos'))(() => ({ all: () => [], first: () => ({ json: { nombreMostrar: 'Ana', idImagen: r.idImagen, registro: r.registro } }) }), {})[0].json.texto;
 const borrosa = revisar([foto({ legible: 'no' }), CTA]);
 chk(sep(borrosa) === 'Cliente: Ana\n⚠️ Revisar la frase del voucher' && sep(b) === 'Cliente: Ana', 'de dia: solo si no se leyo bien', sep(borrosa));
 const agr = r => new Function('$', '$input', cod(noche, 'Agrupar Operaciones'))(() => ({ all: () => [] }), { all: () => [{ json: { id: 1, estado: 'en_espera', whatsapp: '593900000000', nombre_cliente: 'Ana', id_msg_captura: r.idImagen, capturas: cap(r), cuentas: [] } }] })[0].json;

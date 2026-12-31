@@ -823,7 +823,8 @@ try {
   repartidas = DESTINO_DETAL.repartirPorPais(cuentasSep, {
     nombre, grupos, confirmado: ap.paisConfirmado || '', paises: Array.isArray(ap.paises) ? ap.paises : [],
     mensajes: (lista || []).map(m => ({ id: (m && m.id) || '', texto: limpiarNotasBot(m && m.texto) })),
-    origen: DESTINO_DETAL.origenDelDeposito((ap.registro || {}).capturas, ap.monedaDeposito)
+    origen: DESTINO_DETAL.origenDelDeposito((ap.registro || {}).capturas, ap.monedaDeposito),
+    deposito: montoDelDeposito(ro, ap.montoComprobante), comisionVip: ap.comisionVip
   });
 } catch(e){
   // (si algo falla aqui, todas van a transferir como antes)
@@ -955,7 +956,7 @@ const ahoraIso = new Date().toISOString();
 return separadas.map((c, i) => ({ json: Object.assign({}, base, {
   estado: 'en_proceso',
   cuentas: [Object.assign({ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) },
-                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre, grupo: c.grupo || '' } : (c.pais ? { pais: c.pais } : {}))],
+                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre, grupo: c.grupo || '', textoPais: c.textoPais || '' } : (c.pais ? { pais: c.pais } : {}))],
   // Las fotos de los depositos van con la primera cuenta: si la operadora responde a cualquiera de ellas, es esa.
   id_msgs_grupo: [idDe(enviadas[i])].concat(i === 0 ? idFotos : []).filter(Boolean),
   fuera_de_horario: false,
@@ -1468,9 +1469,116 @@ $rp.parameters.rules.values += [ordered]@{ conditions = [ordered]@{ options = [o
   conditions = @( ,[ordered]@{ id = 'pub-corrige-espera'; leftValue = '={{ $json.modoPublicar }}'; rightValue = 'correccion_espera'; operator = [ordered]@{ operation = 'equals'; type = 'string' } } ); combinator = 'and' }; renameOutput = $true; outputKey = 'correccion_espera' }
 if($connections['Router Publicacion'].main.Count -ne ($rp.parameters.rules.values.Count - 1)){ throw 'Las salidas del Router Publicacion no cuadran: revisar' }
 $connections['Router Publicacion'].main += ,@( [ordered]@{ node = 'Datos Correccion Supabase'; type = 'main'; index = 0 } )
+# ===== LO DEL DETAL QUE SALE POR UN GRUPO DEL MAYOR (30/12, Kelvin; reglas en detal_por_mayor_jk.js) =====
+# 1) la foto del deposito dice por donde sale (por eso las cuentas se separan ANTES de publicar la foto);
+# 2) el grupo del pais recibe los datos con el letrero BS NUEVO; 3) en transferir queda la copia de constancia;
+# 4) Redis enlaza los dos mensajes. Lo mismo con los datos corregidos.
+$porMayorJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'detal_por_mayor_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$finSep = 'return repartidas.map(b => ({ json: b, pairedItem: { item: 0 } }));'
+if(-not $sep.parameters.jsCode.Contains($finSep)){ throw 'Separar Cuentas cambio: revisar' }
+$sep.parameters.jsCode = $porMayorJs + "`n" + $sep.parameters.jsCode.Replace($finSep, @'
+// Al grupo del pais: el letrero BS NUEVO y el nombre. La copia de transferir es el mensaje de siempre del detal.
+return repartidas.map((b, i) => ({ json: b.grupo ? Object.assign({}, b, { copiaDetal: cuentasSep[i].cuenta, cuenta: textoGrupoPaisJK(b.textoPais, nombre) }) : b, pairedItem: { item: 0 } }));
+'@)
+$sep.alwaysOutputData = $true      # sin cuentas igual se publica la foto
+$codigoPub = { param($id, $nombre, $js, $x, $y) [ordered]@{ parameters = [ordered]@{ jsCode = $js }; id = $id; name = $nombre; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @([int]$x, [int]$y) } }
+$credEvoPub = (& $nodoDe 'Enviar Cuenta Grupo').credentials
+$credRedPub = (& $nodoDe 'Marcar Publicacion Cuenta').credentials
+$nodes += @(
+  [ordered]@{ parameters = (& $nodoDe 'Es Efectivo Confirmado?').parameters; id = 'pub22000-0060-4a00-9a00-pubmayor0001'; name = '¿Va sin Foto?'; type = 'n8n-nodes-base.if'; typeVersion = 2; position = @(2740, 200) },
+  (& $codigoPub 'pub22000-0061-4a00-9a00-pubmayor0002' 'Cuentas a Publicar' @'
+// Las cuentas ya separadas, despues de las fotos.
+return $('Separar Cuentas').all().filter(i => i.json && i.json.cuenta).map(i => ({ json: i.json, pairedItem: { item: 0 } }));
+'@ 3000 200),
+  (& $codigoPub 'pub22000-0062-4a00-9a00-pubmayor0003' 'Armar Copia Transferir' ($porMayorJs + @'
+
+// La constancia en transferir de lo que salio por el grupo de un pais. Si WhatsApp no confirmo ese mensaje, se dice: nadie debe pagar a ciegas.
+const ap = $('Cuando lo Llama el Bot').first().json || {}, enviadas = $('Enviar Cuenta Grupo').all();
+return $('Cuentas a Publicar').all().map((it, i) => {
+  const c = it.json, idPais = idMensajeJK((enviadas[i] || {}).json);
+  if (!c.grupo) return null;
+  const base = { jid: ap.jid, nombre: ap.nombreMostrar, idCuenta: c.idCuenta || ap.idCuenta || '', idCaptura: ap.idImagen || '' };
+  return { json: { cuerpo: { number: TRANSFERIR_JK, text: idPais ? textoCopiaJK(c.copiaDetal, c.pais) : textoSinConfirmarJK(c.copiaDetal, c.pais) }, idPais, base, grupo: c.grupo, pais: c.pais }, pairedItem: { item: i } };
+}).filter(Boolean);
+'@) 3460 -80),
+  [ordered]@{
+    parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'
+      sendHeaders = $true; headerParameters = [ordered]@{ parameters = @( ,[ordered]@{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'; jsonBody = '={{ JSON.stringify($json.cuerpo) }}'; options = @{} }
+    id = 'pub22000-0063-4a00-9a00-pubmayor0004'; name = 'Enviar Copia Transferir'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3700, -80)
+    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $credEvoPub
+  },
+  (& $codigoPub 'pub22000-0064-4a00-9a00-pubmayor0005' 'Enlazar Copia' ($porMayorJs + @'
+
+// Que mensaje del pais y que copia son la MISMA transferencia, y de que cliente (grupoMsg, 48 h).
+let arm = [];
+try { arm = $('Armar Copia Transferir').all(); } catch(e){}
+if (!arm.length) try { arm = $('Armar Copia Correccion').all(); } catch(e){}
+return enlazarJK(arm.map(i => i.json), $input.all().map(i => i.json)).map(v => ({ json: v, pairedItem: { item: 0 } }));
+'@) 3940 -80),
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'set'; key = '={{ $json.clave }}'; value = '={{ $json.valor }}'; keyType = 'string'; expire = $true; ttl = 172800 }
+    id = 'pub22000-0065-4a00-9a00-pubmayor0006'; name = 'Redis Guardar Enlace'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(4180, -80)
+    onError = 'continueRegularOutput'; credentials = $credRedPub
+  },
+  # Los datos corregidos
+  [ordered]@{
+    parameters = [ordered]@{ operation = 'get'; key = '={{ ''grupoMsg:'' + ($json.publicacion || ''nada'') }}'; propertyName = 'pubVieja'; keyType = 'string'; options = @{} }
+    id = 'pub22000-0066-4a00-9a00-pubmayor0007'; name = 'Redis Leer Publicacion Vieja'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1900, 900)
+    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $credRedPub
+  },
+  (& $codigoPub 'pub22000-0067-4a00-9a00-pubmayor0008' 'Armar Correccion' ($porMayorJs + @'
+
+// En transferir la correccion sale igual que siempre. Si la cuenta esta en el grupo de un pais, ahi va con su letrero (y la copia, a transferir).
+const c = $('Cuando lo Llama el Bot').first().json || {};
+let p = {};
+try { const v = ($('Redis Leer Publicacion Vieja').first().json || {}).pubVieja; p = (typeof v === 'string' ? JSON.parse(v) : v) || {}; } catch(e){ p = {}; }
+const grupo = String(c.grupo || '') === TRANSFERIR_JK ? '' : String(c.grupo || '');
+if (!grupo) return [{ json: Object.assign({}, c, { grupo: '' }) }];
+const titulo = String(c.texto || '').split('\n')[0], pais = String(c.pais || p.pais || ''), datos = c.datos + (c.cola || '');
+const monto = typeof c.monto === 'number' ? ' - $' + c.monto : '';
+return [{ json: Object.assign({}, c, { grupo, pais, texto: titulo + '\n' + TITULO_PAIS_JK + '\nCliente: ' + c.nombre + monto + '\n\n' + datos,
+                                       copia: titulo + '\n' + tituloCopiaJK(pais) + '\n' + c.nombre + monto + '\n\n' + c.datos }) }];
+'@) 2140 900),
+  (& $codigoPub 'pub22000-0068-4a00-9a00-pubmayor0009' 'Armar Copia Correccion' ($porMayorJs + @'
+
+const c = $('Armar Correccion').first().json || {}, idPais = idMensajeJK($('Publicar Correccion').first().json);
+if (!c.grupo) return [];
+return [{ json: { cuerpo: { number: TRANSFERIR_JK, text: idPais ? c.copia : textoSinConfirmarJK(c.copia, c.pais) }, idPais, grupo: c.grupo, pais: c.pais,
+  base: { jid: c.jid, nombre: c.nombre, idCuenta: c.idCuenta || '', idCaptura: c.idCaptura || '', publicacion: c.publicacion } } }];
+'@) 2688 560)
+)
+# Redis Leer ID Imagen (o el aviso de efectivo) -> Leer Grupos de Pais -> Separar Cuentas -> fotos (si lleva) -> cuentas
+$unePub = { param($de, $a) $r = @(); foreach ($sal in $a) { $r += ,@( $sal | ForEach-Object { [ordered]@{ node = $_; type = 'main'; index = 0 } } ) }; $connections[$de] = [ordered]@{ main = $r } }
+& $unePub 'Redis Leer ID Imagen' @( ,@('Leer Grupos de Pais') )
+& $unePub 'Separar Cuentas' @( ,@('¿Va sin Foto?') )
+& $unePub '¿Va sin Foto?' @( @('Cuentas a Publicar'), @('Separar Fotos') )
+& $unePub 'Enviar Imagen Grupo' @( ,@('Marcar Publicacion Imagen', 'Cuentas a Publicar') )
+& $unePub 'Cuentas a Publicar' @( ,@('Enviar Cuenta Grupo') )
+& $unePub 'Marcar Publicacion Cuenta' @( ,@('Armar Copia Transferir', 'Revisar Montos', 'Armar Fila Supabase') )
+& $unePub 'Armar Copia Transferir' @( ,@('Enviar Copia Transferir') )
+& $unePub 'Armar Copia Correccion' @( ,@('Enviar Copia Transferir') )
+& $unePub 'Enviar Copia Transferir' @( ,@('Enlazar Copia') )
+& $unePub 'Enlazar Copia' @( ,@('Redis Guardar Enlace') )
+if($connections['Router Publicacion'].main[1][0].node -ne 'Publicar Correccion'){ throw 'La salida correccion del Router cambio: revisar' }
+$connections['Router Publicacion'].main[1][0].node = 'Redis Leer Publicacion Vieja'
+& $unePub 'Redis Leer Publicacion Vieja' @( ,@('Armar Correccion') )
+& $unePub 'Armar Correccion' @( ,@('Publicar Correccion') )
+& $unePub 'Redis Guardar Publicacion Correccion' @( ,@('Armar Copia Correccion', 'Datos Correccion Supabase') )
+# "Marcar Publicacion Cuenta" toma cada cuenta del nodo que la manda, no del que la separo (en el medio estan las fotos)
+$mpc.parameters.value = $mpc.parameters.value.Replace('$(''Separar Cuentas'').item', '$(''Cuentas a Publicar'').item')
+$antesF = 'return ids.map((idFoto, i) => ({ json: { idFoto, texto: ''Cliente: '' + ap.nombreMostrar'
+$finF = ' + revisar(idFoto) }, pairedItem'
+$imgF = '($input.first().json || {}).imgKeyId'
+foreach($x in @($antesF, $finF, $imgF)){ if(-not $sepFotos.parameters.jsCode.Contains($x)){ throw ('Separar Fotos cambio: ' + $x) } }
+$sepFotos.parameters.jsCode = $porMayorJs + "`n" + $sepFotos.parameters.jsCode.Replace($imgF, '($(''Redis Leer ID Imagen'').first().json || {}).imgKeyId').Replace($finF, ' + porMayor' + $finF).Replace($antesF,
+  "// (30/12) Debajo del nombre, por donde sale: `"🇨🇴 Colombia · sale por el Mayor`"`nconst porMayor = salePorMayorJK(`$('Separar Cuentas').all().map(i => i.json).filter(c => c && c.grupo).map(c => c.pais));`n" + $antesF)
+$dcs = & $nodoDe 'Datos Correccion Supabase'
+$viejoDcs = 'cuentas: [{ id: v.idCuenta || '''', texto: v.datos, monto: v.monto }],'
+if(-not $dcs.parameters.jsCode.Contains($viejoDcs)){ throw 'Datos Correccion Supabase cambio: revisar' }
+$dcs.parameters.jsCode = $dcs.parameters.jsCode.Replace($viejoDcs, 'cuentas: [Object.assign({ id: v.idCuenta || '''', texto: v.datos, monto: v.monto }, v.grupo ? { grupo: v.grupo } : {}, v.grupoPais ? { pais: v.pais || '''', grupoPais: v.grupoPais, textoPais: v.textoPais || '''' } : {})],')
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
-$nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos)."
+$nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos). **Sale por el mayor (30/12):** el dinero sale SOLO en el grupo del pais (tambien ZELLE), con el letrero BS NUEVO; en transferir queda una copia de constancia y Redis enlaza los dos mensajes (detal_por_mayor_jk.js)."
 
 $wf = [ordered]@{
   name = 'Bot JK - Publicar y Registrar Operacion'
