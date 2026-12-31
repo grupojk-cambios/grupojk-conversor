@@ -574,9 +574,11 @@ monedasHoy = conHojaJK(monedasHoy, paises);
 const noSeRecibe = pais => ['envio', 'cerrado'].indexOf(estadoPaisJK(monedasHoy, pais)) !== -1;
 __ESPERA_MONEDA__
 __EFECTIVO_CIUDAD__
+__SI_HAY__
+const siHayHoy = siHayHoyJK(lista, monedasHoy);
 const efectivoHoy = paises.filter(esEfectivoJK).map(p => ({ nombre: p.nombre, ciudades: p.ciudades || '', activo: p.activo || '' }));
 const sinEfectivoEn = efectivoApagado ? [] : efectivoHoy.filter(apagadaJK).map(lugarDeFilaJK);
-const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : sinEfectivoEn.length ? '- EFECTIVO (dolares) EN VENEZUELA, POR CIUDAD: hoy NO HAY en ' + sinEfectivoEn.join('; ') + '. Si lo quiere en una de esas, NO cotices: responde "En este momento no tenemos efectivo en <esa ciudad> 🙏". En las demas ciudades de la lista, atiende normal. Si pregunta si hay efectivo y no dijo la ciudad, preguntale en que ciudad lo recibe. Los bolivares van aparte.' : ''].filter(Boolean).join('\n');
+const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : sinEfectivoEn.length ? '- EFECTIVO (dolares) EN VENEZUELA, POR CIUDAD: hoy NO HAY en ' + sinEfectivoEn.join('; ') + '. Si lo quiere en una de esas, NO cotices: responde "En este momento no tenemos efectivo en <esa ciudad> 🙏". En las demas ciudades de la lista, atiende normal. Si pregunta si hay efectivo y no dijo la ciudad, preguntale en que ciudad lo recibe. Los bolivares van aparte.' : '', textoSiHayIA(siHayHoy)].filter(Boolean).join('\n');
 const sinMonedaHoy = sinMonedaHoyJK(monedasHoy, nombreMonedaJK);      // (31/12) lo que hoy no se puede enviar: lo usa "Revisar Operacion"
 const cuentasIA = cuentas.filter(c => !noSeRecibe(c.Pais));
 // Para la calculadora: { 'Chile': 'envio', ... }, con el dia (lo de ayer no vale).
@@ -632,7 +634,7 @@ if (paisPorPrefijo) {
 let sessionId = '';
 try { sessionId = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 
-return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, sinMonedaHoy, efectivoHoy, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
+return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, sinMonedaHoy, siHayHoy, efectivoHoy, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -4060,6 +4062,8 @@ $nodes += [ordered]@{
 
 __CUENTA_VENTAS__
 __FRASE_VOUCHER__
+__MONEDAS_JK__
+__SI_HAY__
 // Lo que de verdad se le contesta al cliente.
 const j = $input.first().json || {};
 const { intermediateSteps, recalcular, ...resto } = j;
@@ -4095,6 +4099,8 @@ try {
     texto = sinCuentasCerradoJK(texto, monC, $('Code in JavaScript').first().json.cuentas, ro.cuandoAbre, t => traePrecio(t, false));
   }
 } catch(e){}
+// (31/12) La IA dijo "no hay" de una moneda que hoy SI hay (repitio lo que habia dicho mas temprano): se corrige (si_hay_jk.js).
+if (!ro.fraseEspera) try { texto = corrigeNoHayJK(texto, $('Cuando lo Llama el Bot').first().json.mensajeCombinado, $('Code in JavaScript').first().json.siHayHoy); } catch(e){}
 if (ro.avisoFrase) res = Object.assign({}, res, { avisoFrase: ro.avisoFrase });      // "Separar Respuesta" lo manda en un mensaje aparte
 return [{ json: texto === String(res.output || '') ? res : Object.assign({}, res, { output: texto }) }];
 '@ }
@@ -4185,6 +4191,14 @@ $mayorTxt = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build_mayor.
 $mEstados = [regex]::Match($mayorTxt, '(?ms)^const ESTADO_DE_CIUDAD = \{.*?\};')
 if(-not $mEstados.Success){ throw 'No encuentro ESTADO_DE_CIUDAD en build_mayor.ps1' }
 $efectivoJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'efectivo_ciudad_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd().Replace('__ESTADO_DE_CIUDAD__', $mEstados.Value)
+# Lo que SI hay hoy (si_hay_jk.js, 31/12). "Respuesta Final" lleva solo los nombres de las monedas de disponibilidad_jk.js
+$siHayJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'si_hay_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$mMonedas = [regex]::Match($dispJs.Replace("`r`n", "`n"), '(?s)const MONEDAS_JK = \[.*?\n\];\nconst nombreMonedaJK[^\n]*\nconst llanoMonedaJK[^\n]*')
+$mEnJK = [regex]::Match($dispJs.Replace("`r`n", "`n"), '(?s)function monedasEnJK\(t\)\{.*?\n\}')
+if(-not $mMonedas.Success -or -not $mEnJK.Success){ throw 'No encuentro MONEDAS_JK o monedasEnJK en disponibilidad_jk.js' }
+$nSiHay = 0
+foreach($n in $nodes){ if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__SI_HAY__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__SI_HAY__', $siHayJs).Replace('__MONEDAS_JK__', ($mMonedas.Value + "`n" + $mEnJK.Value)); $nSiHay++ } }
+if($nSiHay -ne 2){ throw "Lo que si hay quedo en $nSiHay nodos (deben ser 2)." }
 $nEfectivo = 0
 foreach($n in $nodes){ if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__EFECTIVO_CIUDAD__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__EFECTIVO_CIUDAD__', $efectivoJs); $nEfectivo++ } }
 if($nEfectivo -ne 3){ throw "El efectivo por ciudad quedo en $nEfectivo nodos (deben ser 3)." }

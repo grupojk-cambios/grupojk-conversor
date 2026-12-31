@@ -4,7 +4,9 @@ import { readFileSync } from 'fs';
 const wf = JSON.parse(readFileSync('workflow_ia_atencion.json', 'utf8').replace(/^\uFEFF/, ''));
 const nodo = n => wf.nodes.find(x => x.name === n);
 const principal = nodo('Code in JavaScript').parameters.jsCode, calculadora = nodo('Calculadora de Conversion').parameters.jsCode;
-let f = 0; const chk = (c, t, d = '') => { if (!c) f++; console.log('  ' + (c ? 'OK   ' : 'FALLO') + ' ' + t + (c ? '' : ' -> ' + d)); };
+let f = 0; // Lo que se le dice a la IA sin el renglon de lo que SI hay (31/12, si_hay_jk.js; se prueba en test_si_hay_ia.mjs).
+const sinSi = x => x.r.monedasHoyTexto.replace(/\n?SI HAY HOY:.*$/, '');
+const chk = (c, t, d = '') => { if (!c) f++; console.log('  ' + (c ? 'OK   ' : 'FALLO') + ' ' + t + (c ? '' : ' -> ' + d)); };
 
 const TASAS = ['Pais,Tasa Envio,Margen Envio,Tasa Recibo,Margen Recibo,Codigo,Moneda', 'Ecuador,1,0,1,0,USD,Dolares', 'Chile,900,5,950,5,CLP,Pesos chilenos', 'Colombia,3600,5,3700,5,COP,Pesos colombianos',
   'Venezuela,1000,5,1100,5,VES,Bolivares', 'Republica Dominicana,60,5,62,5,DOP,Pesos dominicanos', 'Efectivo Venezuela-Zulia,1,5,1,5,USD,Dolares'].join('\n');
@@ -25,11 +27,11 @@ const SOLO = { Chile: { e: 'si', solo: 'envio' }, Dominicana: { e: 'si', solo: '
 
 console.log('=== sin nada anotado, todo como siempre ===');
 for (const [t, x] of [['nadie ha dicho nada', correr(null)], ['lo de AYER no vale', correr(SOLO, { dia: '2026-01-01' })], ['Redis fallo', correr(null, { redis: { error: 'x' } })], ['"si hay" normal', correr({ Chile: { e: 'si' }, Venezuela: { e: 'si', max: 500 } })]])
-  chk(x.r.monedasHoyTexto === '' && paisesIA(x) === 'Chile,Colombia,Ecuador' && x.calc('Chile', 'Colombia').ok && x.calc('Ecuador', 'Republica Dominicana').ok && !x.calc('Ecuador', 'Venezuela').aviso, t, JSON.stringify(x.r));
+  chk(sinSi(x) === '' && paisesIA(x) === 'Chile,Colombia,Ecuador' && x.calc('Chile', 'Colombia').ok && x.calc('Ecuador', 'Republica Dominicana').ok && !x.calc('Ecuador', 'Venezuela').aviso, t, JSON.stringify(x.r));
 
 console.log('=== solo al detal / solo al mayor (26/12) ===');
 { const d = correr({ Venezuela: { e: 'si', lado: { detal: 'si', mayor: 'no' } } }), y = correr({ Venezuela: { e: 'si', lado: { detal: 'no', mayor: 'si' } } });
-  chk(d.r.monedasHoyTexto === '' && !d.calc('Ecuador', 'Venezuela').aviso, '"solo al detal": el detal vende normal', d.r.monedasHoyTexto);
+  chk(sinSi(d) === '' && !d.calc('Ecuador', 'Venezuela').aviso, '"solo al detal": el detal vende normal', d.r.monedasHoyTexto);
   chk(/De momento no tenemos bolívares/.test(y.r.monedasHoyTexto), '"solo al mayor": el detal dice que de momento no hay', y.r.monedasHoyTexto); }
 
 console.log('=== solo envio / solo recibir ===');
@@ -39,7 +41,7 @@ chk(s.calc('Ecuador', 'Chile').ok && s.calc('Colombia', 'Chile').ok, 'enviar HAC
 chk(!a.ok && /NO ENVIAMOS a Republica Dominicana/.test(a.error), 'enviar HACIA Dominicana: no da tasa', JSON.stringify(a));
 chk(s.calc('Republica Dominicana', 'Ecuador').ok && s.calc('Ecuador', 'Colombia').ok, 'pagar DESDE Dominicana, y los demas: normal');
 chk(paisesIA(s) === 'Colombia,Ecuador' && s.r.cuentas.length === 3, 'la IA no recibe la cuenta de Chile (el resto del bot la sigue reconociendo)', paisesIA(s));
-chk(/Chile: SOLO ENVIAMOS/.test(s.r.monedasHoyTexto) && /República Dominicana: SOLO RECIBIMOS/.test(s.r.monedasHoyTexto) && !/Colombia/.test(s.r.monedasHoyTexto), 'se lo explica a la IA', s.r.monedasHoyTexto);
+chk(/Chile: SOLO ENVIAMOS/.test(s.r.monedasHoyTexto) && /República Dominicana: SOLO RECIBIMOS/.test(s.r.monedasHoyTexto) && !/Colombia/.test(sinSi(s)), 'se lo explica a la IA', s.r.monedasHoyTexto);
 const col = correr({ Colombia: { e: 'si', solo: 'envio' } }, { tel: '573000000001' }).r.clienteContexto;
 chk(/HOY NO RECIBIMOS desde Colombia/.test(col) && !/un asesor se la pasa/.test(col), 'cliente con numero de Colombia: no le ofrece esa cuenta', col);
 
