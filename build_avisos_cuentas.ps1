@@ -97,7 +97,7 @@ $appHojaJs = $appHojaJs.Replace('await fetch(', 'await fetchHoja(').Replace('loc
 
 # --- de la app (src/GeneradorEstados.jsx): la Pizarra Global ---
 $gen = Leer-Texto 'src\GeneradorEstados.jsx'
-$formatearTasaJs = Sacar-Bloque $gen 'const formatearTasa = (valor) => {' "`n}`n" 'formatearTasa'
+$formatearTasaJs = Sacar-Bloque (Leer-Texto 'src\formatearTasa.js') 'const formatearTasa = (valor) => {' "`n}`n" 'formatearTasa'
 $pizarraJs = Sacar-Bloque $gen '  const generarTextoPizarra = () => {' "`n  };`n" 'generarTextoPizarra'
 $fechaApp = "new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })"
 if(-not $pizarraJs.Contains($fechaApp)){ throw 'La pizarra de la app cambio la fecha: revisa build_avisos_cuentas.ps1' }
@@ -138,7 +138,7 @@ $entenderCode = @'
 // no es un pedido de datos lo contesta la IA. En AVISOS (e.mover) una orden sin citar no se atiende: se le dice donde escribirla.
 const e = $input.first().json || {};
 const audio = e.audio === true;
-const texto = String(e.texto || '').trim();
+const texto = String(e.texto || '').trim().replace(/\b(t)aza(s?)\b/gi, '$1asa$2');      // los audios escriben "taza" (30/12)
 if (!texto) return [];
 __HORARIO_JK__
 __DISPONIBILIDAD__
@@ -690,6 +690,31 @@ __PIZARRA__
 
 if (p.pedido === 'tasa_historial'){      // no usa la hoja: lo guardado en Supabase
   const filasH = (() => { try { return $('Historial de Tasas').all().map(i => i.json); } catch(e){ return [{ error: 'x' }]; } })();
+  // (30/12) Si preguntan por hoy se suma lo que dice la hoja AHORA (el historial mira cada 2 horas). "País activo" no importa: con todo en No,
+  // las tasas siguen en la hoja. Si Google no contesta, queda lo guardado.
+  const ahoraH = Date.now(), hoyH = new Date(ahoraH - 5 * 3600000).toISOString().slice(0, 10), malH = filasH.some(f => f && f.error);
+  let paisesH = PAISES_INICIALES;
+  try {
+    CSV_DE_LA_HOJA = String((($('Consultar Tasas').first() || {}).json || {}).data || '');
+    if (/^[^\n]*tasa\s*env/i.test(CSV_DE_LA_HOJA) && await sincronizarGoogleSheets()){
+      paisesH = cargarPaises();
+      if (p.rango.hasta === hoyH && !malH) filasH.push(...cambiosHT(filasDeHojaHT(paisesH, { esEcuador, calcularConversion, tieneTasaVIP, tieneTasaMayorRST, tieneTasaMayorVolumen }), filasH, true, ahoraH)
+        .map(f => Object.assign(f, { creado: new Date(ahoraH).toISOString(), id: Number.MAX_SAFE_INTEGER })));
+    }
+  } catch(e){}
+  if (p.imagen){
+    // ---------- la foto de la Pizarra Global (30/12) ---------- una por cada 9 paises, como la app. La toma "Tomar Foto"; si no se puede, va el enlace.
+    if (malH) return [salida(responderHistorialHT(p, filasH, formatearTasa))];
+    if (p.rango.desde !== p.rango.hasta) return [salida('La imagen es de un solo día. ¿De cuál? Ej.: *la imagen de ayer al detal*.')];
+    const fotos = [];
+    for (const m of p.modo ? [p.modo] : ['detal', 'mayor']){
+      const fs = filasFotoHT(p, filasH, m, paisesH, { isCajaDolar, obtenerComisionVIP });
+      for (let i = 0; i < fs.length; i += 9)
+        fotos.push({ json: { foto: enlaceFotoHT('imagen', p.rango.hasta, m, fs.slice(i, i + 9)), enlace: enlaceFotoHT('foto', p.rango.hasta, m, fs), modo: m, msgId: p.msgId, jid: p.jid,
+          texto: '📅 Tasas del ' + fechaHT(p.rango.hasta) + ' (' + m.toUpperCase() + ')' + (fs.length > 9 ? ' · parte ' + (i / 9 + 1) + ' de ' + Math.ceil(fs.length / 9) : '') } });
+    }
+    if (fotos.length) return fotos;
+  }
   return [salida((p.audio ? '🎤 Entendí: "' + String(p.texto || '').slice(0, 200) + '"\n' : '') + responderHistorialHT(p, filasH, formatearTasa))];
 }
 
@@ -819,6 +844,7 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
     const modos = p.modo === 'ambos' ? ['mayor', 'detal'] : [p.modo];
     for (const m of modos){
       let t = pizarra(todosPaises, m);
+      if (!/ ➔ /.test(t)){ salidas.push(salida('⚠️ En la hoja están todos los países en *No*, por eso la pizarra ' + m.toUpperCase() + ' sale vacía. Para ver las tasas igual escribe *tasas de hoy al ' + m + '* o *la imagen de hoy al ' + m + '*.')); continue; }
       if (p.paises && p.paises.length){
         const lineas = t.split('\n');
         const suyas = lineas.filter(l => l.indexOf(' ➔ ') !== -1 && p.paises.some(k => normP(l).indexOf('*' + k + ' (') !== -1));
@@ -856,10 +882,16 @@ if (p.pedido === 'pizarra' || p.pedido === 'tasa_par' || p.pedido === 'cotizar')
       salidas.push(salida('¿De *' + orig.nombre + '* hacia qué otro país quieres la tasa?'));
     } else if (p.pedido === 'tasa_par'){
       const modos = p.modo === 'ambos' ? ['detal', 'mayor'] : p.modo ? [p.modo] : ['detal', 'mayor'];
-      const lineas = ['💱 *' + orig.nombre + ' ➔ ' + dest.nombre + '*'].concat(notaActivo(orig, dest));
-      for (const m of modos){
-        const t = tasaPar(orig, dest, m);
-        if (t > 0) lineas.push('• *' + labelModo(m) + ':* 1 ' + orig.codigo + ' = *' + formatearTasa(t) + ' ' + dest.codigo + '*');
+      const lineas = [];
+      // (30/12) "Pásame la tasa de Colombia, enviar y recibir": las dos. Y una tasa muy chica (COP -> $) va al reves: 1 USD = 3587,47 COP.
+      const tR = normP(p.texto), lasDos = listaP.length === 1 && /\benvi/.test(tR) && /\brecib/.test(tR);
+      if (lasDos && normP(orig.nombre) !== 'ecuador') [orig, dest] = [dest, orig];
+      for (const [o, d] of lasDos ? [[orig, dest], [dest, orig]] : [[orig, dest]]){
+        lineas.push((lineas.length ? '\n' : '') + '💱 *' + o.nombre + ' ➔ ' + d.nombre + '*', ...notaActivo(o, d));
+        for (const m of modos){
+          const t = tasaPar(o, d, m);
+          if (t > 0) lineas.push('• *' + labelModo(m) + ':* 1 ' + (t < 0.01 ? d.codigo + ' = *' + formatearTasa(1 / t) + ' ' + o.codigo : o.codigo + ' = *' + formatearTasa(t) + ' ' + d.codigo) + '*');
+        }
       }
       if (!p.modo && normP(orig.nombre) === 'ecuador' && tieneTasaMayorRST(dest)){
         const tRst = tasaPar(orig, dest, 'mayor_rst');
@@ -974,6 +1006,8 @@ $nota = @'
 - **Encender y apagar países en la hoja (23/12):** "si hay Argentina" pone **Si** en la columna "País activo" de la hoja de tasas; "no hay Argentina", **No**; "si hay Chile solo envío", **Solo Envio**; "solo recibir", **Solo Recibo**. "Ya no hay bs por hoy" no la toca. Después la vuelve a leer y dice cómo quedó.
 - **Elegir la cuenta de hoy (mayor):** "hoy pasa la internacional de Darío". Busca esa cuenta en la hoja (tiene que estar en SI) y ese día la da en vez de la del turno. "hoy pasa la que toca" la quita. Al otro día sigue el turno solo. **"usemos la cuenta de ayer"** (o "la misma de ayer") pone la del último día trabajado, y mañana sigue la que tocaba hoy. El detal no cambia.
 - **A qué tasa se vendió un día:** "a qué tasa vendí el 12 de diciembre", "tasa de Colombia ayer", y después "¿y el 11?" o "¿y al mayor?". Sale de la tabla historial_tasas, que llena "Historial de tasas" (cada 2 horas) y el bot de tasas de Telegram. Empieza el 10/12/2026.
+- **Las tasas de hoy, aunque todo esté en "No" (30/12):** "dame las tasas de hoy". Suma lo que dice la hoja en ese momento y no mira "País activo".
+- **La imagen de la Pizarra Global de cualquier día (30/12):** "dame la imagen de hoy al detal", "la imagen de ayer al mayor". La fotografía el servicio **gotenberg** (Easypanel, http://gotenberg:3000), que abre la app con las tasas de ese día. Si no contesta, el bot manda un enlace para descargarla.
 - **Horario:** "horario navideño", "¿abren el 24?". Sale de horario_jk.js.
 - **Cualquier pregunta sobre Cambios JK:** "¿cuánto debe Juan?", "¿cuántos RST faltan por cobrar?", "ganancia de ayer". Lee Supabase (el del bot y el contable, **solo lectura**), suma con código y la IA solo redacta. Si no tiene el dato, lo dice. Máximo 2 meses por pregunta.
 
@@ -1167,6 +1201,49 @@ $nodes = @(
   [ordered]@{ parameters = @{ jsCode = 'return $input.all();' }; id = ($P + '0023-4a00-8a00-ctamensaje01'); name = 'Mensajes a Enviar'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2280, ($y + 160)) }
 )
 
+# ===================== LA FOTO DE LA PIZARRA GLOBAL (30/12) =====================
+# Armar Respuesta deja un item por foto (json.foto = la pantalla #/imagen/ de la app). Gotenberg la abre y le toma la foto, y Evolution la manda.
+$fotoDe = "`$('Armar Respuesta').all().filter(x => x.json.foto)[`$itemIndex].json"
+$enlaceFotoCode = @'
+// Si alguna foto no se pudo tomar o mandar, va UN enlace por modo para abrirla y descargarla en el telefono.
+const fotos = $('Armar Respuesta').all().map(i => i.json).filter(j => j.foto), salio = $input.all().map(i => !!((i.json || {}).key || {}).id);
+const faltan = fotos.filter((f, i) => !salio[i]), modos = [...new Set(faltan.map(f => f.modo))];
+return modos.map(m => { const f = faltan.find(x => x.modo === m);
+  return { json: { jid: f.jid, msgId: f.msgId, texto: '⚠️ No pude mandar la imagen aquí. Ábrela y descárgala en este enlace:\n' + f.texto.replace(/ · parte .*$/, '') + '\n' + f.enlace } }; });
+'@
+$nodes += [ordered]@{
+  parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ !!$json.foto }}'; value2 = '={{true}}' } ) } }
+  id = ($P + '0045-4a00-8a00-ctaesimagen1'); name = '¿Es Imagen?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2280, 1340)
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ method = 'POST'; url = 'http://gotenberg:3000/forms/chromium/screenshot/url'; sendBody = $true; contentType = 'multipart-form-data'
+                           bodyParameters = @{ parameters = @(
+                             [ordered]@{ parameterType = 'formData'; name = 'url'; value = '={{ $json.foto }}' },
+                             [ordered]@{ parameterType = 'formData'; name = 'width'; value = '900' },
+                             [ordered]@{ parameterType = 'formData'; name = 'height'; value = '1600' },
+                             [ordered]@{ parameterType = 'formData'; name = 'clip'; value = 'true' },
+                             [ordered]@{ parameterType = 'formData'; name = 'format'; value = 'png' },
+                             [ordered]@{ parameterType = 'formData'; name = 'waitForExpression'; value = 'window.fotoLista === true' } ) }
+                           options = [ordered]@{ timeout = 45000; response = @{ response = @{ responseFormat = 'file'; outputPropertyName = 'data' } }; batching = @{ batch = @{ batchSize = 1; batchInterval = 100 } } } }
+  id = ($P + '0046-4a00-8a00-ctatomafoto1'); name = 'Tomar Foto'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2520, 1340)
+  onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ operation = 'binaryToPropery'; binaryPropertyName = 'data'; destinationKey = 'base64'; options = @{} }
+  id = ($P + '0047-4a00-8a00-ctafotob6401'); name = 'Foto a Texto'; type = 'n8n-nodes-base.extractFromFile'; typeVersion = 1; position = @(2760, 1340)
+  onError = 'continueRegularOutput'; alwaysOutputData = $true
+}
+$nodes += [ordered]@{
+  parameters = [ordered]@{ method = 'POST'; url = 'http://evolution-api:8080/message/sendMedia/BOT%20JK%20Kelvin'
+                           authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
+                           headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
+                           jsonBody = ('={{ JSON.stringify({ number: ' + $fotoDe + '.jid, mediatype: "image", mimetype: "image/png", fileName: "pizarra.png", caption: ' + $fotoDe + '.texto, media: $json.base64 || "" }) }}')
+                           options = @{ timeout = 60000; batching = @{ batch = @{ batchSize = 1; batchInterval = 700 } } } }
+  id = ($P + '0048-4a00-8a00-ctamandafot1'); name = 'Mandar Foto'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3000, 1340)
+  onError = 'continueRegularOutput'; retryOnFail = $false; alwaysOutputData = $true; credentials = $evoHttpCred
+}
+$nodes += [ordered]@{ parameters = @{ jsCode = $enlaceFotoCode }; id = ($P + '0049-4a00-8a00-ctaenlacefo1'); name = 'Enlace si Fallo la Foto'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3240, 1340) }
+
 function C($destino){ return @{ main = @( ,@( @{ node = $destino; type = 'main'; index = 0 } ) ) } }
 function C2($si, $no){ return @{ main = @( @( @{ node = $si; type = 'main'; index = 0 } ), @( @{ node = $no; type = 'main'; index = 0 } ) ) } }
 function C2Solo($si){ return @{ main = @( @( @{ node = $si; type = 'main'; index = 0 } ), @() ) } }
@@ -1196,7 +1273,12 @@ $connections = [ordered]@{
   'Pedidos de Moneda'      = (C 'Historial de Tasas')
   'Historial de Tasas'     = (C 'Armar Respuesta')
   'Armar Respuesta'        = (C '¿Es Moneda?')
-  '¿Es Moneda?'            = (C2 '¿Cambia la Hoja?' 'Mensajes a Enviar')
+  '¿Es Moneda?'            = (C2 '¿Cambia la Hoja?' '¿Es Imagen?')
+  '¿Es Imagen?'            = (C2 'Tomar Foto' 'Mensajes a Enviar')
+  'Tomar Foto'             = (C 'Foto a Texto')
+  'Foto a Texto'           = (C 'Mandar Foto')
+  'Mandar Foto'            = (C 'Enlace si Fallo la Foto')
+  'Enlace si Fallo la Foto' = (C 'Mensajes a Enviar')
   '¿Cambia la Hoja?'       = (C2 'Leer Filas de la Hoja' 'Redis Guardar Monedas')
   'Leer Filas de la Hoja'  = (C 'Filas de la Hoja')
   'Filas de la Hoja'       = (C 'Cambiar País Activo')

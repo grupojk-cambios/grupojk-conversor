@@ -67,7 +67,7 @@ const PAISES_HT = [
   ['costa rica', 'costa rica'], ['nicaragua', 'nicaragua'], ['honduras', 'honduras'], ['guatemala', 'guatemala'], ['cuba', 'cuba'], ['eeuu', 'eeuu|estados unidos'],
 ];
 const RELLENO_HT = new Set(('y e a al el la los las lo de del en para por con que cual fue es era hoy ayer antier anteayer dia dias semana mes pasado pasada esta este bot ok dame dime pero no digo '
-  + 'mayor detal detalle rst lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre').split(' '));
+  + 'mayor detal detalle rst imagen imagenes foto fotos damela damelas pasamela mandamela mandame pasame enviamela quiero tambien porfa lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre').split(' '));
 // null si no lo pide; rango null = falta el dia. 'antes' = la consulta anterior del historial (10 min), para "¿y el 11?", "¿y a Colombia?", "¿y al mayor?".
 function pideHistorialHT(texto, ahora, antes){
   const crudo = String(texto || '');
@@ -82,16 +82,24 @@ function pideHistorialHT(texto, ahora, antes){
     const re = new RegExp(' (?:' + rx + ')(?= )', 'g');
     if (re.test(resto)){ paises.push(canon); resto = resto.replace(re, ' '); }
   }
+  // (30/12) "dame las tasas que tenia hoy antes de poner no hay": lo de despues de "antes de" no cambia lo que piden
+  const tt = t.replace(/ (?:antes (?:de|que)|cuando|aunque) .*$/, ' ');
+  // (30/12) la foto de la Pizarra Global de ese dia: "dame la imagen de hoy al detal", "la imagen de las tasas del 28"
+  const imagen = /\b(?:imagen(?:es)?|fotos?)\b/.test(t) && !/\b(?:depositos?|comprobantes?|vouchers?|captur\w*|captures?|cliente\w*|pagos?|transferencias?|logos?|stickers?|si hay|cierre|apertura|horarios?|promo\w*)\b/.test(tt);
   const may = /\b(?:mayor|mayorista|rst)\b/.test(t), det = /\bdetal(?:le)?\b/.test(t), modo = may === det ? '' : may ? 'mayor' : 'detal';
-  const sale = (rango, ps, m) => ({ rango: { desde: rango.desde, hasta: rango.hasta }, paises: ps, modo: m });
+  const sale = (rango, ps, m) => Object.assign({ rango: { desde: rango.desde, hasta: rango.hasta }, paises: ps, modo: m }, imagen ? { imagen: true } : {});
   const vendi = /\b\w?vend(?:i|io|imos|iste|ieron|iamos|ia)\b/.test(t);
-  const tema = /\b(?:tasas?|pizarra)\b/.test(t) || (/\ba (?:como|cuanto|que precio)\b/.test(t) && (vendi || /\b(?:estaba|estuvo)\b/.test(t)));
+  const tema = /\b(?:tasas?|pizarra)\b/.test(t) || (/\ba (?:como|cuanto|que precio)\b/.test(t) && (vendi || /\b(?:estaba|estuvo)\b/.test(t)))
+    || (imagen && (r.dicho || !!modo) && resto.trim().split(' ').length <= 12);
   // lo que es de contabilidad, una orden o una queja no es esto
-  const otra = /\b(?:ganan\w*|ganam\w*|gast\w*|sald\w*|deud\w*|deb\w+|nominas?|sueldos?|cuentas?|operaciones|pedidos?|rst cobrados|cambia\w*|actualiza\w*|pon(?:er|le|la)?|borra\w*|corrig\w*)\b/.test(t)
-    || /(?<! a) cuant[oa]s? (?:se |nos )?(?:vend\w+|gan\w+|hay|quedan?)\b/.test(t);
+  const otra = /\b(?:ganan\w*|ganam\w*|gast\w*|sald\w*|deud\w*|deb\w+|nominas?|sueldos?|cuentas?|operaciones|pedidos?|rst cobrados|cambia\w*|actualiza\w*|pon(?:er|le|la)?|borra\w*|corrig\w*)\b/.test(tt)
+    || /(?<! a) cuant[oa]s? (?:se |nos )?(?:vend\w+|gan\w+|hay|quedan?)\b/.test(tt);
   if (tema && !otra){
     const pasado = vendi || /\b(?:estaba|estuvo|estuvieron|teniamos|tenia|tuvimos|dimos|dabamos|fue|fueron|era|eran|manejamos|usamos|use|publicamos|publique|pusimos|puse|quedo|cerro|cerramos|hubo)\b/.test(t);
     if (r.dicho && (r.desde < hoy || pasado)) return sale(r, paises, modo);
+    if (imagen) return sale(r, paises, modo);      // sin decir el dia, la de hoy
+    // (30/12) "dame las tasas de hoy": todas. Con un pais ("tasa de hoy Colombia") sigue siendo la tasa de ahora.
+    if (r.dicho && !paises.length && /\b(?:tasas|historial)\b/.test(t) && !/[$%]|\d{3,}/.test(crudo)) return sale(r, paises, modo);
     if (!r.dicho && /\bhistorial\b/.test(t)) return sale({ desde: masDias(hoy, -6), hasta: hoy }, paises, modo);
     // "¿a qué tasa vendí los bolívares?" sin decir el dia
     if (!r.dicho && vendi) return antes && antes.rango ? sale(antes.rango, paises.length ? paises : antes.paises, modo || antes.modo) : { rango: null, paises, modo };
@@ -99,15 +107,47 @@ function pideHistorialHT(texto, ahora, antes){
   }
   if (!antes || otra || /[$%]|\d{4,}(?!\s*$)/.test(crudo)) return null;
   const palabras = resto.trim().split(' ').filter(Boolean);
-  if (palabras.length > 8 || !(r.dicho || paises.length || modo) || !palabras.every(w => RELLENO_HT.has(w) || /^[\d/]+$/.test(w))) return null;
+  if (palabras.length > 8 || !(r.dicho || paises.length || modo || imagen) || !palabras.every(w => RELLENO_HT.has(w) || /^[\d/]+$/.test(w))) return null;
   if (!r.dicho && (/\d/.test(t) || !antes.rango)) return null;
-  return sale(r.dicho ? r : antes.rango, paises.length ? paises : antes.paises, modo || antes.modo);
+  const sigue = sale(r.dicho ? r : antes.rango, paises.length ? paises : antes.paises, modo || antes.modo);
+  return antes.imagen ? Object.assign(sigue, { imagen: true }) : sigue;      // "¿y la de ayer?" despues de una imagen: otra imagen
 }
 
 // ---------- contestar ----------
 const DIAS_HT = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES_HT = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const fechaHT = iso => { const d = new Date(iso + 'T00:00:00Z'); return DIAS_HT[d.getUTCDay()] + ' ' + d.getUTCDate() + ' de ' + MESES_HT[d.getUTCMonth()]; };
+// Las de recibir: las de esa fila o, si la cambiaron por Telegram (no las trae), las ultimas que se guardaron.
+const reciboHT = (todas, u) => numHT(u.tasa_recibo_detal) || numHT(u.tasa_recibo_mayor) || u.fuente !== 'telegram_tasas' ? u
+  : todas.filter(f => masNuevaHT(f, u) <= 0 && (numHT(f.tasa_recibo_detal) || numHT(f.tasa_recibo_mayor))).pop() || u;
+// (30/12, Kelvin: "que me de la imagen tal cual como si la descargara") Lo que sale en la foto de la Pizarra Global de ese dia: los mismos paises,
+// orden, bandera y minimo de la app, con lo ultimo guardado hasta ese dia. No mira "País activo": sirve con todo apagado.
+// Devuelve [[pais, codigo, bandera, minimo, envio, recibo, vip, comisionVip, rst, mil], ...] (asi lo lee src/datosFoto.js).
+function filasFotoHT(p, filas, modo, paisesHoja, motor){
+  const may = modo === 'mayor', dia = p.rango.hasta, out = [];
+  for (const x of paisesHoja){
+    if (motor.isCajaDolar(x)) continue;
+    const suyas = filas.filter(f => f && f.pais && f.dia <= dia && limpioHT(f.pais) === limpioHT(x.nombre)).sort(masNuevaHT), u = suyas[suyas.length - 1];
+    if (!u) continue;
+    const r = reciboHT(suyas, u), envio = numHT(may ? u.tasa_mayor_cuenta : u.tasa_detal) || 0, recibo = numHT(may ? r.tasa_recibo_mayor : r.tasa_recibo_detal) || 0;
+    if (!envio && !recibo) continue;
+    const pedidos = (p.paises || []).filter(z => z !== 'ecuador');
+    if (pedidos.length && !pedidos.some(z => (' ' + limpioHT(x.nombre) + ' ').includes(' ' + z + ' '))) continue;
+    out.push([x.nombre, x.codigo || '', x.iso2 || '', x.montoMinimo || 20, envio, recibo, may ? 0 : numHT(u.tasa_detal_vip) || 0, motor.obtenerComisionVIP(x), may ? numHT(u.tasa_mayor_rst) || 0 : 0, may ? numHT(u.tasa_mayor_1000) || 0 : 0]);
+  }
+  return out;
+}
+const APP_HT = 'https://grupojk-cambios.github.io/grupojk-conversor/';
+// Las tasas van dentro del enlace, despues del #: no salen del telefono de quien lo abre. vista 'foto' = para descargar; 'imagen' = la que se fotografia.
+function enlaceFotoHT(vista, dia, modo, filasF){
+  const bytes = encodeURIComponent(JSON.stringify({ d: dia, m: modo, f: filasF })).replace(/%([0-9A-F]{2})/g, (x, h) => String.fromCharCode(parseInt(h, 16))), L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 3){
+    const a = bytes.charCodeAt(i), b = bytes.charCodeAt(i + 1), c = bytes.charCodeAt(i + 2);
+    s += L[a >> 2] + L[((a & 3) << 4) | (b >> 4)] + (isNaN(b) ? '' : L[((b & 15) << 2) | (c >> 6)]) + (isNaN(b) || isNaN(c) ? '' : L[c & 63]);
+  }
+  return APP_HT + '#/' + vista + '/' + s;
+}
 const cortaHT = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
 function responderHistorialHT(p, filas, formato){
   const { desde, hasta } = p.rango, unDia = desde === hasta;
@@ -128,6 +168,10 @@ function responderHistorialHT(p, filas, formato){
       if (n(f.tasa_mayor_1000)) L.push('1000$+ ' + n(f.tasa_mayor_1000));
     }
     return L.join(' · ');
+  };
+  const corto = f => {      // en la lista de todos los paises: "recibo 3731,86 / 3587,47"
+    const d = suelto || p.modo === 'detal' ? n(f.tasa_recibo_detal) : '', m = suelto || p.modo === 'mayor' ? n(f.tasa_recibo_mayor) : '';
+    return d || m ? ' · recibo ' + [d, m].filter(Boolean).join(' / ') : '';
   };
   const recibir = f => {
     const d = suelto || p.modo === 'detal' ? n(f.tasa_recibo_detal) : '', m = suelto || p.modo === 'mayor' ? n(f.tasa_recibo_mayor) : '';
@@ -169,13 +213,14 @@ function responderHistorialHT(p, filas, formato){
     const vieja = !delDia.length ? ' _(anotada el ' + cortaHT(antes.dia) + ')_' : '';
     if (!conNombre){
       const cambio = pasos.length > (antes ? 0 : 1) ? ' _(cambió ese día)_' : '';
-      lineas.push({ nombre, t: texto(ultima) + vieja + cambio });
+      lineas.push({ nombre, t: texto(ultima) + corto(reciboHT(todas, ultima)) + vieja + cambio });
       continue;
     }
     const tramos = (antes ? [antes] : []).concat(pasos), t = [];
     if (tramos.length <= 1) t.push(texto(ultima, true) + vieja);
     else tramos.slice(-15).forEach((f, i, a) => t.push('\n  • ' + (f === antes ? 'hasta las ' + cuando(a[i + 1]) : 'desde las ' + cuando(f)) + ': ' + texto(f, true)));
-    if (recibir(ultima)) t.push('\n  • ' + recibir(ultima));
+    const ur = reciboHT(todas, ultima);
+    if (recibir(ur)) t.push('\n  • ' + recibir(ur));
     lineas.push({ nombre, t: t.join('') });
   }
   // todas las ciudades de Venezuela en efectivo con la misma tasa: una sola linea
@@ -186,6 +231,6 @@ function responderHistorialHT(p, filas, formato){
   if (!lineas.length) return faltan.length ? '📅 ' + cual.charAt(0).toUpperCase() + cual.slice(1) + '\n' + L.join('\n') : 'No tengo tasas guardadas de ' + (unDia ? 'ese día (' + cual + ').' : 'esas fechas (' + cual + ').');
   // Hasta que arranco la revision de la hoja solo se guardaba lo cambiado por Telegram.
   const revisado = filas.some(f => f && /^(?:revision_hoja|foto_cierre)$/.test(f.fuente) && f.dia <= desde);
-  return '📅 *Tasas ' + (unDia ? 'del ' : '') + cual + '*' + (p.modo ? ' (' + p.modo.toUpperCase() + ')' : '') + '\n_Desde Ecuador, por 1$_\n\n' + L.join('\n')
+  return '📅 *Tasas ' + (unDia ? 'del ' : '') + cual + '*' + (p.modo ? ' (' + p.modo.toUpperCase() + ')' : '') + '\n_Desde Ecuador, por 1$_' + (/ · recibo /.test(L.join()) ? '\n_Recibo' + (suelto ? ' (detal / mayor)' : '') + ': cuánto de allá es 1$_' : '') + '\n\n' + L.join('\n')
     + (revisado ? '' : '\n\n⚠️ De esa fecha solo tengo lo que se cambió por Telegram. Si alguien cambió la hoja a mano, ese cambio no quedó guardado.');
 }

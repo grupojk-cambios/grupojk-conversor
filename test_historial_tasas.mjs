@@ -176,5 +176,73 @@ console.log('\n=== 4) Cableado ===');
   const f = (readFileSync('historial_tasas.js', 'utf8').replace(/\r\n/g, '\n')).trimEnd();
   chk([que, entC, arm].every(c => c.replace(/\r\n/g, '\n').includes(f)), 'los tres nodos llevan historial_tasas.js tal cual');
 }
+console.log('\n=== 5) "Dame las tasas de hoy" y la imagen (30/12) ===');
+const { leerFoto } = await import('./src/datosFoto.js');
+{
+  const HOY = '2026-12-23', AYER = '2026-12-22';
+  for (const [t, dia, modo, img] of [
+    ['dame las tasas de hoy', HOY, '', false], ['tasas de hoy', HOY, '', false], ['dame las tazas de hoy', HOY, '', false], ['historial de tasas de hoy', HOY, '', false],
+    ['dame las tasas que yo tenía hoy antes de pasar no hay', HOY, '', false], ['dame las tasas que tenia hoy antes de poner no hay', HOY, '', false], ['tasas de hoy al mayor', HOY, 'mayor', false],
+    ['dame la imagen de hoy al detal', HOY, 'detal', true], ['la imagen de las tasas de ayer', AYER, '', true], ['pásame la imagen del 12 al mayor', D12, 'mayor', true],
+    ['mándame la foto de la pizarra de ayer al detal', AYER, 'detal', true], ['dame la imagen de las tasas', HOY, '', true]]){
+    const r = await ent(t);
+    chk(r && r.pedido === 'tasa_historial' && r.rango.desde === dia && r.rango.hasta === dia && r.modo === modo && !!r.imagen === img, '"' + t + '"', r);
+  }
+  for (const t of ['la foto del deposito de ayer', 'dame la imagen del comprobante de hoy', 'tasa de hoy Colombia', 'pizarra detal', 'cuanto ganamos hoy', 'si hay todas', 'no hay bs', 'tasa Colombia mayor de hoy']){
+    const r = await ent(t); chk(!r || r.pedido !== 'tasa_historial', '"' + t + '" no es esto', r);
+  }
+  const m = {}; await ent('dame la imagen de hoy al detal', m);
+  const s = await ent('y la de ayer', m), y = await ent('y al mayor', m);
+  chk(s.imagen && s.rango.desde === AYER && s.modo === 'detal' && y.imagen && y.modo === 'mayor' && y.rango.desde === AYER, 'despues de una imagen, "y la de ayer" y "y al mayor" son otra imagen', [s, y]);
+
+  // todo apagado en la hoja y la foto de anoche guardada
+  const apagada = v => hoja(v).split('\n').map((l, i) => l + (i ? ',No' : ',País activo')).join('\n');
+  const previas = guardar(await vuelta([], ec(AYER, '23:00')), ec(AYER, '23:00'));
+  const pide = async (texto, filas, csv) => { const p = await ent(texto);
+    return correr(arm, { ahora: AHORA, tablas: Object.assign({ 'Entender Pedido': [p], 'Historial de Tasas': filas }, csv === undefined ? {} : { 'Consultar Tasas': [{ data: csv }] }) }); };
+  const t = (await pide('dame las tasas de hoy', previas, apagada()))[0].texto;
+  console.log(t.replace(/^/gm, '      | '));
+  chk(/\*Colombia:\* detal \*3[.,]?880/.test(t) && /recibo 3[.,]?914.* \/ 3[.,]?876/.test(t) && !/anotada el/.test(t) && !/cambió/.test(t), 'con todos los paises en No: las tasas de hoy, con las de recibir', t);
+  const c = (await pide('dame las tasas de hoy', previas, apagada(4050)))[0].texto;
+  chk(/3[.,]?928/.test(c) && /cambió ese día/.test(c), 'si la hoja cambio hace un rato (el historial aun no paso): la nueva', c);
+  const g = (await pide('dame las tasas de hoy', previas, '<html>error</html>'))[0].texto;
+  chk(/3[.,]?880/.test(g) && /anotada el 22\/12/.test(g), 'si Google no contesta: lo guardado, diciendo de cuando es', g);
+  const a = (await pide('tasas de ayer', previas, apagada(4050)))[0].texto;
+  chk(/3[.,]?880/.test(a) && !/3[.,]?928/.test(a), 'las de ayer no se mezclan con las de ahora', a);
+
+  const f = await pide('dame la imagen de hoy al detal', previas, apagada());
+  const d = f[0].foto && leerFoto(f[0].foto.split('#/imagen/')[1]);
+  chk(f.length === 1 && d && d.dia === HOY && d.fecha === '23/12/2026' && d.modo === 'detal' && d.filas.map(x => x.pais.nombre).join() === 'Colombia,Venezuela,Europa', 'la imagen: los paises de la pizarra (sin Zelle, efectivo ni lo que no tiene tasa)', d || f);
+  const co = d.filas[0];
+  chk(co.tasaEnvio === 3880 && co.tasaRecibo === 3914 && co.tasaEnvioVIP === 3900 && co.tasaMayorRST === 0 && co.pais.codigo === 'COP' && co.pais.iso2 === 'co', '   ...con sus tasas de detal', co);
+  const dos = await pide('la imagen de las tasas de ayer', previas, apagada(4050)), dm = leerFoto(dos[1].enlace.split('#/foto/')[1]);
+  chk(dos.length === 2 && dos.map(x => x.modo).join() === 'detal,mayor' && dm.filas[0].tasaEnvio === 3920 && dm.filas[0].tasaMayorRST === 3940 && dm.filas[0].tasaMayorVol === 3960 && dm.dia === AYER, 'sin decir detal o mayor: las dos, con las tasas de ese dia', dm);
+  const muchos = apagada() + '\n' + ['Perú', 'Chile', 'Argentina', 'Uruguay', 'Brasil', 'México', 'Paraguay', 'Guatemala'].map(n => n + ',10,5,11,5,,,,,4,4,,,,,,No').join('\n');
+  const v = await pide('imagen de hoy al mayor', previas, muchos);
+  chk(v.length === 2 && /parte 1 de 2/.test(v[0].texto) && leerFoto(v[0].foto.split('#/imagen/')[1]).filas.length === 9 && leerFoto(v[1].foto.split('#/imagen/')[1]).filas.length === 2 && leerFoto(v[0].enlace.split('#/foto/')[1]).filas.length === 11, 'mas de 9 paises: dos partes, como la app');
+  chk(leerFoto(v[0].foto.split('#/imagen/')[1]).filas.concat(leerFoto(v[1].foto.split('#/imagen/')[1]).filas).some(x => x.pais.nombre === 'México'), '   ...y las tildes llegan bien');
+  chk(leerFoto('abc') === null && leerFoto(undefined) === null && leerFoto(f[0].foto.split('#/imagen/')[1].slice(0, 90)) === null, 'un enlace cortado no dibuja nada');
+  chk(/un solo día/.test((await pide('imagen de las tasas del 12/12 al 15/12', previas, apagada()))[0].texto), 'varios dias: pregunta cual');
+  chk(/No tengo tasas guardadas/.test((await pide('imagen de hoy al detal', [{}], ''))[0].texto), 'sin nada guardado: lo dice, no manda una imagen vacia');
+  const tg = guardar([Object.assign({}, previas[0], { dia: HOY, hora_ec: '10:00', tasa_detal: 3977, tasa_recibo_detal: null, tasa_recibo_mayor: null, fuente: 'telegram_tasas' })], ec(HOY, '10:00'));
+  chk(leerFoto((await pide('imagen de hoy al detal', previas.concat(tg)))[0].foto.split('#/imagen/')[1]).filas.find(x => x.pais.nombre === 'Colombia').tasaRecibo === 3914, 'cambiada por Telegram: conserva la ultima de recibir');
+
+  const piz = (await pide('pizarra detal', previas, apagada()))[0].texto;
+  chk(/todos los países en \*No\*/.test(piz) && /tasas de hoy al detal/.test(piz), 'la pizarra con todo en No dice como pedirlas', piz);
+  const vias = (await pide('Pásame la taza de Colombia, enviar y recibir al Mayor', previas, hoja()))[0].texto;
+  console.log(vias.replace(/^/gm, '      | '));
+  chk(/1 USD = \*3[.,]?920/.test(vias) && /1 USD = \*3[.,]?876/.test(vias) && !/DETAL/.test(vias), '"enviar y recibir": las dos, y las dos por 1 USD', vias);
+  const rec = (await pide('Es la tasa de recibir en Colombia y pagamos en Ecuador', previas, hoja()))[0].texto;
+  chk(/1 USD = \*3[.,]?914/.test(rec) && !/0[.,]000/.test(rec), 'la de recibir va por 1 USD, no 0,00028', rec);
+
+  // si la foto no sale, va el enlace
+  const enl = nodo(wfA, 'Enlace si Fallo la Foto').parameters.jsCode;
+  const tras = async salidas => new AsyncFunction('$input', '$', enl)({ all: () => salidas.map(json => ({ json })) }, () => ({ all: () => dos.map(json => ({ json })) }));
+  chk((await tras([{ key: { id: 'A' } }, { key: { id: 'B' } }])).length === 0, 'si las fotos salieron no escribe nada mas');
+  const e1 = await tras([{ key: { id: 'A' } }, { error: 'x' }]);
+  chk(e1.length === 1 && e1[0].json.texto.includes('#/foto/') && /MAYOR/.test(e1[0].json.texto) && e1[0].json.jid === ORD, 'si una falla: el enlace de esa', e1);
+  const sg = n => wfA.connections[n].main.map(o => o.map(x => x.node).join()).join('|');
+  chk(sg('¿Es Moneda?') === '¿Cambia la Hoja?|¿Es Imagen?' && sg('¿Es Imagen?') === 'Tomar Foto|Mensajes a Enviar' && sg('Tomar Foto') === 'Foto a Texto' && sg('Foto a Texto') === 'Mandar Foto' && sg('Mandar Foto') === 'Enlace si Fallo la Foto' && sg('Enlace si Fallo la Foto') === 'Mensajes a Enviar', 'el camino de la foto');
+}
 console.log(fallos ? 'FALLARON ' + fallos : 'TODO OK');
 process.exit(fallos ? 1 : 0);

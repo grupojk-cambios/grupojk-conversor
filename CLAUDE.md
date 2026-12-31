@@ -128,6 +128,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **Historial de tasas ("¿a qué tasa vendí el 12 de diciembre?"):** vive SOLO en `historial_tasas.js` (qué se guarda, cómo se entiende la pregunta y qué se
   contesta); lo copian `build_historial_tasas` (cada 2 horas guarda lo que cambió en la hoja; a las 11 pm, todo) y `build_avisos_cuentas`: si cambia, se
   despliegan los dos. Si cambia `src/motor.js` o cómo lee la hoja la app, también `build_historial_tasas`. Tabla `historial_tasas` (`sql/`). Prueba: `test_historial_tasas.mjs`.
+- **"Dame las tasas de hoy" y la imagen de cualquier día (30/12, grupo de órdenes):** lo entiende `pideHistorialHT` (`historial_tasas.js`). Para hoy se suma lo que dice la hoja en ese momento, sin mirar "País activo" (con todo en "No" la app las esconde, pero siguen
+  en la hoja). La imagen es la Pizarra Global de la app, dibujada SOLO en `src/TarjetaPizarra.jsx`: el bot arma un enlace con las tasas (`enlaceFotoHT`; lo lee `src/datosFoto.js`), Gotenberg (Easypanel, `http://gotenberg:3000`) le toma la foto a `#/imagen/...` y Evolution la manda;
+  si no puede, manda el enlace `#/foto/...` para descargarla. Si cambia, se publica la app y se despliegan `build_avisos_cuentas` y `build_historial_tasas`. Prueba: `test_historial_tasas.mjs`.
 - **Varios depósitos en un pedido del detal (28/12):** pasan TODAS las fotos al grupo; las saca el nodo "Separar Fotos" de `build_operacion_publicar` (de día) y
   de `build_liberar_noche` (de noche). El monto no se suma si son monedas distintas (`moneda` en cada captura, `build_ia_atencion`). Prueba: `test_varios_depositos.mjs`.
 - **Espera y "Listo, recibido!" (detal, 28/12):** si el cliente SOLO saluda se esperan 60 s (`soloSaludo` en `build_debounce_admin`); lo demás, 30 o 100. Si manda el depósito y además pregunta la

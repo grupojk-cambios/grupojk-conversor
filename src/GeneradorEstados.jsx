@@ -2,21 +2,11 @@ import React, { useState, useEffect, useRef } from 'react'
 import html2canvas from 'html2canvas'
 import { cargarPaises, obtenerTasasProcesadas, getFlagUrl, formatearMonto, sincronizarGoogleSheets, isCajaDolar, calcularConversionInversa, calcularTasaEnvio, calcularTasaRecibo, tieneTasaVIP, obtenerComisionVIP, calcularTasaEnvioVIP, tieneTasaMayorRST, tieneTasaMayorVolumen, calcularTasaEnvioMayorRST, calcularTasaEnvioMayorVolumen, seEnvia, seRecibe } from './constants'
 import SiHay from './SiHay'
+import { formatearTasa } from './formatearTasa'
+import TarjetaPizarra from './TarjetaPizarra'
 import './GeneradorEstados.css'
 
-/**
- * Formatea una tasa para la pizarra: SIEMPRE 2 decimales.
- * El redondeo es el normal (3er decimal >= 5 sube, si no baja): 10,319 -> 10,32 | 3,283 -> 3,28.
- * Unica excepcion: una tasa tan chica que con 2 decimales quedaria en "0,00" (pasa en cruces
- * entre monedas muy distintas); ahi se deja el formato automatico para no mostrar un cero.
- */
 const FALLBACK_FLAG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><circle cx="40" cy="40" r="38" fill="%231e293b" stroke="%233b82f6" stroke-width="2"/><text x="50%" y="54%" text-anchor="middle" fill="%23ffffff" font-size="28" font-family="sans-serif" font-weight="bold">🌐</text></svg>'
-
-const formatearTasa = (valor) => {
-  if (!valor || isNaN(valor) || valor <= 0) return 'N/A'
-  if (Math.abs(valor) < 0.005) return formatearMonto(valor)
-  return formatearMonto(valor, null, 2)
-}
 
 export default function GeneradorEstados() {
   const [todosPaises, setTodosPaises] = useState([])
@@ -828,302 +818,69 @@ export default function GeneradorEstados() {
     </div>
   );
 
-  // VISTA DE LA PIZARRA GLOBAL CARD (HISTORIA O CUADRADO)
-  const renderPizarraGlobalCard = (chunk, isCaptureTarget, index, isOffscreenCapture = false) => {
-    const isSquare = formatoGlobal === 'square';
-    const cardClass = isSquare ? 'premium-pizarra-square' : 'premium-pizarra-story';
-    const fechaHoy = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  // Las tasas de un país en la Pizarra Global (las de ahora). El dibujo está en TarjetaPizarra.jsx.
+  const tasasDePizarra = (pais) => {
+    const paisReferencia = todosPaises.find(p => p.id === 9);
+    const rawEnvio = !seEnvia(pais) ? 0 : parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
+    const rawRecibo = !seRecibe(pais) ? 0 : parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
+    
+    let tasaEnvio = 0;
+    let tasaRecibo = 0;
+    let tasaEnvioVIP = 0;
+    let tasaMayorRST = 0;
+    let tasaMayorVol = 0;
+    const comVIP = obtenerComisionVIP(pais);
+    
+    if (rawEnvio > 0) {
+      if (!paisReferencia || pais.id === paisReferencia.id) {
+        tasaEnvio = calcularTasaEnvio(pais, modoCalculo);
+        if (modoCalculo === 'detal' && tieneTasaVIP(pais)) {
+          tasaEnvioVIP = calcularTasaEnvioVIP(pais);
+        }
+        if (modoCalculo === 'mayor') {
+          if (tieneTasaMayorRST(pais)) tasaMayorRST = calcularTasaEnvioMayorRST(pais);
+          if (tieneTasaMayorVolumen(pais)) tasaMayorVol = calcularTasaEnvioMayorVolumen(pais);
+        }
+      } else {
+        const { tasaOrigenParaDolares: tOrigE, tasaDestinoDesdeDolares: tDestE } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, modoCalculo);
+        tasaEnvio = (1 / tOrigE) * tDestE;
+        if (modoCalculo === 'detal' && tieneTasaVIP(pais)) {
+          const { tasaOrigenParaDolares: tOrigV, tasaDestinoDesdeDolares: tDestV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'vip');
+          tasaEnvioVIP = (1 / tOrigV) * tDestV;
+        }
+        if (modoCalculo === 'mayor') {
+          if (tieneTasaMayorRST(pais)) {
+            const { tasaOrigenParaDolares: tOR, tasaDestinoDesdeDolares: tDR } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'mayor_rst');
+            tasaMayorRST = (1 / tOR) * tDR;
+          }
+          if (tieneTasaMayorVolumen(pais)) {
+            const { tasaOrigenParaDolares: tOV, tasaDestinoDesdeDolares: tDV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'mayor_volumen');
+            tasaMayorVol = (1 / tOV) * tDV;
+          }
+        }
+      }
+    }
+    
+    if (rawRecibo > 0) {
+      if (!paisReferencia || pais.id === paisReferencia.id) {
+        tasaRecibo = calcularTasaRecibo(pais, modoCalculo);
+      } else {
+        tasaRecibo = calcularConversionInversa(pais, paisReferencia, 1, todosPaises, modoCalculo);
+      }
+    }
 
-    return (
-      <div 
-        className={`estado-card ${cardClass}`} 
-        ref={isOffscreenCapture ? (el => captureRefs.current[index] = el) : (isCaptureTarget ? (el => cardRefs.current[index] = el) : null)}
-        style={{
-          width: isSquare ? '600px' : '450px',
-          height: isSquare ? '600px' : '800px',
-          flexShrink: 0,
-          background: 'linear-gradient(135deg, #020b18 0%, #01040a 100%)',
-          position: 'relative',
-          overflow: 'hidden',
-          padding: isSquare ? '1.5em 1.2em' : '1.8em 1.5em',
-          display: 'flex',
-          flexDirection: 'column',
-          border: '1px solid rgba(255, 255, 255, 0.05)',
-          borderRadius: '1.5em',
-          color: 'white',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
-          fontSize: isSquare ? '14px' : '16px',
-          transition: 'none'
-        }}
-      >
-        {/* Marca de Agua (Fondo muy visible) */}
-        <div className="watermark-container">
-          <img 
-            src="./logo-jk-transparente.png" 
-            alt="Watermark 1" 
-            className="estado-watermark" 
-            crossOrigin="anonymous"
-          />
-        </div>
-
-        {/* Branding Header */}
-        <div className="estado-header-minimal" style={{ marginBottom: isSquare ? '0.4em' : '0.7em', paddingBottom: isSquare ? '0.5em' : '0.8em' }}>
-          <img 
-            src="./logo-jk-transparente.png" 
-            alt="Logo JK" 
-            className="header-logo" 
-            crossOrigin="anonymous"
-            style={{ width: isSquare ? '3em' : '3.5em', height: isSquare ? '3em' : '3.5em' }}
-          />
-          <div className="header-text">
-            <h2 className="estado-title-minimal" style={{ fontSize: isSquare ? '1.6em' : '1.8em', lineHeight: 1 }}>GRUPO JK</h2>
-            <p className="estado-subtitle-minimal" style={{ fontSize: isSquare ? '0.8em' : '0.85em', color: 'var(--primary-color)' }}>
-              PIZARRA GLOBAL • {fechaHoy}
-            </p>
-          </div>
-        </div>
-
-        {/* SUB-HEADER / INDICACIÓN DE BASE */}
-        <div style={{
-          textAlign: 'center',
-          background: 'rgba(0, 198, 255, 0.06)',
-          border: '1px solid rgba(0, 198, 255, 0.15)',
-          padding: '0.4em 1em',
-          borderRadius: '0.6em',
-          fontSize: '0.85em',
-          fontWeight: 'bold',
-          color: 'var(--primary-color)',
-          marginBottom: isSquare ? '0.5em' : '0.7em',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          gap: '0.5em',
-          letterSpacing: '0.05em'
-        }}>
-          💵 BASE $ ECUADOR
-        </div>
-
-        {/* LISTA DE PAÍSES */}
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: isSquare ? '0.3em' : '0.45em',
-          flex: 1,
-          justifyContent: 'center'
-        }}>
-          {/* Cabecera de la tabla */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: '1.8fr 1fr 1fr',
-            padding: '0 0.8em',
-            fontSize: '0.7em',
-            fontWeight: 800,
-            color: 'rgba(255,255,255,0.4)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.08em',
-            borderBottom: '1px solid rgba(255,255,255,0.05)',
-            paddingBottom: '0.3em',
-            marginBottom: '0.2em'
-          }}>
-            <div>País / Moneda</div>
-            <div style={{ textAlign: 'right' }}>📤 Envío</div>
-            <div style={{ textAlign: 'right' }}>📥 Recibo</div>
-          </div>
-
-          {chunk.map(pais => {
-            const paisReferencia = todosPaises.find(p => p.id === 9);
-            const rawEnvio = !seEnvia(pais) ? 0 : parseFloat(pais.tasaProveedorEnvio !== undefined ? pais.tasaProveedorEnvio : (pais.tasaProveedor || 0));
-            const rawRecibo = !seRecibe(pais) ? 0 : parseFloat(pais.tasaProveedorRecibo !== undefined ? pais.tasaProveedorRecibo : (pais.tasaProveedor || 0));
-            
-            let tasaEnvio = 0;
-            let tasaRecibo = 0;
-            let tasaEnvioVIP = 0;
-            let tasaMayorRST = 0;
-            let tasaMayorVol = 0;
-            const comVIP = obtenerComisionVIP(pais);
-            
-            if (rawEnvio > 0) {
-              if (!paisReferencia || pais.id === paisReferencia.id) {
-                tasaEnvio = calcularTasaEnvio(pais, modoCalculo);
-                if (modoCalculo === 'detal' && tieneTasaVIP(pais)) {
-                  tasaEnvioVIP = calcularTasaEnvioVIP(pais);
-                }
-                if (modoCalculo === 'mayor') {
-                  if (tieneTasaMayorRST(pais)) tasaMayorRST = calcularTasaEnvioMayorRST(pais);
-                  if (tieneTasaMayorVolumen(pais)) tasaMayorVol = calcularTasaEnvioMayorVolumen(pais);
-                }
-              } else {
-                const { tasaOrigenParaDolares: tOrigE, tasaDestinoDesdeDolares: tDestE } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, modoCalculo);
-                tasaEnvio = (1 / tOrigE) * tDestE;
-                if (modoCalculo === 'detal' && tieneTasaVIP(pais)) {
-                  const { tasaOrigenParaDolares: tOrigV, tasaDestinoDesdeDolares: tDestV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'vip');
-                  tasaEnvioVIP = (1 / tOrigV) * tDestV;
-                }
-                if (modoCalculo === 'mayor') {
-                  if (tieneTasaMayorRST(pais)) {
-                    const { tasaOrigenParaDolares: tOR, tasaDestinoDesdeDolares: tDR } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'mayor_rst');
-                    tasaMayorRST = (1 / tOR) * tDR;
-                  }
-                  if (tieneTasaMayorVolumen(pais)) {
-                    const { tasaOrigenParaDolares: tOV, tasaDestinoDesdeDolares: tDV } = obtenerTasasProcesadas(paisReferencia, pais, todosPaises, 'mayor_volumen');
-                    tasaMayorVol = (1 / tOV) * tDV;
-                  }
-                }
-              }
-            }
-            
-            if (rawRecibo > 0) {
-              if (!paisReferencia || pais.id === paisReferencia.id) {
-                tasaRecibo = calcularTasaRecibo(pais, modoCalculo);
-              } else {
-                tasaRecibo = calcularConversionInversa(pais, paisReferencia, 1, todosPaises, modoCalculo);
-              }
-            }
-            
-            return (
-              <div 
-                key={pais.id} 
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1.8fr 1fr 1fr',
-                  alignItems: 'center',
-                  background: 'rgba(2, 11, 24, 0.7)',
-                  padding: isSquare ? '0.3em 0.8em' : '0.35em 0.8em',
-                  borderRadius: '0.8em',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  boxShadow: '0 2px 5px rgba(0,0,0,0.15)'
-                }}
-              >
-                {/* País info */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6em' }}>
-                  <img 
-                    src={`${getFlagUrl(pais)}?v=canvas`} 
-                    alt={pais.nombre} 
-                    style={{
-                      width: '1.8em',
-                      height: '1.8em',
-                      borderRadius: '50%',
-                      objectFit: 'cover',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      boxShadow: '0 2px 5px rgba(0,0,0,0.2)'
-                    }}
-                    crossOrigin="anonymous" 
-                    onError={(e) => { e.target.src = FALLBACK_FLAG }}
-                  />
-                  <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
-                    <span style={{ fontSize: '0.85em', fontWeight: 700, color: 'rgba(255,255,255,0.95)', textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}>{pais.nombre}</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4em' }}>
-                      <span style={{ fontSize: '0.65em', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', textShadow: '0 1px 1px rgba(0,0,0,0.5)' }}>{pais.codigo}</span>
-                      <span style={{
-                        fontSize: '0.55em',
-                        fontWeight: 700,
-                        background: 'rgba(16, 185, 129, 0.15)',
-                        color: '#10b981',
-                        border: '1px solid rgba(16, 185, 129, 0.3)',
-                        padding: '0.1em 0.35em',
-                        borderRadius: '0.3em',
-                        lineHeight: 1
-                      }}>
-                        Mín: ${pais.montoMinimo || 20}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Tasa Envío */}
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '0.95em', fontWeight: 800, color: '#10b981', textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}>
-                    {formatearTasa(tasaEnvio)}
-                  </div>
-                  {tasaEnvioVIP > 0 ? (
-                    <div style={{
-                      display: 'inline-block',
-                      marginTop: '0.15em',
-                      fontSize: '0.52em',
-                      fontWeight: 800,
-                      color: '#fbbf24',
-                      background: 'rgba(251, 191, 36, 0.14)',
-                      border: '1px solid rgba(251, 191, 36, 0.35)',
-                      borderRadius: '0.35em',
-                      padding: '0.1em 0.35em',
-                      lineHeight: 1.2,
-                      whiteSpace: 'nowrap'
-                    }}>
-                      ⭐ VIP {formatearTasa(tasaEnvioVIP)} (+${comVIP})
-                    </div>
-                  ) : (tasaMayorRST > 0 || tasaMayorVol > 0) ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.12em', marginTop: '0.12em' }}>
-                      {tasaMayorRST > 0 && (
-                        <div style={{
-                          fontSize: '0.5em',
-                          fontWeight: 800,
-                          color: '#38bdf8',
-                          background: 'rgba(56, 189, 248, 0.14)',
-                          border: '1px solid rgba(56, 189, 248, 0.35)',
-                          borderRadius: '0.35em',
-                          padding: '0.08em 0.35em',
-                          lineHeight: 1.15,
-                          whiteSpace: 'nowrap'
-                        }}>
-                          ⚡ RST {formatearTasa(tasaMayorRST)}
-                        </div>
-                      )}
-                      {tasaMayorVol > 0 && (
-                        <div style={{
-                          fontSize: '0.5em',
-                          fontWeight: 800,
-                          color: '#fbbf24',
-                          background: 'rgba(251, 191, 36, 0.14)',
-                          border: '1px solid rgba(251, 191, 36, 0.35)',
-                          borderRadius: '0.35em',
-                          padding: '0.08em 0.35em',
-                          lineHeight: 1.15,
-                          whiteSpace: 'nowrap'
-                        }}>
-                          🚀 $1k+ {formatearTasa(tasaMayorVol)}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: '0.55em', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textShadow: '0 1px 1px rgba(0,0,0,0.5)' }}>
-                      x 1 USD
-                    </div>
-                  )}
-                </div>
-
-                {/* Tasa Recibo */}
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '0.95em', fontWeight: 800, color: 'var(--primary-color)', textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}>
-                    {formatearTasa(tasaRecibo)}
-                  </div>
-                  <div style={{ fontSize: '0.55em', fontWeight: 600, color: 'rgba(255,255,255,0.4)', textShadow: '0 1px 1px rgba(0,0,0,0.5)' }}>
-                    x 1 USD
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* FOOTER */}
-        <div className="estado-footer-minimal" style={{
-          marginTop: isSquare ? '0.4em' : '0.8em',
-          paddingTop: isSquare ? '0.4em' : '0.8em',
-          borderTop: '1px solid rgba(255, 255, 255, 0.05)',
-          fontSize: '0.7em',
-          color: 'rgba(255, 255, 255, 0.4)',
-          textAlign: 'center',
-          fontWeight: 'bold',
-          letterSpacing: '0.05em'
-        }}>
-          <div>Mínimos referenciales por país</div>
-          <div style={{ fontSize: '0.8em', color: 'rgba(255,255,255,0.25)', marginTop: '0.2em', fontWeight: 500 }}>
-            Tasas sujetas a cambio • Grupo JK
-          </div>
-        </div>
-      </div>
-    );
+    return { pais, tasaEnvio, tasaRecibo, tasaEnvioVIP, tasaMayorRST, tasaMayorVol, comVIP };
   };
+
+  // VISTA DE LA PIZARRA GLOBAL CARD (HISTORIA O CUADRADO)
+  const renderPizarraGlobalCard = (chunk, isCaptureTarget, index, isOffscreenCapture = false) => (
+    <TarjetaPizarra
+      filas={chunk.map(tasasDePizarra)}
+      fecha={new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+      isSquare={formatoGlobal === 'square'}
+      refTarjeta={isOffscreenCapture ? (el => captureRefs.current[index] = el) : (isCaptureTarget ? (el => cardRefs.current[index] = el) : null)}
+    />
+  );
 
   // VISTA 3: PIZARRA GLOBAL
   if (modoGlobal) {
