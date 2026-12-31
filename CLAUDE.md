@@ -96,7 +96,7 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
   cotizar, qué monedas hay y cuánto queda) se atienden en "Ordenes Para el BOT de Cambios JK" (`$GRUPO_ORDENES` en `build_v12.ps1`).
 - **Preguntas en el grupo de órdenes:** lo que el bot sabe de la empresa se amplía en `empresa_jk.md`; cuándo un mensaje es una
   pregunta, en `avisos_es_pregunta.js` (lo copian `build_avisos_cuentas` y `build_v12`: si cambia, se despliegan los dos).
-  Por ahí el bot solo LEE Supabase. Prueba: `test_avisos_cuentas.mjs`.
+  Por ahí el bot solo LEE Supabase (la única que escribe es "Quitar la Espera", 31/12). Prueba: `test_avisos_cuentas.mjs`.
 - **¿Hay moneda? (grupo de avisos -> clientes del mayor):** vive SOLO en `disponibilidad_jk.js`; lo copian `build_avisos_cuentas`,
   `build_v12`, `build_mayor` y `build_ia_atencion` (detal): si cambia, se despliegan los cuatro. "Solo envío" = se manda a ese país pero no se
   recibe desde allá; "solo recibir" = al revés. Lo que el mayor le contesta al cliente (tasas, cotizaciones, cuenta del
@@ -159,6 +159,9 @@ El usuario automatizará una variedad amplia de tareas, incluyendo:
 - **Transferencias del detal que salen por el mayor (30/12):** el dinero sale SOLO en el grupo del país (también ZELLE), con "🟡 BS NUEVO · DETAL (NO ANOTAR EN MAYOR)"; en transferir queda una copia de constancia y la foto del depósito dice por dónde sale. Redis enlaza
   los dos mensajes (`copia` / `constancia` en `grupoMsg:<id>`, 48 h). El capture que citan en uno vuelve al otro y al cliente, una sola vez. Si llega sin citar y coincide con una cuenta del detal pendiente ahí, a los 2 min pide que lo citen; nunca adivina. Textos y reglas SOLO en `detal_por_mayor_jk.js`
   (lo copian `build_operacion_publicar`, `build_liberar_noche` y `build_operadoras`); a qué grupo va cada cuenta, en `detal_paises.js` (además `build_ia_atencion`). Prueba: `test_detal_por_mayor.mjs` (con `--ver` muestra los mensajes).
+- **El pedido llegó y hoy no hay esa moneda (detal, 31/12):** si el país de la cuenta está en "No", "Solo recibir" o dijeron "no hay", al cliente se le dice "En este momento no tenemos bolívares. Apenas actualicemos la tasa te informamos..." (sin el sticker de aprobado),
+  el pedido va igual al grupo con "⏳ No hay..." arriba y queda marcado (`cuentas[0].esperaMoneda` en Supabase). Al decir "si hay bs" en el grupo de órdenes, `build_avisos_cuentas` quita la marca, le escribe al cliente (una sola vez, si no se ha pagado), deja "✅ Ya hay..." en el grupo del pedido y dice a quién le avisó;
+  "solo al mayor" no avisa. Cambiar la hoja a mano tampoco avisa. El efectivo de Venezuela no entra. Todo vive SOLO en `espera_moneda_jk.js`; si cambia, se despliegan `build_ia_atencion`, `build_operacion_publicar`, `build_liberar_noche` y `build_avisos_cuentas`. Prueba: `test_espera_moneda.mjs`.
 - **Imagen "SÍ HAY" (app, Estados, detal, 28/12):** qué países salen y cómo se dibuja vive SOLO en `src/imagenSiHay.js` (la pantalla es `src/SiHay.jsx`). Sale lo activo en la hoja ("País activo"), con "Solo envío" / "Solo recibir"
   si así está o si falta una tasa; el efectivo de Venezuela va una sola vez. Lleva de marca de agua el logo completo de Kelvin: el camión entero, no solo el círculo. Se publica con la app. Prueba: `test_si_hay.mjs`.
 - **Antes de desplegar:** comparar lo vivo en n8n con el código; a veces otra sesión ya subió algo más nuevo.

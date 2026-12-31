@@ -109,6 +109,13 @@ function decidirCuenta(bloque, textoMensaje, confirmado){
   return { pais: null, seguro: false, por: '', grupo: '', opciones, preguntar };
 }
 
+// A que pais va, para saber si hoy hay esa moneda (31/12, espera_moneda_jk.js): el seguro, o el unico posible. '' = no se sabe, o es efectivo (va por ciudad).
+function destinoDeCuenta(bloque, textoMensaje, confirmado){
+  if (/\befectivo\b/.test(minus(bloque))) return '';
+  const d = decidirCuenta(bloque, textoMensaje, confirmado), p = d.pais || (d.opciones.length === 1 ? d.opciones[0] : '');
+  return /efectivo/i.test(p) ? '' : p;
+}
+
 // ---------- la pregunta al cliente (protocolo de pedidos 1.3) ----------
 const NOMBRE_PARA_CLIENTE = { 'USDT': 'Binance (USDT)', 'España': 'Europa (euros)' };
 function preguntaPais(opciones, varias, yaDijoQueNo){
@@ -230,7 +237,7 @@ function repartirPorPais(cuentas, o){
   return (cuentas || []).map(c => {
     const msg = (o.mensajes || []).find(m => m && m.id && m.id === c.idCuenta);
     const d = decidirCuenta(c.texto, msg ? msg.texto : '', o.confirmado || '');
-    const sale = Object.assign({}, c, { pais: d.pais || '', grupo: '', grupoNombre: '', textoPais: '', notaPais: '' });
+    const sale = Object.assign({}, c, { pais: d.pais || '', grupo: '', grupoNombre: '', textoPais: '', notaPais: '', destino: destinoDeCuenta(c.texto, msg ? msg.texto : '', o.confirmado || '') });
     if (!d.grupo) return sale;
     let jid = '';
     if (!o.soloTexto){

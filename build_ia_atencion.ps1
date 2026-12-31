@@ -573,6 +573,8 @@ try { monedasHoy = monedasDeHoy($('Redis Leer Monedas').first().json.monedas, Da
 monedasHoy = conHojaJK(monedasHoy, paises);
 const noSeRecibe = pais => ['envio', 'cerrado'].indexOf(estadoPaisJK(monedasHoy, pais)) !== -1;
 const monedasHoyTexto = [textoMonedasIA(monedasHoy), efectivoApagado ? '- EFECTIVO (dolares) EN VENEZUELA: NO DISPONIBLE POR AHORA. NO cotices: responde "Por ahora no estamos entregando efectivo en Venezuela 🙏". Los bolivares van aparte.' : ''].filter(Boolean).join('\n');
+__ESPERA_MONEDA__
+const sinMonedaHoy = sinMonedaHoyJK(monedasHoy, nombreMonedaJK);      // (31/12) lo que hoy no se puede enviar: lo usa "Revisar Operacion"
 const cuentasIA = cuentas.filter(c => !noSeRecibe(c.Pais));
 // Para la calculadora: { 'Chile': 'envio', ... }, con el dia (lo de ayer no vale).
 try {
@@ -626,7 +628,7 @@ if (paisPorPrefijo) {
 let sessionId = '';
 try { sessionId = String($('Cuando lo Llama el Bot').first().json.body.data.key.remoteJid || ''); } catch(e){}
 
-return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
+return [{ json: { lista, modo, esMayorista, appUrl:APP_URL, hayEfectivoVe, evUbicaciones, totalPaises: paises.length, cuentas, cuentasIA, sinMonedaHoy, monedasHoyTexto, cuentasPropiasTexto, hayCuentas: cuentas.length>0, diaIndex, diaSemanaEc, avisosCuentas, clienteContexto, nombreCliente, paisPorPrefijo, sessionId, respaldo, error: paises.length? null : 'Lista vacia' } }];
 '@
     }
     type = 'n8n-nodes-base.code'
@@ -743,6 +745,7 @@ const HORAS_CORREGIR = 12;
 const ahora = Date.now();
 __HORARIO_JK__
 __FRASE_VOUCHER__
+__ESPERA_MONEDA__
 const hor = horarioDe(ahora);
 
 let base = {};
@@ -1657,7 +1660,7 @@ const corrigeFila = r => {
   return { fila: r.id, espera: r.estado === 'en_espera', publicacion: String(listaDe(r.id_msgs_grupo)[0] || ''), nombre, cabecera: nombre + (typeof c.monto === 'number' ? ' - $' + fmtMonto(c.monto) : ''),
            idCaptura: String(r.id_msg_captura || ''), nota: '', datos: String(c.texto || ''), grupo: String(c.grupo || ''),
            // (30/12) si va por el grupo de un pais: cual es, y los montos que el bot le puso debajo (se repiten en la correccion)
-           pais: String(c.pais || ''), grupoPais: String(c.grupoPais || ''), montoViejo: typeof c.monto === 'number' ? c.monto : null,
+           pais: String(c.pais || ''), grupoPais: String(c.grupoPais || ''), montoViejo: typeof c.monto === 'number' ? c.monto : null, esperaMoneda: c.esperaMoneda || null,
            cola: (c.texto && String(c.textoPais || '').indexOf(c.texto) !== -1) ? String(c.textoPais).split(c.texto).pop() : '' };
 };
 let refCorrige = corregir, textoCorrige = cuentasAhora, yaSePago = false;
@@ -1921,6 +1924,36 @@ if (capturasOp.some(esCapturaZelle) && !tieneRemitenteZelle()){
 if (estado === 'falta_cuenta' && pideFrase) NOTA.falta_cuenta = 'ya tengo la foto del deposito, pero el papel NO trae escrita la frase obligatoria y falta la cuenta destino. '
   + 'Si el cliente ademas pregunto otra cosa, respondelo primero. Si NO pregunto otra cosa, responde SOLO: "Recibí tu comprobante! 🙌 Por favor, escribe esto en ' + elVoucher + ', así tal cual, y ' + laFoto + ' de nuevo para procesar tu remesa: '
   + PIDE_FRASE_JK + ' Pásame también la cuenta destino (banco, número, titular y cédula)"';
+// ===== HOY NO HAY ESA MONEDA (31/12, Kelvin; espera_moneda_jk.js) =====
+// El pedido pasa igual, pero al cliente no se le dice "procesamos enseguida": se le avisa que no hay y que se le escribe cuando haya.
+const sinHoy = (!base.modo || base.modo === 'detal') && Array.isArray(base.sinMonedaHoy) ? base.sinMonedaHoy : [];
+let sinMoneda = [], fraseEspera = '';
+if (sinHoy.length) try {
+  if (estado === 'completo' || estado === 'confirmar_efectivo'){
+    let destinos = [];
+    for (const m of cuentasOp){
+      const t = limpiarNotasBot(m && m.texto);
+      for (const b of (t ? cuentasDelMensaje(t) : [])) destinos.push(DESTINO_DETAL.destinoDeCuenta(b, t, paisConfirmado));
+    }
+    if (!destinos.length) destinos = [DESTINO_DETAL.destinoDeCuenta(cuentasOp.map(m => limpiarNotasBot(m && m.texto)).filter(Boolean).join('\n\n'), '', paisConfirmado)];
+    const esperan = destinos.map(d => buscaSinMonedaJK(sinHoy, d)).filter(Boolean);
+    if (esperan.length){
+      sinMoneda = esperan.filter((x, i, a) => a.indexOf(x) === i);
+      const dePromo = estado === 'completo' && cuadre && cuadre.ajusteNavidadVip ? 'Te lo pasamos por los ' + montoTexto(cuadre.deposito, cuadre.moneda) + ' completos con la Tasa Especial Navideña (sin comisión VIP) 🎄 ' : '';
+      const titularZelle = (NOTA[estado].match(/Pásame porfa el nombre y apellido del titular[^"]*/) || [''])[0];
+      fraseEspera = (estado === 'confirmar_efectivo' ? 'Listo, ya confirmo con ' + efectivoPersona + ' 👍 ' : 'Recibido ✅ ') + dePromo + fraseEsperaJK(sinMoneda, destinos.length, esperan.length) + (titularZelle ? ' ' + titularZelle : '');
+      NOTA[estado] = 'ya tengo el deposito y la cuenta destino de este cliente, pero HOY NO HAY ' + nombresTxtJK(sinMoneda).toUpperCase() + ': el envio queda anotado y sale cuando haya. '
+        + 'NUNCA digas que ya se procesa ni cuando sale. Responde SOLO: "' + fraseEspera + '"';
+    }
+  } else if (estado === 'falta_cuenta' && nuevas.length && /"\s*$/.test(NOTA.falta_cuenta)){
+    // Solo llego el deposito: si nombro el pais, o siempre envia al mismo, se le avisa de una vez.
+    const nombra = DESTINO_DETAL.paisesNombrados(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))).join('\n')).filter(p => p !== 'Ecuador');
+    const suyos = historial.filter(r => r.estado !== 'cancelada' && r.estado !== 'repetida').slice(0, 5)
+      .map(r => { const c = listaDe(r.cuentas)[0] || {}; return DESTINO_DETAL.destinoDeCuenta(String(c.texto || ''), '', c.pais || ''); }).filter((x, i, a) => a.indexOf(x) === i);
+    const va = nombra.length === 1 ? nombra[0] : (!nombra.length && suyos.length === 1 ? suyos[0] : ''), falta = buscaSinMonedaJK(sinHoy, va);
+    if (falta) NOTA.falta_cuenta = NOTA.falta_cuenta.replace(/"\s*$/, () => ' Si es para ' + va + ', en' + fraseEsperaJK([falta], 1, 1).slice(2) + '"');
+  }
+} catch(e){ sinMoneda = []; fraseEspera = ''; }
 let notaIA = NOTA[estado] ? '\n\n[ESTADO DE LA OPERACION: ' + NOTA[estado] + ']' : '';
 
 const huellaDeposito = c => ({ ref: c.ref || '', monto: (c.monto === undefined ? null : c.monto), huella: c.huella || '',
@@ -2011,10 +2044,17 @@ if (estado === 'correccion'){
   const cc = refCorrige, mismos = t => datosDe(t).sort().join('|'), textoNuevo = textoCorrige.map(m => m.texto).join('\n\n');
   let mismoPais = false;      // la cuenta nueva sigue siendo del pais de la anterior
   try { const dN = DESTINO_DETAL.decidirCuenta(textoNuevo, '', ''); mismoPais = !!cc.grupoPais && (!dN.seguro || dN.grupo.toUpperCase() === cc.grupoPais); } catch(e){}
+  // (31/12) Si la cuenta corregida es de una moneda que hoy no hay, sigue esperando; si no se sabe el pais, queda como estaba.
+  const filaC = buscaFila(cc.fila) || historial.find(r => cc.publicacion && listaDe(r.id_msgs_grupo).indexOf(cc.publicacion) !== -1);
+  let esperaMoneda = (filaC && (listaDe(filaC.cuentas)[0] || {}).esperaMoneda) || cc.esperaMoneda || null;
+  try {
+    const dE = DESTINO_DETAL.destinoDeCuenta(textoNuevo, '', ''), fE = buscaSinMonedaJK(sinHoy, dE);
+    if (fE) esperaMoneda = { id: fE.id, nombre: fE.nombre }; else if (dE) esperaMoneda = null;
+  } catch(e){}
   correccion = { publicacion: cc.publicacion || '', nombre: cc.nombre || '', cabecera: cc.cabecera || '', idCaptura: cc.idCaptura || '',
                  fila: cc.fila || '', espera: Boolean(cc.espera), igual: Boolean(cc.fila && cc.borrada && mismos(textoNuevo) && mismos(textoNuevo) === mismos(cc.datos)),
                  pais: cc.pais || '', grupoPais: mismoPais ? cc.grupoPais : '', cola: mismoPais ? (cc.cola || '') : '', montoViejo: cc.montoViejo,
-                 nota: cc.nota || '', grupo: cc.grupo || '', idCuenta: (textoCorrige[0] && textoCorrige[0].id) || '', texto: textoNuevo };
+                 esperaMoneda, nota: cc.nota || '', grupo: cc.grupo || '', idCuenta: (textoCorrige[0] && textoCorrige[0].id) || '', texto: textoNuevo };
 } else if (corregir && estado !== 'completo' && estado !== 'correccion_tarde'){
   nueva.corregir = corregir;
 }
@@ -2100,7 +2140,7 @@ function diaEc(ms){
   return 'el ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1);
 }
 const cuando = ms => diaEc(ms) + ' a las ' + horaEc(ms);
-let contextoOperaciones = '';
+let contextoOperaciones = '', esperaUltima = '';
 const ultima = historial.find(r => r.estado !== 'cancelada' && r.estado !== 'repetida');
 const msUltima = ultima ? Date.parse(ultima.creado) : NaN;
 if (ultima && msUltima && (ahora - msUltima) <= DIAS_ULTIMA_OPERACION * 86400000){
@@ -2123,6 +2163,12 @@ if (ultima && msUltima && (ahora - msUltima) <= DIAS_ULTIMA_OPERACION * 86400000
     txt += 'EN ESPERA (llego fuera de horario; se procesa ' + (hor.abierto ? 'en unos minutos' : hor.cuandoAbre) + ').';
   } else {
     txt += 'EN PROCESO (ya esta con la operadora; falta que mande el comprobante).';
+  }
+  // (31/12) Todavia no hay esa moneda: no decirle que ya sale.
+  const espU = delMismo.filter(r => r.estado !== 'enviada').map(r => (listaDe(r.cuentas)[0] || {}).esperaMoneda).filter(x => x && sinHoy.some(s => s.id === x.id));
+  if (espU.length){
+    esperaUltima = 'En este momento no tenemos ' + nombresTxtJK(espU) + ' 🙏 Tu envío ya está anotado: apenas ' + MARCA_ESPERA_JK + ' y sale.';
+    txt += ' OJO: esta ESPERANDO MONEDA, hoy no hay ' + nombresTxtJK(espU) + '. Si pregunta como va, NO digas que ya sale: responde "' + esperaUltima + '".';
   }
   contextoOperaciones = txt;
 }
@@ -2234,7 +2280,7 @@ function preguntaDe(textos){
 const RX_SOLO = /Responde SOLO(?: esto[^":]*)?: "([\s\S]*?)"/i;
 const fraseNota = ((notaIA.match(RX_SOLO) || [])[1] || '').trim();
 let preguntaCliente = null;
-if (fraseNota && ['completo', 'confirmar_efectivo', 'correccion', 'repetido', 'falta_frase'].indexOf(estado) !== -1){
+if (fraseNota && !fraseEspera && ['completo', 'confirmar_efectivo', 'correccion', 'repetido', 'falta_frase'].indexOf(estado) !== -1){
   preguntaCliente = preguntaDe(mensajes.map(m => textoDelCliente(String((m && m.texto) || ''))));
   if (preguntaCliente){
     const como = preguntaCliente.tipo === 'tasa'
@@ -2256,6 +2302,7 @@ if (['completo', 'confirmar_efectivo', 'correccion'].indexOf(estado) === -1){
   const va = (contextoOperaciones.match(/Estado: (ENVIADA|EN PROCESO|EN ESPERA)/) || [])[1] || '';
   siDiceRecibido = fraseNota ? fraseNota
     : estado === 'falta_frase' ? recordarFrase
+    : esperaUltima && /EN (PROCESO|ESPERA)/.test(va) ? esperaUltima
     : va === 'EN PROCESO' ? 'Tu envío ya está en proceso 👍 Apenas salga te paso el comprobante por aquí. Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
     : va === 'EN ESPERA' ? 'Tu envío ya está anotado y se procesa ' + (hor.abierto ? 'en unos minutos' : hor.cuandoAbre) + ' 👍 Si es un envío nuevo, pásame la captura del depósito y la cuenta destino.'
     : capturasOp.length ? 'Ya tengo tu comprobante 👍 Para procesarlo pásame bien los datos de la cuenta destino con su monto, porfa.'
@@ -2269,6 +2316,8 @@ return [{ json: Object.assign({}, base, {
   preguntaCliente,
   fraseNota,
   siDiceRecibido,
+  sinMoneda,
+  fraseEspera: fraseEspera ? (reglaSaludo ? saludoHoy + ' 👋 ' : '') + fraseEspera : '',
   pideFrase,
   avisoFrase,
   contextoOperaciones,
@@ -2345,6 +2394,7 @@ return [{ json: Object.assign({}, base, {
 let ro = {};
 try { ro = $('Revisar Operacion').first().json || {}; } catch(e){ ro = {}; }
 if (!ro.enEspera) return [];
+__ESPERA_MONEDA__
 // ===== CUENTAS DESTINO, UNA POR BLOQUE (lo usan "Separar Cuentas", "Armar Filas Noche" y "Revisar Operacion") =====
 // Los nombres son propios (montoDelBloque, limpiarNotasBot...) para no chocar con los de "Revisar Operacion".
 // Las notas que escribe el propio bot al leer una imagen no son cuentas del cliente.
@@ -2617,7 +2667,8 @@ try {
 return porPais.map((b, i) => ({ json: Object.assign({}, base, {
   estado: 'en_espera',
   cuentas: [Object.assign({ id: b.idCuenta || '', texto: b.texto, monto: b.monto, vip: Boolean(b.vip) },
-                          b.grupoNombre && b.textoPais ? { pais: b.pais || '', grupoPais: b.grupoNombre, textoPais: b.textoPais } : (b.pais ? { pais: b.pais } : {}))],
+                          b.grupoNombre && b.textoPais ? { pais: b.pais || '', grupoPais: b.grupoNombre, textoPais: b.textoPais } : (b.pais ? { pais: b.pais } : {}),
+                          (e => e ? { esperaMoneda: { id: e.id, nombre: e.nombre, jid } } : {})(buscaSinMonedaJK(ro.sinMoneda, b.destino)))],      // (31/12) hoy no hay esa moneda
   id_msgs_grupo: [],
   fuera_de_horario: true,
   publicado_en: null,
@@ -2738,11 +2789,12 @@ const cabecera = montoNuevo ? (nombre + ' - $' + montoNuevo) : (c.cabecera || no
 // (30/12) Si la cambio el propio cliente (la borro, o dijo que era para corregir), se dice que la anterior ya no va.
 const titulo = !c.fila ? 'DATOS CORREGIDOS (la operadora pidió: ' + String(c.nota || 'verificar') + ')'
   : c.igual ? 'DATOS CORREGIDOS: el cliente mandó la MISMA cuenta otra vez, sí se puede pagar' : 'DATOS CORREGIDOS por el cliente: paga a ESTA, la cuenta anterior NO va';
-const texto = '✏️ ' + titulo + '\n' + cabecera + '\n\n' + String(c.texto).trim();
+const texto = '✏️ ' + titulo + (c.esperaMoneda ? ' (⏳ todavía no hay ' + c.esperaMoneda.nombre + ')' : '') + '\n' + cabecera + '\n\n' + String(c.texto).trim();
 // Lo que llego de noche todavia no esta en el grupo: solo se cambia la fila, y al abrir sale con la cuenta buena.
 // (30/12) Los montos que el bot calculo (pesos, soles...) se repiten, salvo que el cliente haya cambiado el monto.
 const cola = (montoNuevo && parseFloat(montoNuevo.replace(',', '.')) !== c.montoViejo) ? '' : String(c.cola || '');
 const porPais = c.grupoPais && cola ? { pais: c.pais, grupoPais: c.grupoPais, cola, textoPais: nombre.toUpperCase() + '\n\n' + String(c.texto).trim() + cola } : { pais: c.pais || '' };
+if (c.esperaMoneda) porPais.esperaMoneda = Object.assign({ jid }, c.esperaMoneda);
 return [{ json: Object.assign(porPais, { modoPublicar: c.fila && c.espera ? 'correccion_espera' : 'correccion', fila: c.fila || '', jid, nombre, publicacion: c.publicacion, idCaptura: c.idCaptura || '', idCuenta: c.idCuenta || '', nota: c.nota || '',
                   datos: String(c.texto).trim(), grupo: String(c.grupo || ''), monto: monto ? parseFloat(monto.replace(',', '.')) : null, texto }) }];
 '@
@@ -3574,6 +3626,7 @@ return [{ json: { modoPublicar, aprobado: !esConfirmarEfectivo, jid, nombre, nom
                   registro: desdeOperacion ? (ro.registro || null) : null,
                   efectivoPersona: String(ro.efectivoPersona || ''),
                   efectivoEnEspera: Boolean(ro.efectivoEnEspera),
+                  sinMoneda: desdeOperacion ? (ro.sinMoneda || []) : [],
                   paisConfirmado: desdeOperacion ? String(ro.paisConfirmado || '') : '', paises: paisesDetal } }];
 '@
     }
@@ -3974,8 +4027,11 @@ const CONFIRMA = /\blisto[\s,.!]*(?:ya\s+)?(?:lo\s+)?recibid[oa]s?\b|\b(?:ya\s+)
 // ("cuando deposites procesamos tu envio" no confirma nada). Si traia ademas un precio o la cuenta para pagar, eso se queda.
 const lineas = texto.split('\n');
 // ("No se tarda mucho, procesamos tu remesa enseguida" contesta cuanto tarda, no confirma un pedido: tambien se queda.)
+const MARCA_ESPERA = '__MARCA_ESPERA__';
 const confirma = l => CONFIRMA.test(l) && !/\b(cuando|apenas|una vez|luego|despu[eé]s|para que)\b/i.test(l) && (/\brecibid[oa]/i.test(l) || !/\b(tard|demor)/i.test(l));
-if (ro.siDiceRecibido && lineas.some(confirma)){
+// (31/12) Hoy no hay esa moneda: el aviso va tal cual, aunque la IA lo cambie.
+if (ro.fraseEspera){ if (texto.indexOf(MARCA_ESPERA) === -1 || lineas.some(confirma)) texto = ro.fraseEspera; }
+else if (ro.siDiceRecibido && lineas.some(confirma)){
   const quedan = lineas.filter(l => !confirma(l)).join('\n').trim();
   texto = /cuenta\s+autorizada/i.test(quedan) ? ro.siDiceRecibido + '\n' + quedan : traePrecio(quedan, false) ? quedan + '\n' + ro.siDiceRecibido : ro.siDiceRecibido;
 }
@@ -4072,6 +4128,16 @@ foreach($n in $nodes){
     $n.parameters.jsCode = $n.parameters.jsCode.Replace('__DESTINO_DETAL__', $js)
   }
 }
+# ===== HOY NO HAY ESA MONEDA (31/12): espera_moneda_jk.js =====
+$esperaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'espera_moneda_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$marcaEspera = [regex]::Match($esperaJs, "(?m)^const MARCA_ESPERA_JK = '([^']+)';").Groups[1].Value
+if(-not $marcaEspera){ throw 'No encuentro MARCA_ESPERA_JK en espera_moneda_jk.js' }
+$nEspera = 0
+foreach($n in $nodes){
+  if($n.parameters -and $n.parameters.jsCode -and $n.parameters.jsCode.Contains('__ESPERA_MONEDA__')){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__ESPERA_MONEDA__', $esperaJs); $nEspera++ }
+  if($n.name -eq 'Respuesta Final'){ $n.parameters.jsCode = $n.parameters.jsCode.Replace('__MARCA_ESPERA__', $marcaEspera) }
+}
+if($nEspera -ne 3){ throw "La espera de moneda quedo en $nEspera nodos (deben ser 3)." }
 foreach($nom in @('Revisar Operacion', 'Armar Filas Noche')){
   $nd = $nodes | Where-Object { $_.name -eq $nom }
   if(-not $nd -or -not $nd.parameters.jsCode.Contains('const DESTINO_DETAL = (function(){')){ throw ('No quedo DESTINO_DETAL en ' + $nom) }

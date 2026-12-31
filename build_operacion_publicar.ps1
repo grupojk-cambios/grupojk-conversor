@@ -956,7 +956,7 @@ const ahoraIso = new Date().toISOString();
 return separadas.map((c, i) => ({ json: Object.assign({}, base, {
   estado: 'en_proceso',
   cuentas: [Object.assign({ id: c.idCuenta || '', texto: c.texto || c.cuenta || '', monto: (c.monto === undefined ? null : c.monto) },
-                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre, grupo: c.grupo || '', textoPais: c.textoPais || '' } : (c.pais ? { pais: c.pais } : {}))],
+                          c.grupoNombre ? { pais: c.pais || '', grupoPais: c.grupoNombre, grupo: c.grupo || '', textoPais: c.textoPais || '' } : (c.pais ? { pais: c.pais } : {}), c.esperaMoneda ? { esperaMoneda: c.esperaMoneda } : {})],
   // Las fotos de los depositos van con la primera cuenta: si la operadora responde a cualquiera de ellas, es esa.
   id_msgs_grupo: [idDe(enviadas[i])].concat(i === 0 ? idFotos : []).filter(Boolean),
   fuera_de_horario: false,
@@ -1476,9 +1476,15 @@ $connections['Router Publicacion'].main += ,@( [ordered]@{ node = 'Datos Correcc
 $porMayorJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'detal_por_mayor_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
 $finSep = 'return repartidas.map(b => ({ json: b, pairedItem: { item: 0 } }));'
 if(-not $sep.parameters.jsCode.Contains($finSep)){ throw 'Separar Cuentas cambio: revisar' }
-$sep.parameters.jsCode = $porMayorJs + "`n" + $sep.parameters.jsCode.Replace($finSep, @'
+$esperaJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'espera_moneda_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
+$sep.parameters.jsCode = $porMayorJs + "`n" + $esperaJs + "`n" + $sep.parameters.jsCode.Replace($finSep, @'
 // Al grupo del pais: el letrero BS NUEVO y el nombre. La copia de transferir es el mensaje de siempre del detal.
-return repartidas.map((b, i) => ({ json: b.grupo ? Object.assign({}, b, { copiaDetal: cuentasSep[i].cuenta, cuenta: textoGrupoPaisJK(b.textoPais, nombre) }) : b, pairedItem: { item: 0 } }));
+// (31/12) Si hoy no hay esa moneda, sale con la nota arriba y queda marcada para avisarle al cliente cuando haya (espera_moneda_jk.js).
+repartidas = repartidas.map((b, i) => {
+  const esp = buscaSinMonedaJK(ap.sinMoneda, b.destino), sale = Object.assign({}, b, b.grupo ? { copiaDetal: cuentasSep[i].cuenta, cuenta: textoGrupoPaisJK(b.textoPais, nombre) } : {});
+  return esp ? Object.assign(sale, { cuenta: NOTA_ESPERA_JK(esp) + '\n' + sale.cuenta, esperaMoneda: { id: esp.id, nombre: esp.nombre, jid: String(ap.jid || '') } }) : sale;
+});
+return repartidas.map(b => ({ json: b, pairedItem: { item: 0 } }));
 '@)
 $sep.alwaysOutputData = $true      # sin cuentas igual se publica la foto
 $codigoPub = { param($id, $nombre, $js, $x, $y) [ordered]@{ parameters = [ordered]@{ jsCode = $js }; id = $id; name = $nombre; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @([int]$x, [int]$y) } }
@@ -1575,7 +1581,17 @@ $sepFotos.parameters.jsCode = $porMayorJs + "`n" + $sepFotos.parameters.jsCode.R
 $dcs = & $nodoDe 'Datos Correccion Supabase'
 $viejoDcs = 'cuentas: [{ id: v.idCuenta || '''', texto: v.datos, monto: v.monto }],'
 if(-not $dcs.parameters.jsCode.Contains($viejoDcs)){ throw 'Datos Correccion Supabase cambio: revisar' }
-$dcs.parameters.jsCode = $dcs.parameters.jsCode.Replace($viejoDcs, 'cuentas: [Object.assign({ id: v.idCuenta || '''', texto: v.datos, monto: v.monto }, v.grupo ? { grupo: v.grupo } : {}, v.grupoPais ? { pais: v.pais || '''', grupoPais: v.grupoPais, textoPais: v.textoPais || '''' } : {})],')
+$dcs.parameters.jsCode = $dcs.parameters.jsCode.Replace($viejoDcs, 'cuentas: [Object.assign({ id: v.idCuenta || '''', texto: v.datos, monto: v.monto }, v.grupo ? { grupo: v.grupo } : {}, v.grupoPais ? { pais: v.pais || '''', grupoPais: v.grupoPais, textoPais: v.textoPais || '''' } : {}, v.esperaMoneda ? { esperaMoneda: v.esperaMoneda } : {})],')
+# ===== HOY NO HAY ESA MONEDA (31/12, Kelvin; reglas en espera_moneda_jk.js) ===== sin el sticker de PEDIDO APROBADO
+$nodes += [ordered]@{
+  parameters = @{ conditions = @{ boolean = @( ,@{ value1 = '={{ ($json.sinMoneda || []).length > 0 }}'; value2 = '={{true}}' } ) } }
+  id = 'pub22000-0069-4a00-9a00-pubespera001'; name = '¿Falta la Moneda?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2160, 500)
+}
+$cablesPub = $connections['Router Publicacion'].main[0]
+$cableSt = $cablesPub | Where-Object { $_.node -eq 'Enviar Sticker Cliente' }
+if(-not $cableSt){ throw 'El Router ya no manda al sticker: revisar' }
+$cableSt.node = '¿Falta la Moneda?'
+$connections['¿Falta la Moneda?'] = [ordered]@{ main = @( @(), @( ,[ordered]@{ node = 'Enviar Sticker Cliente'; type = 'main'; index = 0 } ) ) }
 # La nota del workflow
 $nota = & $nodoDe 'Nota'
 $nota.parameters.content = $nota.parameters.content.TrimEnd() + [string][char]10 + [string][char]10 + "**Detal a grupos de pais (17/12):** las cuentas de Colombia, Peru, Chile, Argentina, Brasil, Mexico, Panama, Paraguay y Cuba van al grupo de su pais (de grupos_mayor) con el monto en moneda local; Venezuela, Banesco, Ecuador y las cajas siguen en transferir. La captura siempre va a transferir; si el cliente mandó varios depósitos, van TODAS las fotos (28/12, nodo Separar Fotos). **Sale por el mayor (30/12):** el dinero sale SOLO en el grupo del pais (tambien ZELLE), con el letrero BS NUEVO; en transferir queda una copia de constancia y Redis enlaza los dos mensajes (detal_por_mayor_jk.js)."

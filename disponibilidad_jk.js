@@ -30,6 +30,8 @@ const MONEDAS_JK = [
 ];
 const nombreMonedaJK = id => (MONEDAS_JK.find(m => m[0] === id) || [id, id])[1];
 const llanoMonedaJK = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// El saludo de adelante no cuenta: "Buen día, no hay ninguna moneda" (Kelvin, 31/12).
+const sinSaludoJK = t => String(t || '').replace(/^\s*(?:(?:hola|feliz|saludos|buen(?:[oa]s?)?|d[ií]as?|tardes?|noches?)(?![a-záéíóúñ])[\s,.;:!¡👋🙏☀️]*)+/iu, '').trim();
 const RX_MONEDA_JK = '(?:' + MONEDAS_JK.map(m => m[2]).join('|') + ')';
 function monedasEnJK(t){
   const s = llanoMonedaJK(t);
@@ -44,7 +46,7 @@ const RX_LADO_JK = '(?:(?:al|a|en|para|por|del?)\\s+)?(?:(?:el|los|clientes)\\s+
 // "menos" es lo contrario. "hay moneda para todos" o "no hay todas" no es claro: null.
 const RX_TODAS_JK = '(?:tod[oa]s?(?:\\s+(?:las|los|mis|nuestras))?(?:\\s+(?:monedas?|pais(?:es)?))?|ningun[oa]?(?:\\s+(?:monedas?|pais(?:es)?))?)(?:\\s+activ[oa]s?)?';
 function dichoDisponibilidad(texto){
-  const crudo = String(texto || '').trim();
+  const crudo = sinSaludoJK(texto);
   if (!crudo || crudo.length > 140 || /[?¿]/.test(crudo)) return null;
   const s = llanoMonedaJK(crudo).replace(/(\d)[.,](\d{3})\b/g, '$1$2').replace(/[^a-z0-9$,;.\n]+/g, ' ')
     .replace(/^\s*(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|anota|avisa|dile|diles|que|a|los|clientes)\s+)+(?=\S)/, m => /\blisto\b/.test(m) ? m : '');
@@ -133,7 +135,7 @@ function juntaDichoJK(out, d){
 // renglon o separados por comas: "Hay: / Colombia $2000 / Peru / Chile no". El renglon sin "hay" hereda el del titulo o el de arriba; sin
 // nada, vale solo si trae monto en $ o "si"/"no". { dicho, faltan } (faltan = los renglones que no se entendieron) o null si no es una lista.
 function listaMonedasJK(texto){
-  const crudo = String(texto || '').trim();
+  const crudo = sinSaludoJK(texto);
   if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || new RegExp('\\b' + RX_TODAS_JK + '\\b').test(llanoMonedaJK(crudo))) return null;
   const partes = crudo.replace(/^([^\n:]{2,40}):\s*/, '$1\n').split(/\n+|,\s+/).map(x => x.trim()).filter(x => /[a-z]/i.test(x));
   const out = {}, faltan = [];
@@ -160,7 +162,7 @@ function listaMonedasJK(texto){
 // { resto, efectivo: [{ e, ciudades, lado }] } (sin ciudades = todas), { duda: true } si no dice que es en Venezuela, o null.
 const RX_CIUDAD_JK = '(?:merida|(?:el\\s+)?vigia|ejido|tovar|carabobo|valencia|puerto cabello|portuguesa|guanare|acarigua|caracas|maracay|aragua|lara|barquisimeto|falcon|coro|punto fijo|trujillo|valera|zulia|maracaibo|cabimas|ciudad ojeda|anzoategui|puerto la cruz|barcelona|lecheria|el\\s?tigre|nueva esparta|margarita|porlamar|apure|san fernando|tachira|san cristobal|barinas|yaracuy|san felipe|cojedes|san carlos|guarico|miranda|la guaira|vargas|sucre|cumana|monagas|maturin|puerto ordaz|ciudad bolivar|delta amacuro|tucupita|amazonas)';
 function separaEfectivoJK(texto){
-  const crudo = String(texto || '').trim();
+  const crudo = sinSaludoJK(texto);
   if (!crudo || crudo.length > 1000 || /[?¿]/.test(crudo) || !/\befectivo\b/.test(llanoMonedaJK(crudo))) return null;
   const LADO_E = '(?:al|en el|para el)\\s+(?:detal|mayor)', FIN_E = '(?=\\s|$|[,;.])';      // "al detal al mayor no", sin coma: son dos cosas
   const separado = crudo.replace(new RegExp('\\s+(?:(?:y|pero)\\s+)?(' + LADO_E + '\\s+(?:s[ií]|no|ya no|tampoco)' + FIN_E + '|(?:ya\\s+)?(?:s[ií]|no|tampoco)\\s+(?:hay\\s+)?' + LADO_E + FIN_E + ')', 'gi'), ', $1');

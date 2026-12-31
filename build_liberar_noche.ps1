@@ -60,6 +60,7 @@ $agruparCode = @'
 // Si no hay ninguna, el workflow termina aqui sin hacer nada.
 __FRASE_VOUCHER__
 __POR_MAYOR__
+__ESPERA_MONEDA__
 const PRUEBA = __FILAS_PRUEBA__;
 // DETAL A GRUPOS DE PAIS (17/12, Kelvin): la cuenta que de noche quedo para un grupo de pais (cuentas[0].grupoPais y su
 // texto textoPais, ver "Armar Filas Noche" del bot) se publica en ESE grupo. Si el grupo no aparece en grupos_mayor, va a
@@ -103,13 +104,15 @@ for (const r of filas){
   op.filas.push({ filaId: r.id, idCuenta: c.id || '', monto, vip: esVip, grupo, pais: c.pais || '',
                   copiaDetal: grupo ? op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '') : '',
                   cuenta: grupo ? textoGrupoPaisJK(c.textoPais, op.nombre) : op.nombre + (monto !== null ? ' - $' + monto : '') + (esVip ? ' VIP' : '') + '\n\n' + String(c.texto || '(sin datos de la cuenta: revisar el chat)') });
+  // (31/12) Sigue esperando la moneda (nadie ha dicho "si hay"): sale con la nota y sin el sticker de aprobado.
+  if (c.esperaMoneda && c.esperaMoneda.nombre){ op.espera = true; const f = op.filas[op.filas.length - 1]; f.cuenta = NOTA_ESPERA_JK(c.esperaMoneda) + '\n' + f.cuenta; }
   if (borrada){ const f = op.filas[op.filas.length - 1]; const ojo = '⚠️ El cliente BORRÓ esta cuenta, no pagar todavía\n'; f.cuenta = ojo + f.cuenta; if (f.copiaDetal) f.copiaDetal = ojo + f.copiaDetal; }
 }
 return ops.map(o => ({ json: o }));
 '@
 $fraseJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'frase_voucher_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
 $porMayorJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'detal_por_mayor_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()
-$agruparCode = $agruparCode.Replace('__POR_MAYOR__', $porMayorJs).Replace('__FRASE_VOUCHER__', $fraseJs).Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
+$agruparCode = $agruparCode.Replace('__ESPERA_MONEDA__', [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'espera_moneda_jk.js'), [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF).TrimEnd()).Replace('__POR_MAYOR__', $porMayorJs).Replace('__FRASE_VOUCHER__', $fraseJs).Replace('__FILAS_PRUEBA__', $filasPrueba).Replace('__USAR_GRUPOS_PAIS__', $(if ($Prueba -or $SoloNumero) { 'false' } else { 'true' }))
 
 # ===================== CODIGO: SEPARAR FOTOS =====================
 $separarFotosCode = @'
@@ -168,7 +171,7 @@ $nota = @'
 De noche el bot atiende, pero NO pasa las operaciones a transferir: las deja en Supabase (`transacciones_detal_por_whatsapp`) con estado **en_espera**. Este workflow, al abrir, toma cada una y:
 1. publica la captura (todas, si mandó varios depósitos) y cada cuenta en el grupo de transferir, igual que de día (la cuenta de otro país va al **grupo de su país**, de grupos_mayor, y en transferir queda una copia de constancia, enlazada en Redis)
 2. guarda de quién es cada publicación, para que la foto de la operadora le llegue al cliente
-3. le manda al cliente el sticker **PEDIDO APROBADO**
+3. le manda al cliente el sticker **PEDIDO APROBADO** (no, si su cuenta sigue esperando que haya la moneda: esa sale con la nota ⏳, 31/12)
 4. pasa las filas a **en_proceso**
 
 Credenciales: Evolution apikey Kelvin 0380, Redis memoria para Cambios JK, Supabase Cambios JK.
@@ -254,6 +257,11 @@ $nodes = @(
     onError = 'continueRegularOutput'; credentials = $redisCred
   },
   [ordered]@{
+    # (31/12) Si todavia no hay la moneda, sin sticker de aprobado
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = "={{ !!`$('Una por Una').first().json.espera }}"; value2 = '={{true}}' } ) } }
+    id = 'b1c2d3e4-0021-4a00-8a00-liberar00021'; name = '¿Espera Moneda?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(1232,480)
+  },
+  [ordered]@{
     parameters = @{ jsCode = $armarCopiaCode }
     id = 'b1c2d3e4-0017-4a00-8a00-liberar00017'; name = 'Armar Copia Transferir'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1936,80)
   },
@@ -294,7 +302,8 @@ $connections = [ordered]@{
   'Separar Fotos'                   = @{ main = @( ,@( @{ node='Bajar Captura'; type='main'; index=0 } ) ) }
   'Bajar Captura'                   = @{ main = @( ,@( @{ node='Publicar Captura'; type='main'; index=0 } ) ) }
   'Publicar Captura'                = @{ main = @( ,@( @{ node='Marcar Publicacion Captura'; type='main'; index=0 } ) ) }
-  'Marcar Publicacion Captura'      = @{ main = @( ,@( @{ node='Sticker Pedido Aprobado'; type='main'; index=0 } ) ) }
+  'Marcar Publicacion Captura'      = @{ main = @( ,@( @{ node='¿Espera Moneda?'; type='main'; index=0 } ) ) }
+  '¿Espera Moneda?'                 = @{ main = @( @( @{ node='Separar Cuentas de la Operacion'; type='main'; index=0 } ), @( @{ node='Sticker Pedido Aprobado'; type='main'; index=0 } ) ) }
   'Sticker Pedido Aprobado'         = @{ main = @( ,@( @{ node='Separar Cuentas de la Operacion'; type='main'; index=0 } ) ) }
   'Separar Cuentas de la Operacion' = @{ main = @( ,@( @{ node='Publicar Cuenta'; type='main'; index=0 } ) ) }
   'Publicar Cuenta'                 = @{ main = @( ,@( @{ node='Marcar Publicacion Cuenta'; type='main'; index=0 } ) ) }

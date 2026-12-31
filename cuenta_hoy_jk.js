@@ -10,7 +10,7 @@ function dichoCuentaHoy(texto){
   const crudo = String(texto || '').trim();
   if (!crudo || crudo.length > 160 || /[?¿$]/.test(crudo)) return null;
   const s = llanoMonedaJK(crudo).replace(/:/g, ' es ').replace(/[^a-z0-9]+/g, ' ').trim()
-    .replace(/^(?:(?:hola|buenas|buenos|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|por favor|porfa|anota|que)\s+)+/, '');
+    .replace(/^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?|bot|jk|mira|oye|ok|listo|por favor|porfa|anota|que)\s+)+/, '');
   const V = '(?:pasa|pasas|pases|uses|des|mandes|pasale|pasales|pase|pasen|pasar|pasemos|pasamos|usa|usas|use|usen|usar|usemos|usamos|da|dale|dales|den|demos|damos|manda|mandales|manden|pon|ponga|pongan|va|toca)';
   const ART = '(?=(?:la|el|las|solo|cuenta|a los clientes|en el mayor|en mayor|' + BANCOS_CUENTA_JK + ')\\b)';
   const formas = [

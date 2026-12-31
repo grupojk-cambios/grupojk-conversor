@@ -318,7 +318,7 @@ console.log('=== 4) Cableado y piezas copiadas ===');
   const pizEc = piz.replace("toLocaleDateString('es-ES', { day", "toLocaleDateString('es-ES', { timeZone: 'America/Guayaquil', day");
   chk(pizEc !== piz && armar.includes(pizEc), 'las tasas usan LA MISMA pizarra de la app (solo cambia la hora de la fecha)');
   chk(!/__[A-Z_]{4,}__/.test(JSON.stringify(wf)), 'no quedo ningun marcador __X__ sin reemplazar');
-  chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
+  chk(!/\b\d{9,}\b/.test(JSON.stringify(wf).replace(/120363413942097019|593961230380-1601657528|2PACX-[\w-]+|908170655/g, '')), 'el workflow no trae numeros largos (cuentas, telefonos)');
   chk(wf.nodes.every(n => n.type !== 'n8n-nodes-base.httpRequest' || !n.credentials || n.credentials.httpHeaderAuth), 'Evolution con su credencial (sin llaves en el codigo)');
 }
 
@@ -372,7 +372,9 @@ console.log('=== 5) Preguntas libres: horario y todo Cambios JK (21/12) ===');
   for (const base of ['bot', 'contabilidad']) plan.push(...await correr("const BASE = '" + base + "';\n" + readFileSync('avisos_plan.js', 'utf8'), { tablas: { 'Entender Pedido': [p] } }));
   chk(plan.length > 40 && plan.every(x => /^select=k_\w+:\w+/.test(x.filtro)), 'cada consulta trae su marca k_<clave>', plan.length);
   chk(!plan.some(x => /telefono|phone|identification|account_number|cedula|datos|clave|payment_details/.test(x.filtro)), 'nunca pide telefonos, cedulas, cuentas ni claves');
-  chk(wf.nodes.filter(n => n.type === 'n8n-nodes-base.supabase').every(n => n.parameters.operation === 'getAll'), 'los nodos de Supabase solo LEEN');
+  chk(wf.nodes.filter(n => n.type === 'n8n-nodes-base.supabase' && n.name !== 'Quitar la Espera').every(n => n.parameters.operation === 'getAll'), 'los nodos de Supabase solo LEEN (menos la marca de "espera moneda", 31/12)');
+  const qe = wf.nodes.find(n => n.name === 'Quitar la Espera').parameters;
+  chk(qe.operation === 'update' && qe.tableId === 'transacciones_detal_por_whatsapp' && /id=eq\./.test(qe.filterString) && /estado=in\.\(en_proceso,en_espera\)/.test(qe.filterString), '   ...y esa solo cambia UN pedido del detal sin pagar, por su id');
 
   // --- el resumen: las sumas las hace el codigo ---
   const resumen = nodo(wf, 'Armar Resumen').parameters.jsCode;
