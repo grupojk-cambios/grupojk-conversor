@@ -4580,7 +4580,10 @@ return [{ json: { key, reaction: emoji, cliente_jid: pub.cliente_jid, cobro: vig
 # ===================== CODIGO: CAPTURE CONFIRMADO (31/12) =====================
 # (Kelvin, 31/12) Cuando el equipo marca con un emoji, en "Captures USDT", un capture que paso el bot, al cliente se le marca ESE mismo mensaje
 # en su grupo: cualquier emoji = cayo; la X = no cayo. Espera 1 minuto, como los RST. No toca vigilancia_rst_mayor (ni alertas, ni cajas, ni
-# cortes) ni el saldo. En Redis: capturaPub:<id> (de quien es, "Armar Mapa") y capturaMarcas:<id> (una lista: cada marca con su hora, y la
+# cortes). (31/12, tarde) La X RESTA ese pago del saldo y, si la cambian o la quitan, lo vuelve a sumar. El estado vive SOLO en
+# movimientos_mayor, igual que con "no cayo" (el saldo es la vista saldo_mayor, que solo cuenta estado = 'ok'):
+#   ok = sumado | anulado + origen 'manual' = lo anulo la X | anulado + origen 'bot' = lo anulo "no cayo" (o el bot): eso la X no lo revive.
+# Cada paso es UN cambio con condicion ("solo si estaba asi"): repetirlo o que lleguen dos a la vez no resta ni suma dos veces. En Redis: capturaPub:<id> (de quien es, "Armar Mapa") y capturaMarcas:<id> (una lista: cada marca con su hora, y la
 # "puesta" al cliente). Prueba: test_capture_confirmado.mjs.
 $marcaCaptureCode = @'
 // Va antes que "Marcar Cobro" y con try: si algo falla aqui, los RST siguen igual.
@@ -4618,24 +4621,49 @@ const suya = {};
 for (const m of lista) suya[m.por] = m;
 const vale = Object.keys(suya).map(k => suya[k]).filter(m => m.marca !== 'quitar').sort(orden).pop();
 const emoji = !vale ? '' : vale.marca === 'mal' ? '❌' : '✅';
-if (emoji === String(h.puesta || '')) return [];                                  // el cliente ya la tiene asi
+const puesta = String(h.puesta || '');                                            // lo que ya tiene el cliente: no se le repite, pero el saldo si se revisa
 const key = { remoteJid: String(pub.cliente_jid), fromMe: pub.de_mi === true, id: String(pub.id_msg_cliente) };
 if (pub.autor_jid) key.participant = String(pub.autor_jid);
-return [{ json: { key, reaction: emoji, capture_id: yo.capture_id, pub } }];
+// El saldo sigue SIEMPRE a la misma marca: con ❌ el pago no cuenta; con ✅ o sin marca, si.
+return [{ json: { key, reaction: emoji, capture_id: yo.capture_id, pub, puesta, cambia: emoji !== puesta, resta: emoji === '❌' } }];
 '@
 $avisoCaptureCode = @'
-// La X NO resta el saldo: se avisa UNA vez por capture, con lo que dice movimientos_mayor en este momento.
+// Que quedo de verdad: se compara lo que habia ("2.7") con lo que hay despues de cambiarlo ("2.9"). Solo se avisa lo que se ve en la tabla.
 const d = $('2.6 Decidir Marca Cliente').first().json, p = d.pub;
-if (Number((($('2.11 Contar Aviso').first() || {}).json || {})['capturaAviso:' + d.capture_id]) > 1) return [];
-const filas = $('2.10 Leer Abono').all().map(i => i.json || {});
-const pagos = filas.filter(m => m.id && m.tipo === 'pago'), vivos = pagos.filter(m => m.estado === 'ok');
-const total = Math.round(vivos.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0) * 100) / 100;
+const filas = n => { const l = $(n).all().map(i => i.json || {}); return l.some(m => m.error) ? null : l.filter(m => m.id && m.tipo === 'pago'); };
+const antes = filas('2.7 Leer Abono'), hay = filas('2.9 Comprobar Abono');
+const r2 = v => Math.round(v * 100) / 100, suma = l => { const v = r2(l.reduce((a, m) => a + (Number(m.monto_usd) || 0), 0)); return (Number.isInteger(v) ? v : v.toFixed(2)) + '$'; };
+const vivo = m => m.estado === 'ok', porX = m => m.estado === 'anulado' && m.origen === 'manual';
+const era = m => (antes || []).find(a => a.id === m.id) || {};
+// Primera X de este capture: se avisa aunque no haya nada que restar. Las demas, solo si se movio plata o algo fallo.
+const primera = d.resta && !(Number((($('2.14 Contar Aviso').first() || {}).json || {})['capturaAviso:' + d.capture_id]) > 1);
 const t = Date.parse(p.fecha || ''), f = t > 0 ? new Date(t - 5 * 3600000).toISOString() : '';
-const cuando = f ? ' (' + f.slice(8, 10) + '/' + f.slice(5, 7) + ' ' + f.slice(11, 16) + ')' : '';
-const saldo = filas.some(m => m.error) ? '⚠️ No pude ver si ya estaba sumado a su saldo: revísenlo.'
-  : vivos.length ? '⚠️ Ese pago YA está sumado a su saldo (' + total + '$) y NO lo resté. Revísenlo: si de verdad no cayó, citen ese pago en el grupo del cliente y escriban "no cayó" para restarlo.'
-  : pagos.length ? 'Ese pago ya estaba anulado: no suma en su saldo.' : 'Ese pago no está sumado a su saldo.';
-return [{ json: { jid: '__GRUPO_AVISOS__', texto: '❌ PAGO QUE NO CAYÓ — ' + p.nombre + cuando + ': ' + p.detalle + '.\nLo marcaron con la X en Captures USDT y al cliente le dejé la ❌ en su pago.\n' + saldo } }];
+const quien = p.nombre + (f ? ' (' + f.slice(8, 10) + '/' + f.slice(5, 7) + ' ' + f.slice(11, 16) + ')' : '') + ': ' + p.detalle + '.';
+let queda = '';
+try { const s = $('2.10 Leer Saldo').first().json || {}, v = s.error || s.saldo_corrido === undefined || s.saldo_corrido === null ? NaN : r2(Number(s.saldo_corrido));
+  if (isFinite(v)) queda = ' Su saldo queda en ' + (v > 0 ? suma([{ monto_usd: v }]) + ' a favor.' : v < 0 ? suma([{ monto_usd: -v }]) + ' que debe.' : '0$.'); } catch(e){}
+let linea = '', ojo = '';
+if (d.resta){
+  const restados = (hay || []).filter(m => porX(m) && vivo(era(m))), siguen = (hay || []).filter(vivo);
+  if (!hay) ojo = 'No pude comprobar si se restó de su saldo: revísenlo en la tabla de movimientos.';
+  else if (siguen.length) ojo = 'NO pude restarlo de su saldo (' + suma(siguen) + ' siguen sumados). Citen ese pago en el grupo del cliente y escriban "no cayó".';
+  else if (restados.length) linea = '➖ Le resté ' + suma(restados) + ' de su saldo.' + queda + '\nSi la X fue un error, quítenla o pongan otro emoji y lo vuelvo a sumar.';
+  else if (!primera && antes) return [];
+  else linea = !hay.length ? 'Ese pago no estaba sumado a su saldo: no resté nada.' : hay.some(porX) ? 'Ese pago ya está restado de su saldo.' + queda : 'Ese pago ya estaba anulado: no resté nada más.';
+} else {
+  const sumados = (hay || []).filter(m => vivo(m) && porX(era(m))), faltan = (hay || []).filter(porX), veniaDeX = d.puesta === '❌';
+  if (!hay){ if (!veniaDeX) return []; ojo = 'No pude comprobar si se volvió a sumar a su saldo: revísenlo en la tabla de movimientos.'; }
+  else if (faltan.length) ojo = 'NO pude volver a sumarlo a su saldo (faltan ' + suma(faltan) + '): pongan otra vez el emoji o avísenle a Kelvin.';
+  else if (sumados.length) linea = '➕ Le volví a sumar ' + suma(sumados) + ' a su saldo.' + queda;
+  else if (veniaDeX && hay.length && !hay.some(vivo)) linea = 'No lo volví a sumar: ese pago también quedó anulado aparte ("no cayó").';
+  else if (veniaDeX && !antes && hay.some(vivo)) linea = 'Ese pago está sumado a su saldo.' + queda;
+  else return [];
+}
+let marca = '';
+if (d.cambia){ let mal = true; try { mal = !!($('2.12 Marcar Capture al Cliente').first().json || {}).error; } catch(e){}
+  marca = mal ? ' (no pude cambiarle la marca al cliente en su grupo)' : d.resta ? ' y al cliente le dejé la ❌ en su pago' : d.reaction ? ' y al cliente le cambié la ❌ por ✅' : ' y al cliente le quité la ❌'; }
+const cabeza = d.resta ? '❌ PAGO QUE NO CAYÓ — ' + quien + '\nLo marcaron con la X en Captures USDT' : '↩️ YA NO TIENE LA X — ' + quien + '\n' + (d.reaction ? 'Cambiaron la X por otro emoji' : 'Quitaron la X') + ' en Captures USDT';
+return [{ json: { jid: '__GRUPO_AVISOS__', texto: cabeza + marca + '.\n' + (ojo ? '⚠️ ' + ojo : linea) } }];
 '@
 $avisoCaptureCode = $avisoCaptureCode.Replace('__GRUPO_AVISOS__', $GRUPO_AVISOS)
 
@@ -4820,7 +4848,7 @@ El bot principal le pasa a este workflow cada mensaje de los **grupos del mayor*
 
 **Cliente que cambió de número** (31/12, fila 1.1 a 1.12 de arriba): si escribe un número que no está en el grupo pero con el mismo nombre de WhatsApp que el cliente (o su operador) de ESE grupo, se le agrega el número, se atiende ese mensaje y se avisa una vez. Con otro nombre no se atiende: solo un aviso. Regla en `cambio_numero_jk.js`.
 
-**Capture confirmado** (31/12, fila 2.x): cuando el equipo marca con un emoji en Captures USDT un capture que pasó el bot, al minuto el bot marca ese mismo mensaje en el grupo del cliente: cualquier emoji = ✅, la X = ❌ (y avisa una vez en Notificaciones Clientes; el saldo no se toca).
+**Capture confirmado** (31/12, fila 2.x): cuando el equipo marca con un emoji en Captures USDT un capture que pasó el bot, al minuto el bot marca ese mismo mensaje en el grupo del cliente: cualquier emoji = ✅, la X = ❌. Con la X además resta ese pago del saldo (fila anulada con origen "manual") y, si cambian o quitan la X, lo vuelve a sumar; avisa en Notificaciones Clientes. Lo anulado con "no cayó" no revive.
 
 **Saldo disponible** (21/12): cuando una entrega de COBROS ("-7000$ Entregado ...") queda con su ✅, el bot la contesta con los cortes de hoy de todos los grupos menos las entregas ("Entrega Anotada" → "Armar Saldo Disponible"). El corte de COBROS y el resumen de todos los bancos después de cada corte no restan entregas; el cierre del día sí las muestra.
 
@@ -5203,14 +5231,14 @@ $nodes = @(
     id = 'c1d2e3f4-0043-4b00-8b00-mayor0000043'; name = 'Armar Anulacion'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3432,-580)
   },
   [ordered]@{
-    # Marca estado='anulado' en movimientos_mayor por grupo_jid + mensaje_id citado.
+    # Marca estado='anulado' en movimientos_mayor por grupo_jid + mensaje_id citado. (31/12) Y origen='bot', aunque ya lo hubiera anulado la X
+    # de Captures: asi, si despues quitan la X, no se vuelve a sumar (ver "CAPTURE CONFIRMADO").
     parameters = @{ resource = 'row'; operation = 'update'; tableId = 'movimientos_mayor'; filterType = 'manual'; matchType = 'allFilters'
                     # (21/12) filtro MANUAL: con el de texto solo se anulaba el primero cuando venian varios
                     filters = @{ conditions = @( @{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $json.grupo_jid }}' },
-                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $json.mensaje_id }}' },
-                                                 @{ keyName = 'estado'; condition = 'eq'; keyValue = 'ok' } ) }
+                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $json.mensaje_id }}' } ) }
                     dataToSend = 'defineBelow'
-                    fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = 'anulado' } ) } }
+                    fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = 'anulado' }, @{ fieldId = 'origen'; fieldValue = 'bot' } ) } }
     id = 'c1d2e3f4-0044-4b00-8b00-mayor0000044'; name = 'Anular Movimiento'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(3608,-580)
     onError = 'continueRegularOutput'; credentials = $supaCred
   },
@@ -5517,76 +5545,106 @@ $nodes = @(
   # primero la rama mas alta, asi la marca se anota de una y no espera los 20 segundos del reintento de los RST. -----
   [ordered]@{
     parameters = @{ jsCode = $marcaCaptureCode }
-    id = 'c1d2e3f4-0114-4b00-8b00-mayor0000114'; name = '2.1 Marca en Captures'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(396,-780)
+    id = 'c1d2e3f4-0114-4b00-8b00-mayor0000114'; name = '2.1 Marca en Captures'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(396,-1060)
   },
   [ordered]@{
     # Cada marca en su casilla: dos marcas casi juntas no se borran una a la otra.
     parameters = @{ operation = 'set'; key = '={{ "capturaMarcas:" + $json.capture_id }}'; value = '={{ $json.valor }}'; keyType = 'hash'; valueIsJSON = $true; expire = $true; ttl = 691200 }
-    id = 'c1d2e3f4-0115-4b00-8b00-mayor0000115'; name = '2.2 Guardar Marca'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(616,-780)
+    id = 'c1d2e3f4-0115-4b00-8b00-mayor0000115'; name = '2.2 Guardar Marca'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(616,-1060)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     # Por si corrigen o quitan el emoji.
     parameters = @{ amount = 1; unit = 'minutes' }
-    id = 'c1d2e3f4-0116-4b00-8b00-mayor0000116'; name = '2.3 Esperar 1 Minuto Capture'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(836,-780)
+    id = 'c1d2e3f4-0116-4b00-8b00-mayor0000116'; name = '2.3 Esperar 1 Minuto Capture'; type = 'n8n-nodes-base.wait'; typeVersion = 1.1; position = @(836,-1060)
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = '={{ "capturaPub:" + $("2.1 Marca en Captures").first().json.capture_id }}'; keyType = 'string'; propertyName = 'cap'; options = @{} }
-    id = 'c1d2e3f4-0117-4b00-8b00-mayor0000117'; name = '2.4 Leer Capture'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1056,-780)
+    id = 'c1d2e3f4-0117-4b00-8b00-mayor0000117'; name = '2.4 Leer Capture'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1056,-1060)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ operation = 'get'; key = '={{ "capturaMarcas:" + $("2.1 Marca en Captures").first().json.capture_id }}'; keyType = 'hash'; propertyName = 'marcas'; options = @{} }
-    id = 'c1d2e3f4-0118-4b00-8b00-mayor0000118'; name = '2.5 Leer Marcas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1276,-780)
+    id = 'c1d2e3f4-0118-4b00-8b00-mayor0000118'; name = '2.5 Leer Marcas'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1276,-1060)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ jsCode = $decidirCaptureCode }
-    id = 'c1d2e3f4-0119-4b00-8b00-mayor0000119'; name = '2.6 Decidir Marca Cliente'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1496,-780)
+    id = 'c1d2e3f4-0119-4b00-8b00-mayor0000119'; name = '2.6 Decidir Marca Cliente'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1496,-1060)
+  },
+  # El saldo va ANTES que la marca al cliente: WhatsApp puede tardar y una marca mas nueva no debe adelantarse.
+  [ordered]@{
+    # Como esta ese pago ANTES de tocarlo.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'movimientos_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "tipo=eq.pago&grupo_jid=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid + "&mensaje_id=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.id_msg_cliente }}' }
+    id = 'c1d2e3f4-0123-4b00-8b00-mayor0000123'; name = '2.7 Leer Abono'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1716,-1060)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 3; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Con la X: ok -> anulado/manual. Sin la X: anulado/manual -> ok. El monto no se toca. Si ya estaba asi (o lo anulo "no cayo"), no cambia nada.
+    parameters = @{ resource = 'row'; operation = 'update'; tableId = 'movimientos_mayor'; filterType = 'manual'; matchType = 'allFilters'
+                    filters = @{ conditions = @( @{ keyName = 'grupo_jid'; condition = 'eq'; keyValue = '={{ $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid }}' },
+                                                 @{ keyName = 'mensaje_id'; condition = 'eq'; keyValue = '={{ $("2.6 Decidir Marca Cliente").first().json.pub.id_msg_cliente }}' },
+                                                 @{ keyName = 'tipo'; condition = 'eq'; keyValue = 'pago' },
+                                                 @{ keyName = 'estado'; condition = 'eq'; keyValue = '={{ $("2.6 Decidir Marca Cliente").first().json.resta ? "ok" : "anulado" }}' },
+                                                 @{ keyName = 'origen'; condition = 'eq'; keyValue = '={{ $("2.6 Decidir Marca Cliente").first().json.resta ? "bot" : "manual" }}' } ) }
+                    dataToSend = 'defineBelow'
+                    fieldsUi = @{ fieldValues = @( @{ fieldId = 'estado'; fieldValue = '={{ $("2.6 Decidir Marca Cliente").first().json.resta ? "anulado" : "ok" }}' },
+                                                   @{ fieldId = 'origen'; fieldValue = '={{ $("2.6 Decidir Marca Cliente").first().json.resta ? "manual" : "bot" }}' } ) } }
+    id = 'c1d2e3f4-0127-4b00-8b00-mayor0000127'; name = '2.8 Restar o Volver a Sumar'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(1936,-1060)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 3; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # Como quedo de verdad: el aviso sale de aqui.
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'movimientos_mayor'; returnAll = $true; filterType = 'string'
+                    filterString = '={{ "tipo=eq.pago&grupo_jid=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid + "&mensaje_id=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.id_msg_cliente }}' }
+    id = 'c1d2e3f4-0128-4b00-8b00-mayor0000128'; name = '2.9 Comprobar Abono'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2156,-1060)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 3; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'saldo_mayor'; returnAll = $false; limit = 1; filterType = 'string'
+                    filterString = '={{ "grupo_jid=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid }}' }
+    id = 'c1d2e3f4-0129-4b00-8b00-mayor0000129'; name = '2.10 Leer Saldo'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2376,-1060)
+    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
+  },
+  [ordered]@{
+    # false: el cliente ya tiene esa marca, no se le repite.
+    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ $("2.6 Decidir Marca Cliente").first().json.cambia }}'; value2 = '={{true}}' } ) } }
+    id = 'c1d2e3f4-0122-4b00-8b00-mayor0000122'; name = '2.11 Cambia la Marca?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2596,-1060)
   },
   [ordered]@{
     # ✅ cayo, ❌ no cayo, vacio = quitar la que tenia.
     parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendReaction/BOT%20JK%20Kelvin'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
-                    jsonBody = '={{ JSON.stringify({ key: $json.key, reaction: $json.reaction }) }}'
+                    jsonBody = '={{ JSON.stringify({ key: $("2.6 Decidir Marca Cliente").first().json.key, reaction: $("2.6 Decidir Marca Cliente").first().json.reaction }) }}'
                     options = @{ timeout = 30000 } }
-    id = 'c1d2e3f4-0120-4b00-8b00-mayor0000120'; name = '2.7 Marcar Capture al Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(1716,-780)
-    onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evoHeaderCred
+    id = 'c1d2e3f4-0120-4b00-8b00-mayor0000120'; name = '2.12 Marcar Capture al Cliente'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(2816,-1060)
+    executeOnce = $true; onError = 'continueRegularOutput'; retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000; alwaysOutputData = $true; credentials = $evoHeaderCred
   },
   [ordered]@{
     # Lo que tiene puesto el cliente. Si no salio, queda "error" y la proxima marca lo vuelve a intentar.
     parameters = @{ operation = 'set'; key = '={{ "capturaMarcas:" + $("2.6 Decidir Marca Cliente").first().json.capture_id }}'
                     value = '={{ JSON.stringify({ puesta: $json.error ? "error" : $("2.6 Decidir Marca Cliente").first().json.reaction }) }}'; keyType = 'hash'; valueIsJSON = $true; expire = $true; ttl = 691200 }
-    id = 'c1d2e3f4-0121-4b00-8b00-mayor0000121'; name = '2.8 Guardar lo Marcado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(1936,-780)
+    id = 'c1d2e3f4-0121-4b00-8b00-mayor0000121'; name = '2.13 Guardar lo Marcado'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3036,-1060)
     onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
-    parameters = @{ conditions = @{ boolean = @( @{ value1 = '={{ $("2.6 Decidir Marca Cliente").first().json.reaction === "❌" }}'; value2 = '={{true}}' } ) } }
-    id = 'c1d2e3f4-0122-4b00-8b00-mayor0000122'; name = '2.9 No Cayo?'; type = 'n8n-nodes-base.if'; typeVersion = 1; position = @(2156,-780)
-  },
-  [ordered]@{
-    # ¿Ese pago esta sumado al saldo ahora mismo? (solo lee)
-    parameters = @{ resource = 'row'; operation = 'getAll'; tableId = 'movimientos_mayor'; returnAll = $true; filterType = 'string'
-                    filterString = '={{ "tipo=eq.pago&grupo_jid=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.cliente_jid + "&mensaje_id=eq." + $("2.6 Decidir Marca Cliente").first().json.pub.id_msg_cliente }}' }
-    id = 'c1d2e3f4-0123-4b00-8b00-mayor0000123'; name = '2.10 Leer Abono'; type = 'n8n-nodes-base.supabase'; typeVersion = 1; position = @(2376,-780)
-    executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $supaCred
-  },
-  [ordered]@{
-    parameters = @{ operation = 'incr'; key = '={{ "capturaAviso:" + $("2.6 Decidir Marca Cliente").first().json.capture_id }}'; expire = $true; ttl = 691200 }
-    id = 'c1d2e3f4-0124-4b00-8b00-mayor0000124'; name = '2.11 Contar Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(2596,-780)
+    # Cuantas veces le han puesto la X (sin la X cuenta aparte, no importa).
+    parameters = @{ operation = 'incr'; key = '={{ ($("2.6 Decidir Marca Cliente").first().json.resta ? "capturaAviso:" : "capturaSinX:") + $("2.6 Decidir Marca Cliente").first().json.capture_id }}'; expire = $true; ttl = 691200 }
+    id = 'c1d2e3f4-0124-4b00-8b00-mayor0000124'; name = '2.14 Contar Aviso'; type = 'n8n-nodes-base.redis'; typeVersion = 1; position = @(3256,-1060)
     executeOnce = $true; onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = $redisCred
   },
   [ordered]@{
     parameters = @{ jsCode = $avisoCaptureCode }
-    id = 'c1d2e3f4-0125-4b00-8b00-mayor0000125'; name = '2.12 Armar Aviso No Cayo'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2816,-780)
+    id = 'c1d2e3f4-0125-4b00-8b00-mayor0000125'; name = '2.15 Armar Aviso del Saldo'; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3476,-1060)
   },
   [ordered]@{
     parameters = @{ method = 'POST'; url = 'http://evolution-api:8080/message/sendText/BOT%20JK%20Kelvin'
                     authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth'; sendHeaders = $true
                     headerParameters = @{ parameters = @( @{ name = 'Content-Type'; value = 'application/json' } ) }; sendBody = $true; specifyBody = 'json'
                     jsonBody = '={{ JSON.stringify({ number: $json.jid, text: $json.texto }) }}'; options = @{ timeout = 20000 } }
-    id = 'c1d2e3f4-0126-4b00-8b00-mayor0000126'; name = '2.13 Avisar No Cayo'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3036,-780)
+    id = 'c1d2e3f4-0126-4b00-8b00-mayor0000126'; name = '2.16 Avisar Saldo del Capture'; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4; position = @(3696,-1060)
     onError = 'continueRegularOutput'; credentials = $evoHeaderCred
   },
   [ordered]@{
@@ -5639,13 +5697,16 @@ $connections = [ordered]@{
   '2.3 Esperar 1 Minuto Capture' = @{ main = @( ,@( @{ node='2.4 Leer Capture'; type='main'; index=0 } ) ) }
   '2.4 Leer Capture' = @{ main = @( ,@( @{ node='2.5 Leer Marcas'; type='main'; index=0 } ) ) }
   '2.5 Leer Marcas' = @{ main = @( ,@( @{ node='2.6 Decidir Marca Cliente'; type='main'; index=0 } ) ) }
-  '2.6 Decidir Marca Cliente' = @{ main = @( ,@( @{ node='2.7 Marcar Capture al Cliente'; type='main'; index=0 } ) ) }
-  '2.7 Marcar Capture al Cliente' = @{ main = @( ,@( @{ node='2.8 Guardar lo Marcado'; type='main'; index=0 } ) ) }
-  '2.8 Guardar lo Marcado' = @{ main = @( ,@( @{ node='2.9 No Cayo?'; type='main'; index=0 } ) ) }
-  '2.9 No Cayo?' = @{ main = @( ,@( @{ node='2.10 Leer Abono'; type='main'; index=0 } ) ) }
-  '2.10 Leer Abono' = @{ main = @( ,@( @{ node='2.11 Contar Aviso'; type='main'; index=0 } ) ) }
-  '2.11 Contar Aviso' = @{ main = @( ,@( @{ node='2.12 Armar Aviso No Cayo'; type='main'; index=0 } ) ) }
-  '2.12 Armar Aviso No Cayo' = @{ main = @( ,@( @{ node='2.13 Avisar No Cayo'; type='main'; index=0 } ) ) }
+  '2.6 Decidir Marca Cliente' = @{ main = @( ,@( @{ node='2.7 Leer Abono'; type='main'; index=0 } ) ) }
+  '2.7 Leer Abono' = @{ main = @( ,@( @{ node='2.8 Restar o Volver a Sumar'; type='main'; index=0 } ) ) }
+  '2.8 Restar o Volver a Sumar' = @{ main = @( ,@( @{ node='2.9 Comprobar Abono'; type='main'; index=0 } ) ) }
+  '2.9 Comprobar Abono' = @{ main = @( ,@( @{ node='2.10 Leer Saldo'; type='main'; index=0 } ) ) }
+  '2.10 Leer Saldo' = @{ main = @( ,@( @{ node='2.11 Cambia la Marca?'; type='main'; index=0 } ) ) }
+  '2.11 Cambia la Marca?' = @{ main = ( @( ,@( @{ node='2.12 Marcar Capture al Cliente'; type='main'; index=0 } ) ) + @( ,@( @{ node='2.14 Contar Aviso'; type='main'; index=0 } ) ) ) }
+  '2.12 Marcar Capture al Cliente' = @{ main = @( ,@( @{ node='2.13 Guardar lo Marcado'; type='main'; index=0 } ) ) }
+  '2.13 Guardar lo Marcado' = @{ main = @( ,@( @{ node='2.14 Contar Aviso'; type='main'; index=0 } ) ) }
+  '2.14 Contar Aviso' = @{ main = @( ,@( @{ node='2.15 Armar Aviso del Saldo'; type='main'; index=0 } ) ) }
+  '2.15 Armar Aviso del Saldo' = @{ main = @( ,@( @{ node='2.16 Avisar Saldo del Capture'; type='main'; index=0 } ) ) }
   'Marcar Cobro'           = @{ main = @( ,@( @{ node='¿Cobro Anotado?'; type='main'; index=0 } ) ) }
   # true (se anoto) -> como siempre. false (el mensaje todavia no estaba anotado) -> espera y reintenta una vez (21/12).
   '¿Cobro Anotado?'        = @{ main = ( @( ,@( @{ node='¿Avisar Cobro Cliente?'; type='main'; index=0 }, @{ node='Entrega Anotada'; type='main'; index=0 } ) ) + @( ,@( @{ node='Esperar para Reintentar'; type='main'; index=0 } ) ) ) }

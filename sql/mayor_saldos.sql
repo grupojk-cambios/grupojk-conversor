@@ -24,7 +24,7 @@ create table if not exists public.movimientos_mayor (
   mensaje_id    text,                                       -- el mensaje de WhatsApp de donde salio
   clave         text        unique,                         -- mensaje_id + numero: para no contar dos veces lo mismo
   estado        text        not null default 'ok' check (estado in ('ok', 'anulado')),   -- anulado = no cuenta (ej. un RST que se daño)
-  origen        text        not null default 'bot' check (origen in ('bot', 'manual'))
+  origen        text        not null default 'bot' check (origen in ('bot', 'manual'))   -- (31/12) en un pago anulado: manual = lo anuló la X en Captures USDT (si la quitan, vuelve a ok); bot = "no cayó"
 );
 create index if not exists movimientos_mayor_grupo_dia_idx on public.movimientos_mayor (grupo_jid, dia);
 
